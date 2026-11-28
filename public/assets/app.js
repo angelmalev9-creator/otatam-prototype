@@ -7,7 +7,7 @@
   const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
   A.isUuid = isUuid;
 
-  A.DAYC = ['#14805e', '#d4900a', '#2f5fb3', '#b8336a', '#7356b0', '#d0582a', '#0f8a9c', '#6f7d16', '#9a3fa0', '#3b6e2c', '#c23b3b', '#476584', '#a86a14', '#2d7f7a'];
+  A.DAYC = ['#3b9a77', '#dfa23a', '#5b84d3', '#cf6995', '#8e77d2', '#e3875a', '#3eaebd', '#93a33f', '#b06ab6', '#5d984b', '#de6f6f', '#6e8aaa', '#c89242', '#49a59e'];
   A.dayColor = i => A.DAYC[i % A.DAYC.length];
   A.KIND = { sight: 'Sight', museum: 'Museum', food: 'Food', cafe: 'Café', park: 'Park', viewpoint: 'Viewpoint', nightlife: 'Nightlife', shopping: 'Shopping', experience: 'Experience', beach: 'Beach', nature: 'Nature', neighbourhood: 'Neighbourhood' };
   A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
@@ -146,11 +146,11 @@
     v.innerHTML = `<div class="page">
       <div class="dash-head"><h1>${esc(OT.user ? (OT.user.name ? t('Hi {name}, where next?', { name: OT.user.name.split(' ')[0] }) : t('Your trips')) : t('Your trips'))}</h1><span class="spacer"></span>${meter}<a class="btn btn-go" href="#/new">${I('plus')}${esc(t('Plan a new trip'))}</a></div>
       ${!OT.user && trips.length && cfg.accounts ? `<div class="banner"><p>${esc(t('These trips are saved in this browser only. Create a free account to keep them safe and open them on your phone.'))}</p><button class="btn btn-ink btn-sm" data-signup>${esc(t('Create free account'))}</button></div>` : ''}
-      ${upcoming ? `<a class="upcoming" href="#/trip/${esc(upcoming.id)}"><div class="cover" style="${upcoming.cover ? `background-image:url('${esc(upcoming.cover)}')` : ''}"></div><div class="body"><span class="count">${daysTo === 0 ? esc(t('Today')) : esc(t('In {n}', { n: OT.pl(daysTo, 'day') }))}</span><h2>${esc(upcoming.title)}</h2><p>${esc(OT.date(upcoming.startDate, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(OT.pl(upcoming.days, 'day'))}</p></div></a>` : ''}
+      ${upcoming ? `<a class="upcoming" href="#/trip/${esc(upcoming.id)}">${OT.photo(upcoming.cover, 'neighbourhood', { cls: 'cover', sizes: '640px', icon: 'route' })}<div class="body"><span class="count">${daysTo === 0 ? esc(t('Today')) : esc(t('In {n}', { n: OT.pl(daysTo, 'day') }))}</span><h2>${esc(upcoming.title)}</h2><p>${esc(OT.date(upcoming.startDate, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(OT.pl(upcoming.days, 'day'))}</p></div></a>` : ''}
       ${trips.length ? `<div class="trip-grid">
         <a class="new-card" href="#/new"><span class="plus">${I('plus')}</span>${esc(t('Plan a new trip'))}</a>
         ${trips.map(x => `<a class="trip-card" href="#/trip/${esc(x.id)}">
-          <div class="cover ${x.cover ? '' : 'empty'}" style="${x.cover ? `background-image:url('${esc(x.cover)}')` : ''}">${x.cover ? '' : I('route')}</div>
+          ${OT.photo(x.cover, 'sight', { cls: 'cover', sizes: '400px', icon: 'route' })}
           <div class="body"><h3>${esc(x.title)}</h3><div class="meta">${esc([x.destination, x.startDate ? OT.date(x.startDate, { day: 'numeric', month: 'short', year: 'numeric' }) : '', OT.pl(x.days || 0, 'day')].filter(Boolean).join(' · '))}</div></div>
           <button class="icon-btn del" data-del="${esc(x.id)}" aria-label="${esc(t('Delete trip'))}">${I('trash')}</button></a>`).join('')}
       </div>` : emptyState()}

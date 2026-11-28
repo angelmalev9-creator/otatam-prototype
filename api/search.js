@@ -16,6 +16,18 @@ const KIND_FROM_OSM = (k, v) => {
 };
 
 module.exports = async function handler(req, res) {
+  if (req.method === 'POST' && q(req, 'type') === 'photos') {
+    // Backfill photos for stops saved before photo search existed.
+    if (!memoryLimit(ipKey(req) + ':photos', 30, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
+    const b = req.body && typeof req.body === 'object' ? req.body : {};
+    const items = (Array.isArray(b.items) ? b.items : []).slice(0, 24)
+      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, image: null }))
+      .filter(x => x.id && x.name && x.lat != null && x.lon != null);
+    await geo.enrichImages(items, { budgetMs: 9000 });
+    const photos = {};
+    items.forEach(x => { if (x.image) photos[x.id] = { image: x.image, imageSource: x.imageSource }; });
+    return send(res, 200, { photos });
+  }
   if (req.method !== 'GET') return fail(res, 405, 'METHOD', 'GET only');
   if (!memoryLimit(ipKey(req) + ':search', 120, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
   const type = q(req, 'type');
@@ -39,6 +51,7 @@ module.exports = async function handler(req, res) {
       // Attach Wikipedia images where a place has an article with the same name nearby.
       const wiki = await geo.wikiBatch(results.map(r => r.name)).catch(() => new Map());
       results.forEach(r => { const w = wiki.get(r.name); if (w && w.lat != null && geo.km(r.lat, r.lon, w.lat, w.lon) < 1.5) { r.image = w.image; r.wiki = w.title; r.wikidata = w.wikidata; r.summary = w.description; } });
+      await geo.enrichImages(results, { budgetMs: 4000 });
       return send(res, 200, { results }, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' });
     }
     if (type === 'weather') {

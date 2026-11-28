@@ -129,7 +129,7 @@ async function wikiBatch(titles, lang = 'en') {
   const uniq = [...new Set(titles.filter(Boolean).map(t => String(t).trim()).filter(t => t && t.length < 200))];
   for (let i = 0; i < uniq.length; i += 50) {
     const chunk = uniq.slice(i, i + 50);
-    const params = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates|pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '1000', ppprop: 'wikibase_item', titles: chunk.join('|'), origin: '*' });
+    const params = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates|pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', titles: chunk.join('|'), origin: '*' });
     let d;
     try { d = await getJSON(`https://${lang}.wikipedia.org/w/api.php?` + params, { timeout: 8000 }); } catch { continue; }
     const map = new Map(chunk.map(t => [t, t]));
@@ -355,4 +355,49 @@ function orderByProximity(stops) {
   return out;
 }
 
-module.exports = { norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };
+/* ---------------- Photos ---------------- */
+const GENERIC = new Set(['the', 'and', 'bar', 'cafe', 'caffe', 'café', 'restaurant', 'ristorante', 'restaurante', 'taberna', 'tavern', 'pub', 'museum', 'museo', 'park', 'parc', 'parque', 'church', 'chiesa', 'iglesia', 'igreja', 'eglise', 'kirche', 'market', 'mercado', 'mercato', 'marche', 'del', 'della', 'des', 'der', 'die', 'das', 'los', 'las', 'les', 'city', 'old', 'new', 'square', 'place', 'plaza', 'piazza', 'praca', 'street', 'via', 'rua', 'calle']);
+function tokens(name) { return norm(name).split(' ').filter(t => t.length >= 4 && !GENERIC.has(t)); }
+
+async function commons(params) {
+  const p = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', prop: 'imageinfo|coordinates', iiprop: 'url|mime|size', iiurlwidth: '960', origin: '*', ...params });
+  const d = await getJSON('https://commons.wikimedia.org/w/api.php?' + p, { timeout: 5000 });
+  return (d.query?.pages || []).map(x => ({ title: x.title || '', info: x.imageinfo?.[0] || {}, c: x.coordinates?.[0] || null }))
+    .filter(x => /image\/(jpeg|png|webp)/.test(x.info.mime || '') && x.info.thumburl && !BAD_IMAGE.test(x.title) && (x.info.width || 0) >= 400);
+}
+
+async function wikidataImage(qid) {
+  const d = await getJSON(`https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&property=P18&entity=${encodeURIComponent(qid)}`, { timeout: 4000 });
+  const file = d.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
+  if (!file || BAD_IMAGE.test(file)) return null;
+  const hits = await commons({ titles: 'File:' + file });
+  return hits[0] ? hits[0].info.thumburl : null;
+}
+
+/** Best real photo for a place: Wikidata image, then a Commons photo named after it nearby, then a photo taken right next to it. */
+async function photoFor(s) {
+  try { if (s.wikidata) { const u = await wikidataImage(s.wikidata); if (u) return { image: u, imageSource: 'wikidata' }; } } catch {}
+  const toks = tokens(s.name);
+  try {
+    if (toks.length) {
+      const hits = await commons({ generator: 'search', gsrnamespace: '6', gsrlimit: '6', gsrsearch: `${s.name} nearcoord:1.5km,${s.lat},${s.lon} filetype:bitmap` });
+      const best = hits.find(h => { const t = norm(h.title); return toks.some(k => t.includes(k)); });
+      if (best) return { image: best.info.thumburl, imageSource: 'commons' };
+    }
+  } catch {}
+  try {
+    const near = await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '90', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' });
+    if (near[0]) return { image: near[0].info.thumburl, imageSource: 'nearby' };
+  } catch {}
+  return null;
+}
+
+async function enrichImages(stops, { budgetMs = 7000 } = {}) {
+  const todo = stops.filter(s => s && !s.image && Number.isFinite(Number(s.lat)));
+  if (!todo.length) return stops;
+  const work = pool(todo, 6, async s => { const p = await photoFor(s); if (p) Object.assign(s, p); });
+  await Promise.race([work, new Promise(r => setTimeout(r, budgetMs))]);
+  return stops;
+}
+
+module.exports = { enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };

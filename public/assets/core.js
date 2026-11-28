@@ -131,6 +131,19 @@
   };
   OT.icon = (name, cls = '') => `<svg class="ic ${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${P[name] || P.pin}</svg>`;
 
+  /* ---------- photos ---------- */
+  // Wikimedia thumbnails come in standard widths; request a light one for cards and a larger one only where it is shown big.
+  OT.thumb = (url, w) => {
+    if (!url) return url;
+    if (/upload\.wikimedia\.org|thumb\.wikimedia\.org/.test(url) && /\/\d+px-/.test(url)) return url.replace(/\/\d+px-/, `/${w}px-`);
+    return url;
+  };
+  OT.photo = (url, kind, { cls = '', attrs = '', sizes = '320px', big = false, icon } = {}) => {
+    const k = kind || 'sight';
+    const img = url ? `<img src="${OT.esc(OT.thumb(url, big ? 960 : 500))}" srcset="${OT.esc(OT.thumb(url, 500))} 500w, ${OT.esc(OT.thumb(url, 960))} 960w" sizes="${sizes}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="this.remove()">` : '';
+    return `<div class="ph-wrap k-${k} ${cls}" ${attrs}>${OT.icon(icon || k)}${img}</div>`;
+  };
+
   /* ---------- weather codes (WMO) ---------- */
   OT.wx = code => {
     const c = Number(code);

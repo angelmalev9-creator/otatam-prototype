@@ -130,6 +130,7 @@ async function generate(req, res, user) {
   }
 
   days = days.filter(d => d.stops.length);
+  if (days.length) await geo.enrichImages(days.flatMap(d => d.stops));
   if (!days.length) {
     track('trip_generate_failed', { user, props: { dest: dest.name, err: String(aiError || '').slice(0, 200) } });
     return fail(res, 502, 'NO_PLACES', 'We could not verify enough real places for this destination right now. Please try again in a minute or try a nearby city.');
@@ -194,6 +195,7 @@ async function edit(req, res, user) {
   const verified = fresh.length ? await geo.verifyStops(fresh, dest) : [];
   const vmap = new Map(fresh.map((s, k) => [`${s._d}:${s._i}`, verified[k]]));
   const dropped = fresh.filter((s, k) => !verified[k]).map(s => s.name);
+  await geo.enrichImages(verified.filter(Boolean));
 
   const days = out.days.slice(0, 21).map((d, di) => {
     const orig = trip.days[di] || {};

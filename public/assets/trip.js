@@ -139,7 +139,7 @@
       </div>
       <nav class="trip-tabs" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${I(ic)}${esc(t(l))}</button>` + (k === 'plan' ? `<button role="tab" class="map-tab" aria-selected="${tab === 'map'}" data-tab="map">${I('map')}${esc(t('Map'))}</button>` : '')).join('')}</nav>
       <div class="trip-body"><section class="trip-main" id="tmain"></section><aside class="trip-map" aria-label="${esc(t('Map'))}"><div class="map-filter"></div><div class="map" id="tmap"></div></aside></div>
-      ${readOnly ? '' : `<button class="ai-fab" data-act="ai">${I('spark')}${esc(t('Ask OTATAM'))}</button>`}
+      ${readOnly ? '' : `<button class="ai-fab" data-act="ai" aria-label="${esc(t('Ask OTATAM'))}">${I('spark')}<span class="lbl">${esc(t('Ask OTATAM'))}</span></button>`}
     </div>
     ${readOnly ? `<div class="shared-cta"><div class="wrap"><p>${esc(t('Like this plan? Make it yours, or plan your own trip in under a minute — free.'))}</p><button class="btn btn-line btn-sm" data-act="copy-shared" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)">${esc(t('Copy to my trips'))}</button><a class="btn btn-go" href="/app#/new">${esc(t('Plan my own trip'))}</a></div></div>` : ''}`;
     root = $('.trip', v);
@@ -151,7 +151,29 @@
     renderMain();
     drawMap();
     if (aiOpen) openAI();
+    backfillPhotos();
   }
+
+  // Trips made before photo search existed (or whose photo failed) get real photos fetched once.
+  let photoRun = 0;
+  async function backfillPhotos() {
+    const run = ++photoRun, trip = T;
+    const need = allStops().map(x => x.s).filter(s => !s.image && !s.imgTried).slice(0, 24);
+    if (!need.length) return;
+    try {
+      const r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata })) }, timeout: 20000 });
+      if (run !== photoRun || trip !== T) return;
+      need.forEach(s => { s.imgTried = true; const p = r.photos && r.photos[s.id]; if (p) { s.image = p.image; s.imageSource = p.imageSource; } });
+      if (readOnly) renderMain(); else mutate(() => {}, { map: false });
+    } catch {}
+  }
+  document.addEventListener('error', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !T || !root || !root.contains(img)) return;
+    const card = img.closest('[data-hl]');
+    const f = card && findStop(card.dataset.hl);
+    if (f && f.s.image && !f.s.imgTried) { f.s.image = null; clearTimeout(backfillPhotos.t); backfillPhotos.t = setTimeout(backfillPhotos, 400); }
+  }, true);
 
   function switchTab(k) {
     tab = k;
@@ -185,23 +207,23 @@
     const src = s.verified === 'wikipedia' ? t('Location verified on Wikipedia') : s.verified === 'user' ? t('Added by you') : t('Location verified on OpenStreetMap');
     return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
       <div class="rail"><i class="num">${n}</i></div>
-      <div class="stop-card k-${kind}" data-hl="${esc(s.id)}">
-        <div class="stop-media ${s.image ? '' : 'k'}" ${s.image ? `style="background-image:url('${esc(s.image)}')"` : ''}>${s.image ? '' : I(kind)}</div>
+      <article class="stop-card k-${kind}" data-hl="${esc(s.id)}">
+        ${OT.photo(s.image, kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" role="button" tabindex="-1" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 148px' })}
         <div class="stop-main">
-          <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
-          <div class="stop-tags"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${I('clock')}${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(s.minutes || 60)} ${esc(t('min'))}</span>${s.book ? `<span class="tag tag-warn">${I('ticket')}${esc(t('Book ahead'))}</span>` : ''}<span class="tag tag-ok" title="${esc(src)}">${I('check')}${esc(s.verified === 'user' ? t('Your pick') : t('Verified'))}</span></div>
+          <div class="stop-top"><button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button><span class="vcheck" title="${esc(src)}" aria-label="${esc(src)}">${I('check')}</span></div>
+          <div class="stop-meta"><span>${I(kind)}${esc(t(A.KIND[kind]))}</span><span>${I('clock')}${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(s.minutes || 60)} ${esc(t('min'))}</span>${s.book ? `<span class="badge-book">${esc(t('Book ahead'))}</span>` : ''}</div>
           ${s.why ? `<p class="stop-why">${esc(s.why)}</p>` : ''}
           ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
           ${s.note ? `<p class="stop-note">${esc(s.note)}</p>` : ''}
           <div class="stop-actions">
-            <a class="btn btn-ink btn-sm" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
+            <a class="btn btn-soft btn-sm" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
             ${readOnly ? '' : `<button class="icon-btn" data-act="note" data-d="${di}" data-s="${si}" aria-label="${esc(t('Add a note'))}" title="${esc(t('Add a note'))}">${I('note')}</button>
             <button class="icon-btn" data-act="up" data-d="${di}" data-s="${si}" aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">${I('up')}</button>
             <button class="icon-btn" data-act="down" data-d="${di}" data-s="${si}" aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">${I('down')}</button>
             <button class="icon-btn" data-act="remove" data-d="${di}" data-s="${si}" aria-label="${esc(t('Remove stop'))}" title="${esc(t('Remove stop'))}">${I('trash')}</button>`}
           </div>
         </div>
-      </div></li>`;
+      </article></li>`;
   }
 
   function dayHTML(d, di) {
@@ -212,21 +234,23 @@
       let leg = '';
       if (si < d.stops.length - 1) {
         const nx = d.stops[si + 1], L = legInfo(s, nx);
-        leg = `<li class="leg" aria-hidden="false"><div class="rail"></div><div class="info">${I(L.icon)}<span>${esc(L.mode === 'walking' ? t('~{m} min walk', { m: L.min }) : t('~{m} min by transit or taxi', { m: L.min }))} · ${L.km < 1 ? Math.round(L.km * 1000) + ' m' : L.km.toFixed(1) + ' km'}</span><a href="https://www.google.com/maps/dir/?api=1&origin=${s.lat},${s.lon}&destination=${nx.lat},${nx.lon}&travelmode=${L.mode}" target="_blank" rel="noopener">${esc(t('Directions'))}</a></div></li>`;
+        leg = `<li class="leg"><div class="rail"></div><div class="info">${I(L.icon)}<span>${esc(L.mode === 'walking' ? t('~{m} min walk', { m: L.min }) : t('~{m} min by transit or taxi', { m: L.min }))} · ${L.km < 1 ? Math.round(L.km * 1000) + ' m' : L.km.toFixed(1) + ' km'}</span><a href="https://www.google.com/maps/dir/?api=1&origin=${s.lat},${s.lon}&destination=${nx.lat},${nx.lon}&travelmode=${L.mode}" target="_blank" rel="noopener">${esc(t('Directions'))}</a></div></li>`;
       }
       return stopHTML(s, di, si, num, si === d.stops.length - 1) + leg;
     }).join('');
     return `<section class="day" style="--c:${c}" id="day-${di}">
       <div class="day-head">
-        <div class="day-badge"><small>${esc(t('Day'))}</small>${di + 1}</div>
-        ${readOnly ? `<h3 class="day-title">${esc(d.title)}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(d.title)}</button>`}
+        <div class="day-badge"><small>${esc(t('Day'))}</small><b>${di + 1}</b></div>
+        <div class="day-info">
+          ${readOnly ? `<h3 class="day-title">${esc(d.title)}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(d.title)}</button>`}
+          <div class="day-sub">${date ? `<span>${esc(OT.date(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>` : ''}${d.area ? `<span>${esc(d.area)}</span>` : ''}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.source === 'last-year' ? ` <span class="tiny">(${esc(t('last year'))})</span>` : ''}</span>` : ''}</div>
+        </div>
         <div class="day-tools">${readOnly ? '' : `
           <button class="icon-btn" data-act="add" data-d="${di}" title="${esc(t('Add a place'))}" aria-label="${esc(t('Add a place'))}">${I('plus')}</button>
-          <button class="icon-btn" data-act="optimize" data-d="${di}" title="${esc(t('Optimise route'))}" aria-label="${esc(t('Optimise route'))}">${I('route')}</button>
-          <button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
+          <button class="icon-btn" data-act="optimize" data-d="${di}" title="${esc(t('Optimise route'))}" aria-label="${esc(t('Optimise route'))}">${I('route')}</button>`}
           ${d.stops.length ? `<a class="icon-btn" href="${esc(dayRouteUrl(d))}" target="_blank" rel="noopener" title="${esc(t('Open this day in Google Maps'))}" aria-label="${esc(t('Open this day in Google Maps'))}">${I('map')}</a>` : ''}
+          ${readOnly ? '' : `<button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
         </div>
-        <div class="day-sub">${date ? `<span>${esc(OT.date(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>` : ''}${d.area ? `<span>${esc(d.area)}</span>` : ''}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.source === 'last-year' ? ` <span class="tiny">(${esc(t('last year'))})</span>` : ''}</span>` : ''}</div>
       </div>
       ${d.stops.length ? `<ol class="stops" data-d="${di}">${items}</ol>` : `<div class="day-empty" data-drop="${di}">${I('pin')}<span>${esc(t('No stops yet.'))}</span>${readOnly ? '' : `<button class="btn btn-line btn-sm" data-act="add" data-d="${di}">${esc(t('Add a place'))}</button><button class="btn btn-quiet btn-sm" data-act="ai-fill" data-d="${di}">${I('spark')}${esc(t('Let OTATAM fill this day'))}</button>`}</div>`}
       ${!readOnly && d.stops.length ? `<div class="day-foot"><button class="btn btn-quiet btn-sm" data-act="add" data-d="${di}">${I('plus')}${esc(t('Add a place'))}</button></div>` : ''}
@@ -249,7 +273,7 @@
         ${T.generatedBy === 'data' ? `<div class="notice">${I('info')}<span>${esc(t('Our AI planner was busy, so this route was built from the most documented places nearby (ranked by Wikipedia coverage). Ask OTATAM to adjust it any time.'))}</span></div>` : ''}
         ${weatherStrip()}
         ${T.tips && T.tips.length ? `<details class="tips"><summary>${I('star')}${esc(t('Local tips for {city}', { city: A.destName(T.destination) }))}</summary><ul>${T.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
-        <p class="tiny muted" style="margin:0">${I('check')} ${esc(t('Every stop is a real place checked against Wikipedia or OpenStreetMap. Opening hours and prices change — check before you go.'))}</p>
+        <p class="trust-line">${I('check')}<span>${esc(t('Every stop is a real place checked against Wikipedia or OpenStreetMap. Opening hours and prices change — check before you go.'))}</span></p>
       </div>
       ${T.days.map(dayHTML).join('')}
       ${readOnly ? '' : `<button class="btn btn-line" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}`;
@@ -275,8 +299,8 @@
       : `<h2 class="h3">${esc(t('Day {n} of {m}', { n: ti.idx + 1, m: T.days.length }))} — ${esc(d.title)}</h2>`;
     return `<div class="today">${head}
       ${wx ? `<div class="notice ${OT.isWet(wx.code) ? 'warn' : 'ok'}">${I(OT.wx(wx.code).icon)}<span>${esc(OT.wx(wx.code).label)}, ${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.pop != null ? ' · ' + esc(t('{p}% chance of rain', { p: wx.pop })) : ''}. ${OT.isWet(wx.code) ? esc(t('Consider swapping outdoor stops — ask OTATAM to rework this day for rain.')) : ''}</span></div>` : ''}
-      ${next ? `<div class="today-hero"><div class="img" style="${next.image ? `background-image:url('${esc(next.image)}')` : ''}"></div><div class="body"><span class="tag" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
-        <div class="row"><a class="btn btn-go" href="${esc(gdir(next))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${next.lat},${next.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-act="gps" data-id="${esc(next.id)}">${I('target')}${esc(t('Distance from me'))}</button><button class="btn btn-line" data-act="done" data-id="${esc(next.id)}">${I('check')}${esc(t('Done'))}</button></div></div></div>`
+      ${next ? `<div class="today-hero k-${A.KIND[next.kind] ? next.kind : 'sight'}">${OT.photo(next.image, A.KIND[next.kind] ? next.kind : 'sight', { cls: 'img', sizes: '760px' })}<div class="body"><span class="tag tag-ok" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
+        <div class="row"><a class="btn btn-ink" href="${esc(gdir(next))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${next.lat},${next.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-act="gps" data-id="${esc(next.id)}">${I('target')}${esc(t('Distance from me'))}</button><button class="btn btn-line" data-act="done" data-id="${esc(next.id)}">${I('check')}${esc(t('Done'))}</button></div></div></div>`
       : `<div class="notice ok">${I('check')}<span>${esc(t('All stops for this day are done.'))}</span></div>`}
       ${bookings.length ? `<div class="stack"><h3 class="h3">${esc(t('Reservations today'))}</h3>${bookings.map(resHTML).join('')}</div>` : ''}
       <div class="stack" style="gap:8px"><h3 class="h3">${esc(t('Today’s stops'))}</h3>
@@ -527,7 +551,8 @@
     if (!s) return;
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
     const m = OT.modal(`
-      <div class="place-hero ${s.image ? '' : 'k k-' + kind}" ${s.image ? `style="background-image:url('${esc(s.image)}')"` : ''}>${s.image ? '' : I(kind)}</div>
+      <div class="k-${kind}">${OT.photo(s.image, kind, { cls: 'place-hero', sizes: '860px', big: true })}</div>
+      ${s.image ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}</p>` : ''}
       <h2>${esc(s.name)}</h2>
       <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
       ${s.why ? `<p style="margin:0 0 8px">${esc(s.why)}</p>` : ''}
@@ -548,7 +573,7 @@
       if (desc && d.extract && d.extract.length > (s.summary || '').length) desc.textContent = d.extract;
       const addr = m.el.querySelector('[data-addr]');
       if (addr) addr.textContent = d.address || s.address || t('Not available');
-      if (!s.image && d.photos && d.photos[0]) { const h = m.el.querySelector('.place-hero'); h.className = 'place-hero'; h.innerHTML = ''; h.style.backgroundImage = `url('${d.photos[0]}')`; }
+      if (!s.image && d.photos && d.photos[0]) { const h = m.el.querySelector('.place-hero'); if (h) h.outerHTML = OT.photo(d.photos[0], kind, { cls: 'place-hero', sizes: '860px', big: true }); }
     } catch { const addr = m.el.querySelector('[data-addr]'); if (addr) addr.textContent = s.address || t('Not available'); }
   }
 
@@ -612,10 +637,10 @@
       try {
         const r = await OT.api(`/api/search?type=place&q=${encodeURIComponent(q)}&lat=${T.destination.lat}&lon=${T.destination.lon}`);
         results = r.results;
-        out.innerHTML = results.length ? results.map((x, i) => `<button data-i="${i}" class="k-${x.kind}"><span class="th" style="${x.image ? `background-image:url('${esc(x.image)}')` : ''}">${x.image ? '' : I(x.kind)}</span><span><b>${esc(x.name)}</b><br><small class="muted">${esc([x.street, x.city].filter(Boolean).join(', '))}</small></span><small class="muted">${x.distanceKm} km</small></button>`).join('') : `<p class="muted small">${esc(t('No places found. Try another name.'))}</p>`;
+        out.innerHTML = results.length ? results.map((x, i) => `<button data-i="${i}" class="k-${x.kind}">${OT.photo(x.image, x.kind, { cls: 'th', sizes: '52px' })}<span><b>${esc(x.name)}</b><br><small class="muted">${esc([x.street, x.city].filter(Boolean).join(', '))}</small></span><small class="muted">${x.distanceKm} km</small></button>`).join('') : `<p class="muted small">${esc(t('No places found. Try another name.'))}</p>`;
         out.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
           const x = results[+b.dataset.i]; m.close();
-          const stop = { id: OT.uid('s'), name: x.name, lat: x.lat, lon: x.lon, kind: x.kind, slot: ['morning', 'lunch', 'afternoon', 'evening'][Math.min(3, T.days[di].stops.length)], minutes: 60, why: '', tip: '', book: false, image: x.image || null, wiki: x.wiki || null, wikidata: x.wikidata || null, summary: x.summary || '', address: [x.street, x.city].filter(Boolean).join(', ') || null, osm: x.osmType ? `${{ N: 'node', W: 'way', R: 'relation' }[x.osmType] || 'node'}/${x.osmId}` : null, verified: 'user' };
+          const stop = { id: OT.uid('s'), name: x.name, lat: x.lat, lon: x.lon, kind: x.kind, slot: ['morning', 'lunch', 'afternoon', 'evening'][Math.min(3, T.days[di].stops.length)], minutes: 60, why: '', tip: '', book: false, image: x.image || null, imageSource: x.imageSource || null, wiki: x.wiki || null, wikidata: x.wikidata || null, summary: x.summary || '', address: [x.street, x.city].filter(Boolean).join(', ') || null, osm: x.osmType ? `${{ N: 'node', W: 'way', R: 'relation' }[x.osmType] || 'node'}/${x.osmId}` : null, verified: 'user' };
           mutate(tr => tr.days[di].stops.push(stop));
           OT.track('place_added');
           OT.toast(t('Added {x} to day {n}', { x: x.name, n: di + 1 }));
