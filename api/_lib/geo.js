@@ -229,19 +229,59 @@ function kindFromTags(t = {}) {
 }
 
 async function overpass(query) {
-  let lastErr;
-  for (const url of OVERPASS) {
-    try {
-      return await getJSON(url, { timeout: 11000, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) });
-    } catch (e) { lastErr = e; }
-  }
-  throw lastErr || new Error('Overpass unavailable');
+  // Race all public mirrors; the first good answer wins.
+  return Promise.any(OVERPASS.map(url => getJSON(url, { timeout: 12000, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) })));
 }
 
-async function discover(dest, { interests = [], radiusKm = 6, limit = 60 } = {}) {
+// Wikidata classes that make good stops, mapped to OTATAM kinds.
+const WD_CLASSES = {
+  Q570116: 'sight', Q2319498: 'sight', Q4989906: 'sight', Q575759: 'sight', Q12518: 'sight', Q483453: 'sight', Q12280: 'sight', Q174782: 'sight', Q839954: 'sight', Q1785071: 'sight', Q23413: 'sight', Q16560: 'sight', Q44613: 'sight', Q16970: 'sight', Q2977: 'sight', Q32815: 'sight', Q34627: 'sight', Q24398318: 'sight', Q108325: 'sight', Q39614: 'sight', Q1060829: 'experience', Q24354: 'experience', Q153562: 'experience', Q43501: 'experience', Q2281788: 'experience',
+  Q33506: 'museum', Q207694: 'museum', Q17431399: 'museum', Q1007870: 'museum', Q588140: 'museum', Q2772772: 'museum',
+  Q22698: 'park', Q1107656: 'park', Q167346: 'park', Q46169: 'nature', Q8502: 'nature', Q34038: 'nature', Q23397: 'nature', Q40080: 'beach', Q6017969: 'viewpoint',
+  Q11707: 'food', Q30022: 'cafe', Q330284: 'food', Q1076486: 'experience'
+};
+
+async function wikidataNearby(dest, radiusKm, limit) {
+  const values = Object.keys(WD_CLASSES).map(q => 'wd:' + q).join(' ');
+  const sparql = `SELECT ?item ?itemLabel ?lat ?lon ?links ?cls ?article WHERE {
+    SERVICE wikibase:around { ?item wdt:P625 ?loc . bd:serviceParam wikibase:center "Point(${dest.lon} ${dest.lat})"^^geo:wktLiteral . bd:serviceParam wikibase:radius "${radiusKm}" . }
+    ?item wdt:P31 ?cls . VALUES ?cls { ${values} }
+    ?item wikibase:sitelinks ?links . FILTER(?links >= 4)
+    OPTIONAL { ?article schema:about ?item ; schema:isPartOf <https://en.wikipedia.org/> . }
+    BIND(geof:latitude(?loc) AS ?lat) BIND(geof:longitude(?loc) AS ?lon)
+    SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
+  } ORDER BY DESC(?links) LIMIT ${limit * 3}`;
+  const d = await getJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), { timeout: 12000, headers: { accept: 'application/sparql-results+json' } });
+  const seen = new Set(), out = [];
+  for (const b of d.results?.bindings || []) {
+    const id = b.item.value.split('/').pop(), name = b.itemLabel?.value;
+    if (!name || /^Q\d+$/.test(name) || seen.has(id) || seen.has(norm(name))) continue;
+    seen.add(id); seen.add(norm(name));
+    const article = b.article?.value ? decodeURIComponent(b.article.value.split('/wiki/')[1] || '').replace(/_/g, ' ') : null;
+    out.push({ name, lat: Number(b.lat.value), lon: Number(b.lon.value), wikidata: id, wiki: article, popularity: Number(b.links.value), kind: WD_CLASSES[b.cls.value.split('/').pop()] || 'sight', osm: null });
+  }
+  return out.slice(0, limit);
+}
+
+async function discover(dest, opts = {}) {
+  const { radiusKm = 6, limit = 60 } = opts;
+  let items = [];
+  try { items = await wikidataNearby(dest, radiusKm, limit); } catch (e) { console.error('[discover] wikidata:', e.message); }
+  if (items.length < 8) {
+    try { const more = await discoverOsm(dest, opts); const seen = new Set(items.map(x => x.wikidata)); more.forEach(x => { if (!seen.has(x.wikidata)) items.push(x); }); }
+    catch (e) { console.error('[discover] overpass:', e.message); }
+  }
+  items = items.slice(0, limit);
+  const wiki = await wikiBatch(items.map(x => x.wiki)).catch(() => new Map());
+  items.forEach(x => { const w = x.wiki && wiki.get(x.wiki); if (w) { x.image = w.image; x.summary = w.description; x.wiki = w.title; } });
+  if (!items.length) throw new Error('No mapped places found nearby');
+  return items;
+}
+
+async function discoverOsm(dest, { interests = [], radiusKm = 6, limit = 60 } = {}) {
   const r = Math.round(radiusKm * 1000), at = `(around:${r},${dest.lat},${dest.lon})`;
   const food = interests.includes('food'), night = interests.includes('nightlife'), nature = interests.includes('nature');
-  const q = `[out:json][timeout:10];(
+  const q = `[out:json][timeout:9];(
     nwr["tourism"~"^(attraction|museum|gallery|viewpoint|zoo|aquarium)$"]["wikidata"]${at};
     nwr["historic"~"^(castle|monument|memorial|ruins|archaeological_site|fort|palace|city_gate|tower|monastery)$"]["wikidata"]${at};
     nwr["amenity"~"^(place_of_worship|theatre|marketplace)$"]["wikidata"]${at};
@@ -270,10 +310,7 @@ async function discover(dest, { interests = [], radiusKm = 6, limit = 60 } = {})
     }
   });
   items.forEach(x => { x.popularity = pop.get(x.wikidata) || 0; x.wiki = enTitle.get(x.wikidata) || null; });
-  const ranked = items.filter(x => x.popularity >= 2).sort((a, b) => b.popularity - a.popularity).slice(0, limit);
-  const wiki = await wikiBatch(ranked.map(x => x.wiki));
-  ranked.forEach(x => { const w = x.wiki && wiki.get(x.wiki); if (w) { x.image = w.image; x.summary = w.description; x.wiki = w.title; } });
-  return ranked;
+  return items.filter(x => x.popularity >= 2).sort((a, b) => b.popularity - a.popularity).slice(0, limit);
 }
 
 /* Cluster places into N geographic days (balanced k-means) and order each day by walking proximity. */

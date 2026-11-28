@@ -2,6 +2,10 @@
 const GATEWAY = 'https://ai-gateway.vercel.sh/v1/chat/completions';
 const MODEL = process.env.OTATAM_AI_MODEL || 'anthropic/claude-haiku-5.5';
 const PRO_MODEL = process.env.OTATAM_AI_PRO_MODEL || MODEL;
+// Tried in order when a model is not available to the team (e.g. AI Gateway free tier). The first that works is remembered.
+const CHAIN = [...new Set([MODEL, 'anthropic/claude-haiku-5.5', 'google/gemini-2.5-flash', 'google/gemini-3-flash', 'openai/gpt-5-mini', 'google/gemini-2.5-flash-lite', 'deepseek/deepseek-v4-flash', 'alibaba/qwen3.7-flash'])];
+let workingModel = null;
+const unavailable = new Set();
 
 function credential(req) {
   return process.env.AI_GATEWAY_API_KEY || (req && req.headers['x-vercel-oidc-token']) || process.env.VERCEL_OIDC_TOKEN || '';
@@ -36,11 +40,25 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
       return parseJSON(d.choices?.[0]?.message?.content);
     } finally { clearTimeout(timer); }
   };
-  try { return await attempt(true); }
-  catch (e) {
-    if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) return attempt(false);
-    throw e;
+  const run = async () => {
+    try { return await attempt(true); }
+    catch (e) {
+      if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) return attempt(false);
+      throw e;
+    }
+  };
+  const order = [...new Set([model || workingModel || MODEL, ...(workingModel ? [workingModel] : []), ...CHAIN])].filter(m => !unavailable.has(m));
+  let lastErr;
+  for (const m of order) {
+    payload.model = m;
+    try { const out = await run(); workingModel = m; return out; }
+    catch (e) {
+      lastErr = e;
+      if ((e.status === 403 || e.status === 404) && /free tier|not have access|not found|not supported|does not exist/i.test(e.message)) { unavailable.add(m); continue; }
+      throw e;
+    }
   }
+  throw lastErr || new Error('No AI model available');
 }
 
 const KINDS = ['sight', 'museum', 'food', 'cafe', 'park', 'viewpoint', 'nightlife', 'shopping', 'experience', 'beach', 'nature', 'neighbourhood'];
