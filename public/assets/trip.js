@@ -47,7 +47,7 @@
     saveState = s;
     const el = root && $('.save-state', root);
     if (!el) return;
-    const map = { saving: [t('Saving…'), ''], saved: [A.isUuid(TID) ? t('Saved') : t('Saved on this device'), ''], error: [t('Not saved — retrying'), 'bad'], offline: [t('Offline — changes kept on this device'), 'bad'] };
+    const map = { saving: [t('Saving…'), ''], saved: [t('Saved'), ''], error: [t('Not saved — retrying'), 'bad'], offline: [t('Offline — changes kept on this device'), 'bad'] };
     const [label, cls] = map[s] || map.saved;
     el.className = 'save-state ' + cls;
     el.innerHTML = (s === 'saved' ? I('check') : '') + esc(label);
@@ -198,29 +198,26 @@
   function weatherStrip() {
     const w = T.weather || {};
     if (!w.daily || !w.daily.length) return '';
-    const label = w.mode === 'last-year' ? t('Your dates are beyond the forecast range. This is what the weather was on the same dates last year.') : w.mode === 'partial' ? t('Forecast for the days within range. We’ll show the rest as your trip gets closer.') : t('Forecast for your trip dates.');
-    return `<div class="stack" style="gap:8px"><div class="wx-strip">${w.daily.slice(0, 14).map(d => { const x = OT.wx(d.code); return `<div class="wx-day ${OT.isWet(d.code) ? 'wet' : ''}" title="${esc(x.label)}"><span class="tiny muted">${esc(OT.date(d.date, { weekday: 'short', day: 'numeric' }))}</span>${I(x.icon)}<b>${Math.round(d.max)}°</b><span class="tiny muted">${Math.round(d.min)}°</span></div>`; }).join('')}</div><span class="tiny muted">${esc(label)} ${esc(t('Source: Open-Meteo.'))}</span></div>`;
+    const note = w.mode === 'last-year' ? t('Last year on these dates') : '';
+    return `<div class="wx-strip" title="${esc(t('Source: Open-Meteo.'))}">${w.daily.slice(0, 14).map(d => { const x = OT.wx(d.code); return `<div class="wx-day ${OT.isWet(d.code) ? 'wet' : ''}" title="${esc(x.label)}"><span>${esc(OT.date(d.date, { weekday: 'short' }))}</span>${I(x.icon)}<b>${Math.round(d.max)}°</b></div>`; }).join('')}${note ? `<span class="wx-note">${esc(note)}</span>` : ''}</div>`;
   }
+
+  const dur = m => { m = Number(m) || 60; const h = Math.floor(m / 60), r = m % 60; const H = OT.lang === 'bg' ? 'ч' : 'h', M = OT.lang === 'bg' ? 'мин' : 'min'; return h ? (r ? `${h} ${H} ${r} ${M}` : `${h} ${H}`) : `${r} ${M}`; };
 
   function stopHTML(s, di, si, n, last) {
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
-    const src = s.verified === 'wikipedia' ? t('Location verified on Wikipedia') : s.verified === 'user' ? t('Added by you') : t('Location verified on OpenStreetMap');
     return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
       <div class="rail"><i class="num">${n}</i></div>
       <article class="stop-card k-${kind}" data-hl="${esc(s.id)}">
-        ${OT.photo(s.image, kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" role="button" tabindex="-1" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 148px' })}
+        ${OT.photo(s.image, kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px' })}
         <div class="stop-main">
-          <div class="stop-top"><button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button><span class="vcheck" title="${esc(src)}" aria-label="${esc(src)}">${I('check')}</span></div>
-          <div class="stop-meta"><span>${I(kind)}${esc(t(A.KIND[kind]))}</span><span>${I('clock')}${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(s.minutes || 60)} ${esc(t('min'))}</span>${s.book ? `<span class="badge-book">${esc(t('Book ahead'))}</span>` : ''}</div>
+          <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
+          <div class="stop-meta">${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(dur(s.minutes))}${s.book ? ` · <span class="book">${esc(t('Book ahead'))}</span>` : ''}</div>
           ${s.why ? `<p class="stop-why">${esc(s.why)}</p>` : ''}
-          ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
           ${s.note ? `<p class="stop-note">${esc(s.note)}</p>` : ''}
           <div class="stop-actions">
-            <a class="btn btn-soft btn-sm" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
-            ${readOnly ? '' : `<button class="icon-btn" data-act="note" data-d="${di}" data-s="${si}" aria-label="${esc(t('Add a note'))}" title="${esc(t('Add a note'))}">${I('note')}</button>
-            <button class="icon-btn" data-act="up" data-d="${di}" data-s="${si}" aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">${I('up')}</button>
-            <button class="icon-btn" data-act="down" data-d="${di}" data-s="${si}" aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">${I('down')}</button>
-            <button class="icon-btn" data-act="remove" data-d="${di}" data-s="${si}" aria-label="${esc(t('Remove stop'))}" title="${esc(t('Remove stop'))}">${I('trash')}</button>`}
+            <a class="nav-link" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
+            ${readOnly ? '' : `<button class="icon-btn" data-act="stop-menu" data-d="${di}" data-s="${si}" aria-label="${esc(t('More options'))}" title="${esc(t('More options'))}">${I('dots')}</button>`}
           </div>
         </div>
       </article></li>`;
@@ -229,32 +226,26 @@
   const cleanDayTitle = x => String(x || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '');
   function dayHTML(d, di) {
     const date = dayDate(di), wx = dayWx(di), c = A.dayColor(di);
-    let num = 0;
     const items = d.stops.map((s, si) => {
-      num++;
       let leg = '';
       if (si < d.stops.length - 1) {
         const nx = d.stops[si + 1], L = legInfo(s, nx);
-        leg = `<li class="leg"><div class="rail"></div><div class="info">${I(L.icon)}<span>${esc(L.mode === 'walking' ? t('~{m} min walk', { m: L.min }) : t('~{m} min by transit or taxi', { m: L.min }))} · ${L.km < 1 ? Math.round(L.km * 1000) + ' m' : L.km.toFixed(1) + ' km'}</span><a href="https://www.google.com/maps/dir/?api=1&origin=${s.lat},${s.lon}&destination=${nx.lat},${nx.lon}&travelmode=${L.mode}" target="_blank" rel="noopener">${esc(t('Directions'))}</a></div></li>`;
+        leg = `<li class="leg"><div class="rail"></div><a class="info" href="https://www.google.com/maps/dir/?api=1&origin=${s.lat},${s.lon}&destination=${nx.lat},${nx.lon}&travelmode=${L.mode}" target="_blank" rel="noopener" title="${esc(t('Directions'))}">${I(L.icon)}${esc(L.mode === 'walking' ? t('~{m} min walk', { m: L.min }) : t('~{m} min by transit', { m: L.min }))}</a></li>`;
       }
-      return stopHTML(s, di, si, num, si === d.stops.length - 1) + leg;
+      return stopHTML(s, di, si, si + 1, si === d.stops.length - 1) + leg;
     }).join('');
+    const sub = [date ? OT.date(date, { weekday: 'short', day: 'numeric', month: 'short' }) : '', d.area].filter(Boolean).map(esc).join(' · ');
     return `<section class="day" style="--c:${c}" id="day-${di}">
       <div class="day-head">
-        <div class="day-badge"><small>${esc(t('Day'))}</small><b>${di + 1}</b></div>
+        <div class="day-badge">${di + 1}</div>
         <div class="day-info">
           ${readOnly ? `<h3 class="day-title">${esc(cleanDayTitle(d.title))}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(cleanDayTitle(d.title))}</button>`}
-          <div class="day-sub">${date ? `<span>${esc(OT.date(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>` : ''}${d.area ? `<span>${esc(d.area)}</span>` : ''}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.source === 'last-year' ? ` <span class="tiny">(${esc(t('last year'))})</span>` : ''}</span>` : ''}</div>
+          <div class="day-sub">${sub}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}°</span>` : ''}</div>
         </div>
-        <div class="day-tools">${readOnly ? '' : `
-          <button class="icon-btn" data-act="add" data-d="${di}" title="${esc(t('Add a place'))}" aria-label="${esc(t('Add a place'))}">${I('plus')}</button>
-          <button class="icon-btn" data-act="optimize" data-d="${di}" title="${esc(t('Optimise route'))}" aria-label="${esc(t('Optimise route'))}">${I('route')}</button>`}
-          ${d.stops.length ? `<a class="icon-btn" href="${esc(dayRouteUrl(d))}" target="_blank" rel="noopener" title="${esc(t('Open this day in Google Maps'))}" aria-label="${esc(t('Open this day in Google Maps'))}">${I('map')}</a>` : ''}
-          ${readOnly ? '' : `<button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
-        </div>
+        ${readOnly ? '' : `<button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More options for this day'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
       </div>
-      ${d.stops.length ? `<ol class="stops" data-d="${di}">${items}</ol>` : `<div class="day-empty" data-drop="${di}">${I('pin')}<span>${esc(t('No stops yet.'))}</span>${readOnly ? '' : `<button class="btn btn-line btn-sm" data-act="add" data-d="${di}">${esc(t('Add a place'))}</button><button class="btn btn-quiet btn-sm" data-act="ai-fill" data-d="${di}">${I('spark')}${esc(t('Let OTATAM fill this day'))}</button>`}</div>`}
-      ${!readOnly && d.stops.length ? `<div class="day-foot"><button class="btn btn-quiet btn-sm" data-act="add" data-d="${di}">${I('plus')}${esc(t('Add a place'))}</button></div>` : ''}
+      ${d.stops.length ? `<ol class="stops" data-d="${di}">${items}</ol>` : `<div class="day-empty" data-drop="${di}"><span>${esc(t('No stops yet.'))}</span>${readOnly ? '' : `<button class="link" data-act="ai-fill" data-d="${di}">${esc(t('Let OTATAM fill this day'))}</button>`}</div>`}
+      ${readOnly ? '' : `<button class="add-link" data-act="add" data-d="${di}">${I('plus')}${esc(t('Add a place'))}</button>`}
     </section>`;
   }
 
@@ -272,13 +263,13 @@
       <div class="overview">
         ${A.coverOf(T) ? OT.photo(A.coverOf(T), 'sight', { cls: 'ov-cover', sizes: '(max-width:640px) 92vw, 780px', big: true }) : ''}
         ${T.summary ? `<p class="summary">${esc(T.summary)}</p>` : ''}
-        ${T.generatedBy === 'data' ? `<div class="notice">${I('info')}<span>${esc(t('Our AI planner was busy, so this route was built from the most documented places nearby (ranked by Wikipedia coverage). Ask OTATAM to adjust it any time.'))}</span></div>` : ''}
+        ${T.generatedBy === 'data' ? `<p class="trust-line">${I('info')}<span>${esc(t('Built from the most documented places nearby. Ask OTATAM to adjust it any time.'))}</span></p>` : ''}
         ${weatherStrip()}
-        ${T.tips && T.tips.length ? `<details class="tips"><summary>${I('star')}${esc(t('Local tips for {city}', { city: A.destName(T.destination) }))}</summary><ul>${T.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
-        <p class="trust-line">${I('check')}<span>${esc(t('Every stop is a real place checked against Wikipedia or OpenStreetMap. Opening hours and prices change — check before you go.'))}</span></p>
+        ${T.tips && T.tips.length ? `<details class="tips"><summary>${esc(t('Local tips for {city}', { city: A.destName(T.destination) }))}</summary><ul>${T.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>
       ${T.days.map(dayHTML).join('')}
-      ${readOnly ? '' : `<button class="btn btn-line" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}`;
+      ${readOnly ? '' : `<button class="add-link" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}
+      <p class="trust-line foot">${esc(t('Every stop is a real place checked on Wikipedia or OpenStreetMap. Hours and prices change — check before you go.'))}</p>`;
   }
 
   /* ---------------- TODAY ---------------- */
@@ -450,6 +441,7 @@
     switch (act) {
       case 'details': openPlace(di, si); break;
       case 'note': editNote(di, si); break;
+      case 'stop-menu': stopMenu(di, si); break;
       case 'up': case 'down': moveStep(di, si, act === 'up' ? -1 : 1); break;
       case 'remove': {
         const removed = T.days[di].stops[si];
@@ -592,21 +584,42 @@
     m.el.querySelector('form').onsubmit = e => { e.preventDefault(); const f = e.target; m.close(); mutate(() => { d.title = f.title.value.trim() || d.title; d.area = f.area.value.trim(); }, { map: false }); };
   }
 
+  function sheet(title, items) {
+    const m = OT.modal(`<h2>${esc(title)}</h2><div class="sheet-list">${items.filter(Boolean).map((x, i) => x.href ? `<a class="sheet-item" href="${esc(x.href)}" target="_blank" rel="noopener">${I(x.icon)}<span>${esc(x.label)}</span></a>` : `<button class="sheet-item ${x.danger ? 'danger' : ''}" data-i="${i}">${I(x.icon)}<span>${esc(x.label)}</span></button>`).join('')}</div>`, { label: title });
+    const list = items.filter(Boolean);
+    m.el.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { m.close(); list[+b.dataset.i].run(); });
+    m.el.querySelectorAll('a.sheet-item').forEach(a => a.addEventListener('click', () => m.close()));
+  }
+
+  function stopMenu(di, si) {
+    const s = T.days[di] && T.days[di].stops[si];
+    if (!s) return;
+    sheet(s.name, [
+      { icon: 'info', label: t('Details'), run: () => openPlace(di, si) },
+      { icon: 'note', label: s.note ? t('Edit note') : t('Add a note'), run: () => editNote(di, si) },
+      (si > 0 || di > 0) && { icon: 'up', label: t('Move up'), run: () => moveStep(di, si, -1) },
+      (si < T.days[di].stops.length - 1 || di < T.days.length - 1) && { icon: 'down', label: t('Move down'), run: () => moveStep(di, si, 1) },
+      T.days.length > 1 && { icon: 'calendar', label: t('Move to another day'), run: () => moveToDay(di, si) },
+      { icon: 'trash', label: t('Remove stop'), danger: true, run: () => { const removed = T.days[di].stops[si]; mutate(tr => tr.days[di].stops.splice(si, 1)); OT.toast(t('Removed {x}', { x: removed.name }), { action: t('Undo'), onAction: () => mutate(tr => tr.days[di].stops.splice(si, 0, removed)) }); } }
+    ]);
+  }
+
+  function moveToDay(di, si) {
+    sheet(t('Move to…'), T.days.map((d, i) => i === di ? null : { icon: 'calendar', label: `${t('Day {n}', { n: i + 1 })} · ${cleanDayTitle(d.title)}`, run: () => { mutate(tr => { const [x] = tr.days[di].stops.splice(si, 1); tr.days[i].stops.push(x); }); OT.toast(t('Moved to day {n}', { n: i + 1 })); } }));
+  }
+
   function dayMenu(di) {
     const d = T.days[di];
-    const m = OT.modal(`<h2>${esc(t('Day {n}', { n: di + 1 }))}: ${esc(d.title)}</h2><div class="stack" style="gap:8px">
-      <button class="btn btn-line" data-x="ai">${I('spark')}${esc(t('Ask OTATAM to rework this day'))}</button>
-      <button class="btn btn-line" data-x="rain">${I('rain')}${esc(t('Make this day rain-proof'))}</button>
-      <button class="btn btn-line" data-x="relax">${I('clock')}${esc(t('Make this day more relaxed'))}</button>
-      <button class="btn btn-danger" data-x="del">${I('trash')}${esc(t('Delete this day'))}</button></div>`);
-    m.el.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => {
-      m.close();
-      const x = b.dataset.x;
-      if (x === 'ai') openAI(t('For day {n}: ', { n: di + 1 }), true);
-      if (x === 'rain') openAI(t('It will rain on day {n}. Swap outdoor stops for good indoor alternatives nearby.', { n: di + 1 }));
-      if (x === 'relax') openAI(t('Make day {n} more relaxed: fewer stops, more time at the best ones, and a long lunch.', { n: di + 1 }));
-      if (x === 'del' && await A.confirm(t('Delete day {n}?', { n: di + 1 }), t('Its {s} will be removed too.', { s: OT.pl(d.stops.length, 'stop') }))) mutate(tr => tr.days.splice(di, 1), { full: true });
-    });
+    sheet(`${t('Day {n}', { n: di + 1 })} · ${cleanDayTitle(d.title)}`, [
+      { icon: 'plus', label: t('Add a place'), run: () => addPlace(di) },
+      d.stops.length > 2 && { icon: 'route', label: t('Optimise route'), run: () => optimize(di) },
+      d.stops.length && { icon: 'map', label: t('Open this day in Google Maps'), href: dayRouteUrl(d) },
+      { icon: 'rain', label: t('Make this day rain-proof'), run: () => openAI(t('It will rain on day {n}. Swap outdoor stops for good indoor alternatives nearby.', { n: di + 1 })) },
+      { icon: 'clock', label: t('Make this day more relaxed'), run: () => openAI(t('Make day {n} more relaxed: fewer stops, more time at the best ones, and a long lunch.', { n: di + 1 })) },
+      { icon: 'spark', label: t('Ask OTATAM to rework this day'), run: () => openAI(t('For day {n}: ', { n: di + 1 }), true) },
+      { icon: 'edit', label: t('Rename day'), run: () => editDayTitle(di) },
+      { icon: 'trash', label: t('Delete this day'), danger: true, run: async () => { if (await A.confirm(t('Delete day {n}?', { n: di + 1 }), t('Its {s} will be removed too.', { s: OT.pl(d.stops.length, 'stop') }))) mutate(tr => tr.days.splice(di, 1), { full: true }); } }
+    ]);
   }
 
   function editTrip() {

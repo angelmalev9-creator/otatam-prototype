@@ -81,7 +81,7 @@
       <h2>${esc(t('Travel more with OTATAM Pro'))}</h2>
       ${reason ? `<p class="muted" style="margin:0 0 14px">${esc(reason)}</p>` : ''}
       <ul class="ticks" style="margin:6px 0 18px">
-        ${['80 AI trip plans and 400 AI edits every month', 'Trips up to 14 days', 'One-tap route optimisation for every day', 'Export to your calendar, maps apps and PDF', 'Priority planning when it gets busy'].map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
+        ${['80 AI trip plans and 400 AI edits every month', 'Trips up to 14 days', 'Route optimisation and calendar, GPX and PDF export'].map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
       </ul>
       <div class="seg" role="group" aria-label="${esc(t('Billing period'))}" style="margin-bottom:12px">
         <button aria-pressed="true" data-int="year">${esc(t('Yearly'))} · ${esc(OT.money(p.year, 'EUR', 0))}</button>

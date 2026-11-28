@@ -19,18 +19,18 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=6">
+<link rel="icon" type="image/png" href="/favicon.png?v=7">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
-<link rel="stylesheet" href="/assets/otatam.css?v=6">
-<link rel="stylesheet" href="/assets/app.css?v=6">
-<link rel="stylesheet" href="/assets/site.css?v=6">
-<script src="/assets/i18n.js?v=6"></script>
-<script src="/assets/core.js?v=6"></script>
-<script defer src="/assets/landing.js?v=6"></script>
+<link rel="stylesheet" href="/assets/otatam.css?v=7">
+<link rel="stylesheet" href="/assets/app.css?v=7">
+<link rel="stylesheet" href="/assets/site.css?v=7">
+<script src="/assets/i18n.js?v=7"></script>
+<script src="/assets/core.js?v=7"></script>
+<script defer src="/assets/landing.js?v=7"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"OTATAM","applicationCategory":"TravelApplication","operatingSystem":"Web","url":"https://otatam-prod.vercel.app/","description":"AI trip planner that builds day-by-day itineraries from real, verified places, with maps, weather for your dates, budget tracking and sharing.","inLanguage":["en","bg"],"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"EUR"},{"@type":"Offer","name":"Pro monthly","price":"5.99","priceCurrency":"EUR"},{"@type":"Offer","name":"Pro yearly","price":"39","priceCurrency":"EUR"}]}
@@ -48,7 +48,6 @@
   <div class="wrap">
     <a class="logo" href="/" aria-label="OTATAM"><img src="/otatam-logo.webp" alt="OTATAM" width="134" height="40"></a>
     <nav class="nav" aria-label="Main">
-      <a href="#how" class="hide-sm" data-t>How it works</a>
       <a href="/pricing" class="hide-sm" data-t>Pricing</a>
       <div class="lang-switch" role="group" aria-label="Language"><button data-lang="en" aria-pressed="true">EN</button><button data-lang="bg" aria-pressed="false">БГ</button></div>
       <a href="/app#/" class="btn btn-line btn-sm hide-sm" data-t>My trips</a>
@@ -62,7 +61,7 @@
   <div class="wrap">
     <div>
       <h1 class="h1" data-t>Your trip, drawn as a route you can actually walk.</h1>
-      <p class="lead" data-t>Tell OTATAM where you’re going and what you love. In under a minute you get a day-by-day plan of real places — each one checked on the map — with weather for your dates, walking times and a budget you control.</p>
+      <p class="lead" data-t>Tell OTATAM where you’re going and what you love. In seconds you get a day-by-day plan of real places on a map, with the weather for your dates.</p>
       <form class="plan-form" data-plan autocomplete="off">
         <div class="where"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="input" name="dest" placeholder="Where to? e.g. Lisbon" data-t-ph aria-label="Destination" data-t-aria required><div class="suggest" hidden role="listbox"></div></div>
         <select class="select" name="days" aria-label="Trip length" data-t-aria>
@@ -85,7 +84,6 @@
         <div class="tline" style="--c:var(--d2);--delay:.45s"><div class="tline-label" data-t>Day 2</div><div class="tline-track"><div class="station"><i></i><span>São Jorge Castle</span></div><div class="station"><i></i><span>Lisbon Cathedral</span></div><div class="station"><i></i><span>Miradouro da Senhora do Monte</span></div><div class="station"><i></i><span>Time Out Market</span></div></div></div>
         <div class="tline" style="--c:var(--d3);--delay:.8s"><div class="tline-label" data-t>Day 3</div><div class="tline-track"><div class="station"><i></i><span>Pena Palace</span></div><div class="station"><i></i><span>Quinta da Regaleira</span></div><div class="station"><i></i><span>Castle of the Moors</span></div></div></div>
       </div>
-      <footer><span class="tag tag-ok" data-t>Every stop verified on the map</span><span class="tag" data-t>Walking times between stops</span><span class="tag" data-t>Weather for each day</span></footer>
       <p class="ex-credit" data-t>Photos: Wikimedia Commons</p>
     </figure>
   </div>
@@ -111,7 +109,6 @@
         <li><span class="ic-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8z"/></svg></span><div><h3 data-t>One tap to navigate</h3><p data-t>Every stop opens turn-by-turn directions in Google Maps or Apple Maps. Each day opens as a full walking route.</p></div></li>
         <li><span class="ic-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M7 14h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 5.5 4.3 4.3 0 0 0 7 14zM8 17l-1 3M12 17l-1 3M16 17l-1 3"/></svg></span><div><h3 data-t>Weather for your dates</h3><p data-t>A daily forecast when your trip is close, and last year’s weather on the same dates when it’s further out. Rain coming? Ask OTATAM to swap in indoor stops.</p></div></li>
         <li><span class="ic-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2"/></svg></span><div><h3 data-t>A budget that stays honest</h3><p data-t>Set your own targets, log what you spend, and see the split per traveller. OTATAM never invents prices.</p></div></li>
-        <li><span class="ic-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="2.6"/><circle cx="6" cy="12" r="2.6"/><circle cx="18" cy="19" r="2.6"/><path d="M8.4 13.3l7.2 4.2M15.6 6.5l-7.2 4.2"/></svg></span><div><h3 data-t>Share with your travel companions</h3><p data-t>Send one link. They see the itinerary and map; your budget, notes and reservations stay private.</p></div></li>
       </ul>
     </div>
     <div>
@@ -128,17 +125,6 @@
   </div>
 </section>
 
-<section class="section alt">
-  <div class="wrap">
-    <div class="section-head"><h2 class="h2" data-t>Honest by design</h2><p class="lead" data-t>Travel apps lose trust when they guess. OTATAM tells you what is checked and what is up to you.</p></div>
-    <div class="honest">
-      <div><div class="mark"></div><h3 data-t>No invented places</h3><p data-t>If a place can’t be matched to real coordinates, it doesn’t make it into your plan.</p></div>
-      <div><div class="mark" style="background:var(--d2)"></div><h3 data-t>No made-up prices</h3><p data-t>Flight and hotel searches open with your exact dates on the provider’s site, so the price you see is the live one.</p></div>
-      <div><div class="mark" style="background:var(--d3)"></div><h3 data-t>Sources you can open</h3><p data-t>Every stop links to the Wikipedia article or OpenStreetMap entry it was checked against.</p></div>
-    </div>
-  </div>
-</section>
-
 <section class="section">
   <div class="wrap">
     <div class="section-head"><h2 class="h2" data-t>Free to plan. Pro when you travel more.</h2></div>
@@ -148,7 +134,6 @@
         <tr><td data-t>AI trip plans</td><td data-t>5 per month</td><td class="pro" data-t>80 per month</td></tr>
         <tr><td data-t>AI edits (“make day 2 rain-proof”)</td><td data-t>25 per month</td><td class="pro" data-t>400 per month</td></tr>
         <tr><td data-t>Trip length</td><td data-t>Up to 7 days</td><td class="pro" data-t>Up to 14 days</td></tr>
-        <tr><td data-t>Maps, navigation, weather, budget, sharing</td><td data-t>Included</td><td class="pro" data-t>Included</td></tr>
         <tr><td data-t>Route optimisation, calendar, GPX and PDF export</td><td>—</td><td class="pro" data-t>Included</td></tr>
         <tr><td data-t>Price</td><td>€0</td><td class="pro"><span data-t>€5.99 per month or €39 per year</span></td></tr>
       </tbody>
@@ -164,8 +149,6 @@
       <details><summary data-t>Is OTATAM free?</summary><p data-t>Yes. You can plan trips without an account. A free account gives you 5 AI trip plans and 25 AI edits every month, trips up to 7 days, saved trips on every device and sharing. Pro adds more AI, longer trips, route optimisation and exports.</p></details>
       <details><summary data-t>Where do the places come from?</summary><p data-t>Our AI proposes places that fit your trip, then OTATAM checks each one against Wikipedia and OpenStreetMap coordinates. Places that can’t be verified are removed before you see the plan. Each stop links to its source.</p></details>
       <details><summary data-t>Does OTATAM book flights and hotels?</summary><p data-t>No. OTATAM opens your exact search — route, dates and travellers — on Google Flights, Booking.com, Airbnb or Google Hotels, so you see live prices and book directly with the provider. You can then add your reservations to the trip.</p></details>
-      <details><summary data-t>Can I use OTATAM in Bulgarian?</summary><p data-t>Yes. Switch between English and Bulgarian at the top of any page. Your AI plans are written in the language you choose.</p></details>
-      <details><summary data-t>Does it work without internet?</summary><p data-t>Trips you’ve opened are kept on your device, so you can read your itinerary offline. Maps, navigation and AI edits need a connection.</p></details>
       <details><summary data-t>How do I cancel Pro?</summary><p data-t>Any time, in Account → Manage subscription. You keep Pro until the end of the period you paid for. If you cancel during the free trial, you pay nothing.</p></details>
     </div>
   </div>
