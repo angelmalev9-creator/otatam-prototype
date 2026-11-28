@@ -50,7 +50,8 @@
     const map = { saving: [t('Saving…'), ''], saved: [t('Saved'), ''], error: [t('Not saved — retrying'), 'bad'], offline: [t('Offline — changes kept on this device'), 'bad'] };
     const [label, cls] = map[s] || map.saved;
     el.className = 'save-state ' + cls;
-    el.innerHTML = (s === 'saved' ? I('check') : '') + esc(label);
+    el.hidden = s === 'saved';
+    el.innerHTML = esc(label);
   }
   function scheduleSave() {
     if (readOnly) return;
@@ -126,14 +127,14 @@
   function render(author) {
     const v = $('#view');
     const end = T.startDate ? OT.addDays(T.startDate, Math.max(0, T.days.length - 1)) : null;
-    const dates = T.startDate ? `${OT.date(T.startDate, { day: 'numeric', month: 'short' })} – ${OT.date(end, { day: 'numeric', month: 'short', year: 'numeric' })}` : '';
+    const dates = T.startDate ? `${OT.date(T.startDate, { day: 'numeric', month: 'short' })} – ${OT.date(end, { day: 'numeric', month: 'short' })}` : '';
     const tabs = readOnly ? [['plan', 'Itinerary', 'route']] : TABS;
     v.innerHTML = `<div class="trip${tab === 'map' ? ' show-map' : ''}">
       <div class="trip-head">
         ${readOnly ? '' : `<a class="icon-btn" href="#/" aria-label="${esc(t('My trips'))}">${I('left')}</a>`}
         <div style="flex:1;min-width:220px">
           ${readOnly ? `<h1>${esc(T.title)}</h1>` : `<button class="title-btn" data-act="edit-trip"><h1>${esc(T.title)}</h1>${I('edit')}</button>`}
-          <div class="trip-meta"><span>${I('pin')}${esc([A.destName(T.destination), T.destination.country].filter(Boolean).join(', '))}</span>${dates ? `<span>${I('calendar')}${esc(dates)}</span>` : ''}<span>${I('users')}${esc(OT.pl(T.travellers || 1, 'traveller'))}</span>${author ? `<span>${esc(t('Shared by {n}', { n: author }))}</span>` : ''}</div>
+          <div class="trip-meta">${esc([A.destName(T.destination), dates, OT.pl(T.travellers || 1, 'traveller'), author ? t('Shared by {n}', { n: author }) : ''].filter(Boolean).join(' · '))}</div>
         </div>
         <div class="row">${readOnly ? '' : `<span class="save-state"></span>${A.cfg && A.cfg.accounts === false ? '' : `<button class="btn btn-line btn-sm" data-act="share" aria-label="${esc(t('Share'))}">${I('share')}<span class="lbl">${esc(t('Share'))}</span></button>`}<button class="btn btn-line btn-sm" data-act="export" aria-label="${esc(t('Export'))}">${I('download')}<span class="lbl">${esc(t('Export'))}</span></button>`}</div>
       </div>

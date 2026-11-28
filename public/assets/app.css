@@ -93,8 +93,7 @@
 .trip-head .title-btn{border:0;background:transparent;text-align:left;padding:2px 6px;border-radius:12px;display:flex;gap:8px;align-items:center}
 .trip-head .title-btn:hover{background:var(--paper)}
 .trip-head .title-btn .ic{color:var(--muted);width:16px;height:16px}
-.trip-meta{display:flex;gap:6px 16px;flex-wrap:wrap;color:var(--muted);font-size:14px;padding-left:6px;margin-top:2px}
-.trip-meta span{display:inline-flex;align-items:center;gap:6px}
+.trip-meta{color:var(--muted);font-size:14px;padding-left:6px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .save-state{font-size:13px;color:var(--muted);display:inline-flex;gap:6px;align-items:center}
 .save-state.bad{color:var(--warn)}
 .trip-tabs{display:flex;gap:4px;padding:8px 18px;background:var(--surface);border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
@@ -328,7 +327,9 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 }
 @media(max-width:640px){
   .page{padding:24px 0 90px}
-  .trip-head{padding:12px 16px 10px;gap:8px}
+  .trip-head{padding:12px 12px 10px 8px;gap:6px;flex-wrap:nowrap}
+  .trip-head>div:nth-child(2){min-width:0!important}
+  .trip-meta{font-size:13px}
   .trip-head h1{font-size:21px}
   .trip-head .lbl{display:none}
   .trip-head .btn-sm{padding:0 11px}
