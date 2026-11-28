@@ -269,6 +269,7 @@
     const guest = !readOnly && !A.isUuid(TID) && !(A.cfg && A.cfg.accounts === false);
     return `${guest ? `<div class="banner"><p>${esc(t('This trip is saved in this browser only. Create a free account to keep it safe, open it on your phone and share it.'))}</p><button class="btn btn-ink btn-sm" data-act="save-account">${esc(t('Save to my account'))}</button></div>` : ''}
       <div class="overview">
+        ${A.coverOf(T) ? OT.photo(A.coverOf(T), 'sight', { cls: 'ov-cover', sizes: '(max-width:640px) 92vw, 780px', big: true }) : ''}
         ${T.summary ? `<p class="summary">${esc(T.summary)}</p>` : ''}
         ${T.generatedBy === 'data' ? `<div class="notice">${I('info')}<span>${esc(t('Our AI planner was busy, so this route was built from the most documented places nearby (ranked by Wikipedia coverage). Ask OTATAM to adjust it any time.'))}</span></div>` : ''}
         ${weatherStrip()}

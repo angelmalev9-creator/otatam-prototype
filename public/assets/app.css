@@ -120,6 +120,7 @@
 .pop-actions button,.pop-actions a{border:0;background:var(--brand-soft);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600;text-decoration:none;color:var(--brand)}
 
 .overview{display:grid;gap:16px;margin-bottom:34px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);padding:22px;box-shadow:var(--shadow-1)}
+.ov-cover{height:230px;border-radius:20px;margin:-8px -8px 2px}
 .overview .summary{font-size:16.5px;line-height:1.65;color:var(--ink-2);margin:0}
 .notice{display:flex;gap:10px;align-items:flex-start;padding:12px 14px;border-radius:14px;background:var(--info-bg);color:var(--info);font-size:14px;line-height:1.45}
 .notice .ic{width:18px;height:18px;margin-top:1px}
@@ -333,7 +334,9 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .trip-tabs{padding:8px 10px}
   .trip-tabs button{padding:8px 12px;font-size:14.5px}
   .save-state{font-size:12px}
-  .overview{padding:18px;border-radius:24px}
+  .overview{padding:14px 14px 18px;border-radius:24px}
+  .ov-cover{height:180px;margin:0 0 2px;border-radius:18px}
+  .overview .summary{padding:0 4px}
   .day-head{gap:12px}
   .day-badge{width:48px;height:48px;border-radius:16px}
   .day-badge b{font-size:18px}
