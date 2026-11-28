@@ -83,7 +83,7 @@ async function generate(req, res, user) {
   try {
     const { system, user: prompt } = ai.planPrompt(params);
     plan = await ai.chatJSON(req, { system, user: prompt, schema: ai.planSchema, name: 'itinerary', maxTokens: Math.min(14000, 900 + wantDays * per * 190), model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
-  } catch (e) { aiError = e.message; }
+  } catch (e) { aiError = e.message; console.error('[ai.generate] AI failed:', e.message); }
 
   let days = [];
   let generatedBy = 'ai';
@@ -98,6 +98,7 @@ async function generate(req, res, user) {
   }
 
   const verifiedCount = days.reduce((n, d) => n + d.stops.length, 0);
+  console.log('[ai.generate]', JSON.stringify({ dest: dest.name, ai: !!plan, proposed: plan ? (plan.days || []).reduce((n, d) => n + (d.stops || []).length, 0) : 0, verified: verifiedCount, ms: Date.now() - t0 }));
   if (verifiedCount < wantDays * 2) {
     // Fill gaps with popularity-ranked, mapped places (OpenStreetMap + Wikidata).
     try {
@@ -125,7 +126,7 @@ async function generate(req, res, user) {
           }
         }
       }
-    } catch (e) { if (!verifiedCount) aiError = aiError || e.message; }
+    } catch (e) { console.error('[ai.generate] discover failed:', e.message); if (!verifiedCount) aiError = aiError || e.message; }
   }
 
   days = days.filter(d => d.stops.length);
@@ -180,6 +181,7 @@ async function edit(req, res, user) {
     const { system, user: prompt } = ai.editPrompt({ trip, instruction, lang });
     out = await ai.chatJSON(req, { system, user: prompt, schema: ai.editSchema, name: 'itinerary_edit', maxTokens: Math.min(14000, 1200 + trip.days.length * 6 * 160), temperature: 0.3, model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
   } catch (e) {
+    console.error('[ai.edit] AI failed:', e.message);
     return fail(res, 502, 'AI_FAILED', 'The assistant is unavailable right now. Your trip was not changed.');
   }
   if (!out || !Array.isArray(out.days) || out.changed === false) {
