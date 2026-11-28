@@ -290,6 +290,7 @@ window.OT.BG = {
 "What should change?": "Какво да променим?",
 "Photo taken near this place · Wikimedia Commons": "Снимката е направена близо до това място · Wikimedia Commons",
 "Photo: Wikimedia Commons": "Снимка: Wikimedia Commons",
+"Photos: Wikimedia Commons": "Снимки: Wikimedia Commons",
 "Or start with one of these:": "Или започнете с някое от тези:",
 "Ask OTATAM to rework this day": "Помоли OTATAM да пренареди деня",
 "Make this day rain-proof": "Подготви деня за дъжд",
