@@ -317,12 +317,12 @@
         <h1>${esc(t('Planning {d} in {city}…', { d: OT.pl(W.days, 'day'), city: W.place ? W.place.name : W.query }))}</h1>
         <div class="line-map" aria-hidden="true">${Array.from({ length: Math.min(W.days, 4) }, (_, i) => `<div class="tline" style="--c:${A.dayColor(i)};--delay:${i * 1.2}s"><div class="tline-label">${esc(t('Day {n}', { n: i + 1 }))}</div><div class="tline-track">${'<div class="station"><i></i></div>'.repeat({ relaxed: 3, balanced: 4, fast: 5 }[W.pace])}</div></div>`).join('')}</div>
         <ol class="gen-steps">${stages.map((s, i) => `<li data-i="${i}"><i></i>${esc(s)}</li>`).join('')}</ol>
-        <p class="small muted" style="margin:0">${esc(t('Usually 15–40 seconds. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
+        <p class="small muted" style="margin:0">${esc(t('Usually 10–30 seconds. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
       const lis = $$('.gen-steps li', v);
       let k = 0;
       const tick = () => { lis.forEach((li, i) => { li.className = i < k ? 'done' : i === k ? 'on' : ''; if (i < k) li.querySelector('i').innerHTML = I('check'); }); };
       tick();
-      const timer = setInterval(() => { if (k < lis.length - 1) { k++; tick(); } }, 5200);
+      const timer = setInterval(() => { if (k < lis.length - 1) { k++; tick(); } }, 2600);
       try {
         const body = { destination: W.query, place: W.place, startDate: W.startDate, days: W.days, travellers: W.travellers, party: W.party, pace: W.pace, style: W.style, interests: W.interests, notes: W.notes, budget: Number(W.budget) || 0, departure: W.departure, lang: OT.lang };
         const d = await OT.api('/api/ai?action=generate', { method: 'POST', body, timeout: 100000 });

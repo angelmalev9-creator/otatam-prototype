@@ -100,7 +100,7 @@ window.OT.BG = {
 "Drawing your route day by day": "Чертаем маршрута ден по ден",
 "Planning {d} in {city}…": "Планираме {d} в {city}…",
 "Day {n}": "Ден {n}",
-"Usually 15–40 seconds. Every stop must pass a real-world check before you see it.": "Обикновено 15–40 секунди. Всяка спирка минава проверка в реалния свят, преди да я видите.",
+"Usually 10–30 seconds. Every stop must pass a real-world check before you see it.": "Обикновено 10–30 секунди. Всяка спирка минава проверка в реалния свят, преди да я видите.",
 "You’ve used today’s free plans. Create a free account for 5 AI plans every month.": "Използвахте безплатните планове за днес. Създайте безплатен акаунт за 5 AI плана всеки месец.",
 "You’ve used all {n} AI plans included this month.": "Използвахте всичките {n} AI плана за този месец.",
 "That didn’t work": "Не се получи",
