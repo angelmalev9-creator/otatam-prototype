@@ -1,0 +1,55 @@
+// Lookups: city autocomplete, place search near a destination, weather for trip dates.
+const { send, fail, q, memoryLimit, ipKey } = require('./_lib/http');
+const geo = require('./_lib/geo');
+
+const KIND_FROM_OSM = (k, v) => {
+  if (k === 'tourism' && (v === 'museum' || v === 'gallery')) return 'museum';
+  if (k === 'tourism' && v === 'viewpoint') return 'viewpoint';
+  if (k === 'amenity' && ['restaurant', 'fast_food', 'food_court', 'marketplace'].includes(v)) return 'food';
+  if (k === 'amenity' && v === 'cafe') return 'cafe';
+  if (k === 'amenity' && ['bar', 'pub', 'nightclub', 'biergarten'].includes(v)) return 'nightlife';
+  if (k === 'leisure' && ['park', 'garden', 'nature_reserve'].includes(v)) return 'park';
+  if (k === 'natural' && v === 'beach') return 'beach';
+  if (k === 'natural') return 'nature';
+  if (k === 'shop') return 'shopping';
+  return 'sight';
+};
+
+module.exports = async function handler(req, res) {
+  if (req.method !== 'GET') return fail(res, 405, 'METHOD', 'GET only');
+  if (!memoryLimit(ipKey(req) + ':search', 120, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
+  const type = q(req, 'type');
+  try {
+    if (type === 'city') {
+      const term = String(q(req, 'q') || '').trim().slice(0, 60);
+      if (term.length < 2) return send(res, 200, { results: [] });
+      const results = await geo.citySuggest(term, q(req, 'lang') === 'bg' ? 'bg' : 'en');
+      return send(res, 200, { results }, { 'cache-control': 's-maxage=86400, stale-while-revalidate=604800' });
+    }
+    if (type === 'place') {
+      const term = String(q(req, 'q') || '').trim().slice(0, 80);
+      const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
+      if (term.length < 2 || lat == null || lon == null) return send(res, 200, { results: [] });
+      const hits = await geo.photon(term, lat, lon, 10);
+      const results = hits
+        .map(h => ({ ...h, distanceKm: Math.round(geo.km(lat, lon, h.lat, h.lon) * 10) / 10, kind: KIND_FROM_OSM(h.key, h.value) }))
+        .filter(h => h.distanceKm < 80)
+        .sort((a, b) => a.distanceKm - b.distanceKm)
+        .slice(0, 8);
+      // Attach Wikipedia images where a place has an article with the same name nearby.
+      const wiki = await geo.wikiBatch(results.map(r => r.name)).catch(() => new Map());
+      results.forEach(r => { const w = wiki.get(r.name); if (w && w.lat != null && geo.km(r.lat, r.lon, w.lat, w.lon) < 1.5) { r.image = w.image; r.wiki = w.title; r.wikidata = w.wikidata; r.summary = w.description; } });
+      return send(res, 200, { results }, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' });
+    }
+    if (type === 'weather') {
+      const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
+      if (lat == null || lon == null) return fail(res, 400, 'BAD_INPUT', 'Missing coordinates');
+      const days = Math.max(1, Math.min(21, Number(q(req, 'days')) || 3));
+      const w = await geo.weather(lat, lon, q(req, 'start'), days);
+      return send(res, 200, w, { 'cache-control': 's-maxage=1800, stale-while-revalidate=3600' });
+    }
+    return fail(res, 404, 'UNKNOWN', 'Unknown search type');
+  } catch (e) {
+    return fail(res, 502, 'PROVIDER', 'Lookup failed. Please try again.');
+  }
+};

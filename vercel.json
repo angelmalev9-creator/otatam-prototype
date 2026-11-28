@@ -1,58 +1,32 @@
 {
-  "version": 2,
+  "cleanUrls": true,
+  "trailingSlash": false,
+  "functions": {
+    "api/ai.js": { "maxDuration": 90 }
+  },
   "rewrites": [
-    {
-      "source": "/",
-      "destination": "/public/index.html"
-    },
-    {
-      "source": "/api/trip",
-      "destination": "/api/trip.js"
-    },
-    {
-      "source": "/api/place",
-      "destination": "/api/place.js"
-    },
-    {
-      "source": "/api/flights",
-      "destination": "/api/flights.js"
-    },
-    {
-      "source": "/api/hotels",
-      "destination": "/api/hotels.js"
-    }
+    { "source": "/app/:path*", "destination": "/app.html" },
+    { "source": "/t/:id", "destination": "/app.html" },
+    { "source": "/bg", "destination": "/index.html" },
+    { "source": "/bg/pricing", "destination": "/pricing.html" }
   ],
   "headers": [
     {
-      "source": "/",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-store, max-age=0"
-        }
-      ]
-    },
-    {
-      "source": "/public/index.html",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-store, max-age=0"
-        }
-      ]
-    },
-    {
       "source": "/(.*)",
       "headers": [
-        {
-          "key": "X-Content-Type-Options",
-          "value": "nosniff"
-        },
-        {
-          "key": "Permissions-Policy",
-          "value": "geolocation=(self)"
-        }
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Permissions-Policy", "value": "geolocation=(self), camera=(), microphone=()" }
       ]
+    },
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=86400" }]
+    },
+    {
+      "source": "/sw.js",
+      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
     }
   ]
 }

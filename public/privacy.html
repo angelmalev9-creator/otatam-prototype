@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Privacy — OTATAM</title><meta name="description" content="How OTATAM handles your data: what we store, who processes it, and how to delete your account."><meta name="theme-color" content="#134a3a">
+<link rel="icon" type="image/png" href="/favicon.png?v=3">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
+<link rel="stylesheet" href="/assets/otatam.css?v=2"><link rel="stylesheet" href="/assets/site.css?v=2">
+<style>html[lang="bg"] [data-only="en"],html[lang="en"] [data-only="bg"]{display:none}</style>
+<script src="/assets/i18n.js?v=2"></script><script src="/assets/core.js?v=2"></script></head><body>
+<header class="topbar"><div class="wrap"><a class="logo" href="/" aria-label="OTATAM"><img src="/otatam-logo.webp" alt="OTATAM" width="134" height="40"></a>
+<nav class="nav" aria-label="Main"><div class="lang-switch" role="group" aria-label="Language"><button data-lang="en" aria-pressed="true">EN</button><button data-lang="bg" aria-pressed="false">БГ</button></div><a href="/app#/new" class="btn btn-go btn-sm" data-t>Plan a trip</a></nav></div></header>
+<main class="wrap legal"><div data-only="en"><h1 class="h2">Privacy</h1><p class="muted">Last updated: 28 November 2026</p>
+<p>OTATAM is a trip planner. This page explains what we store, why, and who helps us run the service.</p>
+<h2>What we store</h2><ul>
+<li><b>Without an account:</b> your trips are stored only in your browser (local storage). We keep a random device identifier for usage limits and product analytics.</li>
+<li><b>With an account:</b> your email, optional name, a securely hashed password (scrypt), your language, your saved trips (itinerary, notes, budget, expenses, reservations, checklist) and your referral link.</li>
+<li><b>Usage data:</b> counts of AI plans and edits (for plan limits) and product events such as “trip generated” or “trip shared”, used to improve OTATAM.</li>
+<li><b>Payments:</b> if you subscribe, Stripe processes your payment. We store your Stripe customer ID and subscription status — never your card details.</li></ul>
+<h2>Who processes data for us</h2><ul>
+<li>Vercel (hosting, serverless functions, web analytics and the AI Gateway).</li>
+<li>Neon (database for accounts and saved trips).</li>
+<li>Anthropic, via Vercel AI Gateway — your trip request (destination, dates, preferences and any wishes you type) is sent to generate and edit itineraries. Don’t include personal details you don’t want processed.</li>
+<li>Stripe (payments and subscription management).</li>
+<li>Open-Meteo, Wikipedia/Wikidata, OpenStreetMap (Photon, Nominatim, Overpass) and OpenStreetMap map tiles — these receive place names or coordinates needed to look up weather, places and maps.</li>
+<li>If password-reset emails are enabled: Resend, which delivers them.</li></ul>
+<h2>Sharing</h2><p>A trip is only visible to others if you create a share link. Shared trips show the itinerary and map; your budget, expenses, notes and reservations are removed from the shared view. You can stop sharing at any time.</p>
+<h2>Your choices</h2><p>You can edit or delete any trip, change your details, and delete your account in Account → Delete account. Deleting your account removes your trips and cancels any subscription immediately.</p>
+<h2>Cookies</h2><p>We use one essential, HttpOnly cookie to keep you signed in. We don’t use advertising cookies.</p></div><div data-only="bg"><h1 class="h2">Поверителност</h1><p class="muted">Последна актуализация: 28 ноември 2026 г.</p>
+<p>OTATAM е планер за пътувания. Тук обясняваме какво съхраняваме, защо и кой ни помага да предоставяме услугата.</p>
+<h2>Какво съхраняваме</h2><ul>
+<li><b>Без акаунт:</b> пътуванията ви се пазят само във вашия браузър (local storage). Пазим случаен идентификатор на устройството за лимитите и за продуктови анализи.</li>
+<li><b>С акаунт:</b> имейл, име (по желание), сигурно хеширана парола (scrypt), език, запазените ви пътувания (маршрут, бележки, бюджет, разходи, резервации, списък) и вашата покана за приятели.</li>
+<li><b>Данни за използване:</b> брой AI планове и промени (за лимитите на плана) и продуктови събития като „създадено пътуване“ или „споделено пътуване“, които използваме, за да подобряваме OTATAM.</li>
+<li><b>Плащания:</b> ако се абонирате, плащането се обработва от Stripe. Пазим идентификатора ви в Stripe и статуса на абонамента — никога данните на картата ви.</li></ul>
+<h2>Кой обработва данни за нас</h2><ul>
+<li>Vercel (хостинг, сървърни функции, уеб анализи и AI Gateway).</li>
+<li>Neon (база данни за акаунти и запазени пътувания).</li>
+<li>Anthropic чрез Vercel AI Gateway — заявката ви за пътуване (дестинация, дати, предпочитания и написаните от вас желания) се изпраща, за да се създават и редактират маршрути. Не включвайте лични данни, които не искате да бъдат обработвани.</li>
+<li>Stripe (плащания и управление на абонамента).</li>
+<li>Open-Meteo, Wikipedia/Wikidata, OpenStreetMap (Photon, Nominatim, Overpass) и картите на OpenStreetMap — получават имена на места или координати, нужни за времето, местата и картите.</li>
+<li>Ако са включени имейли за нова парола: Resend, който ги доставя.</li></ul>
+<h2>Споделяне</h2><p>Пътуването е видимо за други само ако създадете връзка за споделяне. Споделеното пътуване показва маршрута и картата; бюджетът, разходите, бележките и резервациите ви не се показват. Можете да спрете споделянето по всяко време.</p>
+<h2>Вашият избор</h2><p>Можете да редактирате или изтривате всяко пътуване, да променяте данните си и да изтриете акаунта си от Акаунт → Изтриване на акаунта. Това премахва пътуванията ви и прекратява абонамента веднага.</p>
+<h2>Бисквитки</h2><p>Използваме една необходима HttpOnly бисквитка, за да останете влезли. Не използваме рекламни бисквитки.</p></div></main><footer class="footer"><div class="wrap"><span>© 2026 OTATAM</span><nav aria-label="Footer"><a href="/pricing" data-t>Pricing</a><a href="/privacy" data-t>Privacy</a><a href="/terms" data-t>Terms</a></nav></div></footer></body></html>

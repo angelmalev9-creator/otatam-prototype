@@ -67,7 +67,7 @@ module.exports = async function handler(req,res){
       return res.status(400).json({error:'Exact place data is missing'});
     }
 
-    const photos=[]; const sources=[]; let description=''; let wikiUrl=null;
+    const photos=[]; const sources=[]; let description=''; let wikiUrl=null; let extract='';
     let commonsCategory=null; let commonsPage=null;
     const inputImage=(typeof p.image==='string' && /^https?:\/\//i.test(p.image)) ? p.image : null;
 
@@ -96,6 +96,7 @@ module.exports = async function handler(req,res){
       if(result.type==='wikipedia'){
         const sum=result.data;
         if(sum.thumbnail?.source && !suspiciousImageName(sum.thumbnail.source)){ photos.push(sum.thumbnail.source.replace(/\/\d+px-/,'/1200px-')); sources.push('Wikipedia'); }
+        if(sum.extract) extract=sum.extract;
         if(!description && sum.extract) description=sum.extract;
         if(sum.content_urls?.desktop?.page) wikiUrl=sum.content_urls.desktop.page;
       }
@@ -132,6 +133,7 @@ module.exports = async function handler(req,res){
       osm:p.osm||reverseOsm||null, wikidata:p.wikidata||null, wikipedia:p.wikipedia||null,
       wikipediaUrl:wikiUrl,
       description:description || 'No verified editorial description is available for this place yet.',
+      extract:extract||null,
       photos:uniq(photos), photoSources:uniq(sources),
       photoConfidence:exactPhotoCount ? 'linked-free-source-image' : 'no-verified-image',
       coordinateConfidence:'exact-osm-object'

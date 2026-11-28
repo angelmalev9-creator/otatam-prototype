@@ -1,0 +1,162 @@
+// Vercel AI Gateway (OpenAI-compatible). On Vercel the project's OIDC token authenticates; no API key needed.
+const GATEWAY = 'https://ai-gateway.vercel.sh/v1/chat/completions';
+const MODEL = process.env.OTATAM_AI_MODEL || 'anthropic/claude-haiku-5.5';
+const PRO_MODEL = process.env.OTATAM_AI_PRO_MODEL || MODEL;
+
+function credential(req) {
+  return process.env.AI_GATEWAY_API_KEY || (req && req.headers['x-vercel-oidc-token']) || process.env.VERCEL_OIDC_TOKEN || '';
+}
+
+function parseJSON(text) {
+  if (!text) throw new Error('Empty AI response');
+  let t = String(text).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
+  try { return JSON.parse(t); } catch {}
+  const a = t.indexOf('{'), b = t.lastIndexOf('}');
+  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  throw new Error('AI returned invalid JSON');
+}
+
+async function chatJSON(req, { system, user, schema, name = 'result', maxTokens = 6000, temperature = 0.4, timeout = 50000, model }) {
+  const key = credential(req);
+  if (!key) throw Object.assign(new Error('AI is not available in this environment'), { code: 'NO_AI' });
+  const payload = {
+    model: model || MODEL,
+    temperature,
+    max_tokens: maxTokens,
+    messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
+  };
+  const attempt = async withSchema => {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), timeout);
+    try {
+      const body = withSchema && schema ? { ...payload, response_format: { type: 'json_schema', json_schema: { name, schema } } } : payload;
+      const r = await fetch(GATEWAY, { method: 'POST', signal: ctl.signal, headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const txt = await r.text();
+      if (!r.ok) throw Object.assign(new Error(`AI gateway ${r.status}: ${txt.slice(0, 240)}`), { status: r.status });
+      const d = JSON.parse(txt);
+      return parseJSON(d.choices?.[0]?.message?.content);
+    } finally { clearTimeout(timer); }
+  };
+  try { return await attempt(true); }
+  catch (e) {
+    if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) return attempt(false);
+    throw e;
+  }
+}
+
+const KINDS = ['sight', 'museum', 'food', 'cafe', 'park', 'viewpoint', 'nightlife', 'shopping', 'experience', 'beach', 'nature', 'neighbourhood'];
+const SLOTS = ['morning', 'lunch', 'afternoon', 'evening'];
+
+const stopSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name', 'wiki', 'q', 'lat', 'lon', 'kind', 'slot', 'minutes', 'why', 'tip', 'book'],
+  properties: {
+    name: { type: 'string' },
+    wiki: { type: ['string', 'null'] },
+    q: { type: 'string' },
+    lat: { type: 'number' },
+    lon: { type: 'number' },
+    kind: { type: 'string', enum: KINDS },
+    slot: { type: 'string', enum: SLOTS },
+    minutes: { type: 'integer' },
+    why: { type: 'string' },
+    tip: { type: 'string' },
+    book: { type: 'boolean' }
+  }
+};
+
+const planSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['title', 'summary', 'tips', 'days'],
+  properties: {
+    title: { type: 'string' },
+    summary: { type: 'string' },
+    tips: { type: 'array', items: { type: 'string' } },
+    days: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['title', 'area', 'stops'],
+        properties: { title: { type: 'string' }, area: { type: 'string' }, stops: { type: 'array', items: stopSchema } }
+      }
+    }
+  }
+};
+
+const editStop = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['keep', 'name', 'wiki', 'q', 'lat', 'lon', 'kind', 'slot', 'minutes', 'why', 'tip', 'book'],
+  properties: { keep: { type: ['string', 'null'] }, ...stopSchema.properties }
+};
+
+const editSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['reply', 'changed', 'days'],
+  properties: {
+    reply: { type: 'string' },
+    changed: { type: 'boolean' },
+    days: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false,
+        required: ['title', 'area', 'stops'],
+        properties: { title: { type: 'string' }, area: { type: 'string' }, stops: { type: 'array', items: editStop } }
+      }
+    }
+  }
+};
+
+const LANG_NAME = { en: 'English', bg: 'Bulgarian' };
+
+const RULES = `Hard rules:
+- Use ONLY real places that exist today and that you are highly confident about. Never invent places. Prefer places that have an English Wikipedia article and put its exact title in "wiki" (otherwise null). For restaurants, cafés, markets and bars choose long-established, well-known venues.
+- "q" is a geocoding query: the place name plus the city, e.g. "Time Out Market Lisboa, Lisbon".
+- Give an accurate latitude/longitude for every stop.
+- Group each day geographically so stops are walkable or one short ride apart, ordered as a sensible walking route; name the area in "area".
+- Reflect the traveller's interests strongly. No generic filler: no universities, government buildings, sports federations, hotels, or whole districts as stops unless the traveller asked.
+- Never state prices, ticket costs or opening hours. "book" = true only when the place usually needs advance tickets or reservations.
+- "why" (max 22 words) says why this stop suits THIS traveller. "tip" (max 22 words) is one concrete, practical insider tip (best time, what to see/order, how to avoid queues) — never a price or opening hour.
+- Day trips outside the city are fine for longer stays if they are classic and reachable.
+- All human-readable text (title, summary, tips, day titles, area, why, tip, reply) must be in the requested language. Keep "name" in its common English or official local form.`;
+
+function planPrompt(p) {
+  const per = { relaxed: 3, balanced: 4, fast: 5 }[p.pace] || 4;
+  const system = `You are OTATAM's senior local trip planner. You design day-by-day itineraries the way a well-travelled local friend would.\n${RULES}\n- Plan ${per} stops per day (${p.pace} pace). If the traveller likes food, include a lunch or dinner stop most days (it counts toward the total).\nReturn only JSON that matches the schema.`;
+  const user = [
+    `Destination: ${p.dest.name}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)})`,
+    `Days: ${p.days}${p.startDate ? `, starting ${p.startDate}` : ''}`,
+    `Who: ${p.travellers} traveller(s)${p.party ? ` — ${p.party}` : ''}`,
+    `Pace: ${p.pace}`,
+    `Budget style: ${{ save: 'save money — favour free sights and casual food', value: 'best value', comfort: 'comfort — happy to spend on great experiences' }[p.style] || 'best value'}`,
+    `Interests: ${(p.interests || []).join(', ') || 'a balanced mix'}`,
+    p.weatherNote ? `Weather: ${p.weatherNote}` : '',
+    p.notes ? `Traveller's own words: """${String(p.notes).slice(0, 600)}"""` : '',
+    `Language for all text: ${LANG_NAME[p.lang] || 'English'}`,
+    `Also write a short evocative trip "title" (max 6 words), a 2-sentence "summary", and 3 practical "tips" for this destination.`
+  ].filter(Boolean).join('\n');
+  return { system, user };
+}
+
+function editPrompt({ trip, instruction, lang }) {
+  const lines = (trip.days || []).map((d, i) => `Day ${i + 1} — ${d.title} (${d.area || ''})\n` + (d.stops || []).map(s => `  [${s.id}] ${s.name} · ${s.kind} · ${s.slot || ''} · ${s.minutes || 60}min`).join('\n')).join('\n');
+  const system = `You are OTATAM's trip-planning assistant editing an existing itinerary at the traveller's request.\n${RULES}\nEditing rules:
+- Return the COMPLETE updated itinerary in "days", with the same number of days unless the traveller asks otherwise.
+- To keep an existing stop, set "keep" to its id in brackets (e.g. "s_ab12") and copy its name; the other fields of kept stops may be rough.
+- For a NEW stop set "keep" to null and fill every field accurately.
+- Change only what the request needs; keep everything else as it is.
+- "reply" briefly tells the traveller what you changed (max 45 words), in the requested language. If the request is unrelated to the trip, set "changed" to false, explain briefly, and return the days unchanged.
+Return only JSON that matches the schema.`;
+  const user = `Destination: ${trip.destination?.name}${trip.destination?.country ? ', ' + trip.destination.country : ''} (${Number(trip.destination?.lat).toFixed(4)}, ${Number(trip.destination?.lon).toFixed(4)})
+Travellers: ${trip.travellers || 2}; pace: ${trip.pace || 'balanced'}; interests: ${(trip.interests || []).join(', ')}
+Current itinerary:
+${lines}
+
+Traveller's request: """${String(instruction).slice(0, 800)}"""
+Language for all text: ${LANG_NAME[lang] || 'English'}`;
+  return { system, user };
+}
+
+module.exports = { chatJSON, planPrompt, editPrompt, planSchema, editSchema, MODEL, PRO_MODEL, KINDS, SLOTS, credential };

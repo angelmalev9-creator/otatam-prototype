@@ -1,0 +1,865 @@
+/* OTATAM trip workspace: itinerary editor, map, today mode, budget, bookings, checklist, AI assistant, sharing, exports. */
+(function () {
+  const OT = window.OT, A = OT.App, t = OT.t, esc = OT.esc, I = OT.icon;
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+  const SLOT_TIME = { morning: [9, 30], lunch: [12, 30], afternoon: [14, 30], evening: [19, 0] };
+
+  let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
+  let map = null, layer = null, mapFilter = 'all', markers = new Map();
+  let saveTimer = null, saveState = 'saved', pendingSave = false;
+  let undo = null, chat = [], gpsWatch = null, aiOpen = false;
+
+  /* ---------------- data helpers ---------------- */
+  function normalize(tr) {
+    tr.days = (tr.days || []).map((d, i) => ({ id: d.id || OT.uid('d'), title: d.title || t('Day {n}', { n: i + 1 }), area: d.area || '', notes: d.notes || '', stops: (d.stops || []).map(s => ({ ...s, id: s.id || OT.uid('s') })) }));
+    tr.budget = tr.budget || { total: 0, currency: 'EUR' };
+    tr.budget.expenses = tr.budget.expenses || [];
+    tr.bookings = tr.bookings || [];
+    if (!Array.isArray(tr.checklist)) tr.checklist = readOnly ? [] : seedChecklist(tr);
+    tr.weather = tr.weather || { mode: 'none', daily: [] };
+    return tr;
+  }
+  const dayDate = i => (T.startDate ? OT.addDays(T.startDate, i) : null);
+  const dayWx = i => { const d = dayDate(i); return d && T.weather && (T.weather.daily || []).find(x => x.date === d); };
+  const allStops = () => T.days.flatMap((d, di) => d.stops.map((s, si) => ({ s, di, si })));
+  const gmaps = (lat, lon) => `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
+  const gdir = (s, mode = 'walking') => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=${mode}`;
+  const ios = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
+
+  function legInfo(a, b) {
+    const km = OT.km(a.lat, a.lon, b.lat, b.lon) * 1.3;
+    if (km <= 2.2) return { mode: 'walking', icon: 'walk', min: Math.max(2, Math.round(km / 4.6 * 60)), km };
+    return { mode: 'transit', icon: 'bus', min: Math.round(km / 18 * 60 + 8), km };
+  }
+
+  function seedChecklist(tr) {
+    const L = [t('Passport or ID card'), t('Travel insurance'), t('Bank card that works abroad'), t('Phone charger and power bank')];
+    (tr.days || []).flatMap(d => d.stops || []).filter(s => s.book).slice(0, 8).forEach(s => L.push(t('Book tickets: {x}', { x: s.name })));
+    if ((tr.weather?.daily || []).some(d => OT.isWet(d.code))) L.push(t('Umbrella or rain jacket'));
+    L.push(t('Book your stay'));
+    if (tr.departure) L.push(t('Book transport from {a} to {b}', { a: tr.departure, b: A.destName(tr.destination) }));
+    return L.map(text => ({ id: OT.uid('c'), text, done: false }));
+  }
+
+  /* ---------------- saving ---------------- */
+  function setSave(s) {
+    saveState = s;
+    const el = root && $('.save-state', root);
+    if (!el) return;
+    const map = { saving: [t('Saving…'), ''], saved: [A.isUuid(TID) ? t('Saved') : t('Saved on this device'), ''], error: [t('Not saved — retrying'), 'bad'], offline: [t('Offline — changes kept on this device'), 'bad'] };
+    const [label, cls] = map[s] || map.saved;
+    el.className = 'save-state ' + cls;
+    el.innerHTML = (s === 'saved' ? I('check') : '') + esc(label);
+  }
+  function scheduleSave() {
+    if (readOnly) return;
+    T.updatedAt = new Date().toISOString();
+    pendingSave = true; setSave('saving');
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(flushSave, 900);
+  }
+  async function flushSave() {
+    clearTimeout(saveTimer);
+    if (!pendingSave || !T || readOnly) return;
+    pendingSave = false;
+    const id = TID, trip = T;
+    try { await A.Store.save(id, trip); if (T === trip) setSave('saved'); }
+    catch (e) {
+      if (A.isUuid(id)) OT.LS.set('otatam_cache_' + id, { trip });
+      setSave(e.code === 'NETWORK' ? 'offline' : 'error');
+      pendingSave = true; saveTimer = setTimeout(flushSave, 8000);
+    }
+  }
+  addEventListener('beforeunload', e => { if (pendingSave) { flushSave(); e.preventDefault(); e.returnValue = ''; } });
+  function mutate(fn, { full = false, map: redraw = true } = {}) {
+    fn(T);
+    scheduleSave();
+    if (full) render(); else renderMain();
+    if (redraw) drawMap();
+  }
+
+  /* ---------------- entry points ---------------- */
+  A.leaveTrip = function () {
+    if (pendingSave) flushSave();
+    stopGps();
+    if (map) { map.remove(); map = null; layer = null; markers.clear(); }
+    aiOpen = false; root = null;
+  };
+
+  A.trip = async function (id, params) {
+    const v = $('#view');
+    v.innerHTML = A.loading(t('Opening your trip…'));
+    readOnly = false; TID = id; tab = params.get('tab') || 'plan'; mapFilter = 'all'; chat = []; undo = null;
+    try {
+      const r = await A.Store.get(id);
+      T = normalize(r.trip); SHARE = r.shareId || null; offline = !!r.offline;
+    } catch (e) {
+      v.innerHTML = `<div class="page"><div class="empty-state"><h1 class="h2">${esc(e.status === 404 ? t('Trip not found') : t('This trip couldn’t be opened'))}</h1><p class="lead">${esc(e.status === 404 ? t('It may have been deleted, or it was saved on another device without an account.') : e.message)}</p><a class="btn btn-ink" href="#/">${esc(t('Back to my trips'))}</a></div></div>`;
+      return;
+    }
+    document.title = `${T.title} — OTATAM`;
+    render();
+    if (params.get('new') === '1') {
+      history.replaceState(null, '', '#/trip/' + id);
+      OT.toast(t('Your trip is ready. Tap any stop to see details, or ask OTATAM to change something.'), { ms: 6000 });
+    }
+  };
+
+  A.shared = async function (shareId) {
+    const v = $('#view');
+    v.innerHTML = A.loading();
+    readOnly = true; TID = null; tab = 'plan'; mapFilter = 'all';
+    try {
+      const d = await OT.api('/api/public?action=shared&id=' + encodeURIComponent(shareId));
+      T = normalize(d.trip);
+      if (d.ref && !OT.ref()) OT.LS.set('otatam_ref', { code: d.ref, at: Date.now() });
+      document.title = `${T.title} — OTATAM`;
+      render(d.author);
+    } catch (e) {
+      v.innerHTML = `<div class="page"><div class="empty-state"><h1 class="h2">${esc(t('This trip is no longer shared'))}</h1><p class="lead">${esc(t('Ask the person who sent it for a new link — or plan your own trip in under a minute.'))}</p><a class="btn btn-go btn-lg" href="/app#/new">${esc(t('Plan my own trip'))}</a></div></div>`;
+    }
+  };
+
+  /* ---------------- shell ---------------- */
+  const TABS = [['plan', 'Itinerary', 'route'], ['today', 'Today', 'target'], ['budget', 'Budget', 'wallet'], ['bookings', 'Bookings', 'ticket'], ['checklist', 'Checklist', 'list']];
+  function render(author) {
+    const v = $('#view');
+    const end = T.startDate ? OT.addDays(T.startDate, Math.max(0, T.days.length - 1)) : null;
+    const dates = T.startDate ? `${OT.date(T.startDate, { day: 'numeric', month: 'short' })} – ${OT.date(end, { day: 'numeric', month: 'short', year: 'numeric' })}` : '';
+    const tabs = readOnly ? [['plan', 'Itinerary', 'route']] : TABS;
+    v.innerHTML = `<div class="trip${tab === 'map' ? ' show-map' : ''}">
+      <div class="trip-head">
+        ${readOnly ? '' : `<a class="icon-btn" href="#/" aria-label="${esc(t('My trips'))}">${I('left')}</a>`}
+        <div style="flex:1;min-width:220px">
+          ${readOnly ? `<h1>${esc(T.title)}</h1>` : `<button class="title-btn" data-act="edit-trip"><h1>${esc(T.title)}</h1>${I('edit')}</button>`}
+          <div class="trip-meta"><span>${I('pin')}${esc([A.destName(T.destination), T.destination.country].filter(Boolean).join(', '))}</span>${dates ? `<span>${I('calendar')}${esc(dates)}</span>` : ''}<span>${I('users')}${esc(OT.pl(T.travellers || 1, 'traveller'))}</span>${author ? `<span>${esc(t('Shared by {n}', { n: author }))}</span>` : ''}</div>
+        </div>
+        <div class="row">${readOnly ? '' : `<span class="save-state"></span><button class="btn btn-line btn-sm" data-act="share">${I('share')}${esc(t('Share'))}</button><button class="btn btn-line btn-sm" data-act="export">${I('download')}${esc(t('Export'))}</button>`}</div>
+      </div>
+      <nav class="trip-tabs" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${I(ic)}${esc(t(l))}</button>`).join('')}<button role="tab" class="map-tab" aria-selected="${tab === 'map'}" data-tab="map">${I('map')}${esc(t('Map'))}</button></nav>
+      <div class="trip-body"><section class="trip-main" id="tmain"></section><aside class="trip-map" aria-label="${esc(t('Map'))}"><div class="map-filter"></div><div class="map" id="tmap"></div></aside></div>
+      ${readOnly ? '' : `<button class="ai-fab" data-act="ai">${I('spark')}${esc(t('Ask OTATAM'))}</button>`}
+    </div>
+    ${readOnly ? `<div class="shared-cta"><div class="wrap"><p>${esc(t('Like this plan? Make it yours, or plan your own trip in under a minute — free.'))}</p><button class="btn btn-line btn-sm" data-act="copy-shared" style="background:transparent;color:#fff;border-color:rgba(255,255,255,.4)">${esc(t('Copy to my trips'))}</button><a class="btn btn-go" href="/app#/new">${esc(t('Plan my own trip'))}</a></div></div>` : ''}`;
+    root = $('.trip', v);
+    root.addEventListener('click', onClick);
+    root.addEventListener('change', onChange);
+    bindDnD();
+    $$('[data-tab]', root).forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+    setSave(offline ? 'offline' : 'saved');
+    renderMain();
+    drawMap();
+    if (aiOpen) openAI();
+  }
+
+  function switchTab(k) {
+    tab = k;
+    $$('[data-tab]', root).forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === k)));
+    root.classList.toggle('show-map', k === 'map');
+    if (k !== 'map') renderMain();
+    if (map) setTimeout(() => { map.invalidateSize(); fitMap(); }, 60);
+    if (k !== 'today') stopGps();
+  }
+
+  function renderMain() {
+    const m = root && $('#tmain', root);
+    if (!m) return;
+    if (tab === 'plan' || tab === 'map') m.innerHTML = planHTML();
+    else if (tab === 'today') m.innerHTML = todayHTML();
+    else if (tab === 'budget') m.innerHTML = budgetHTML();
+    else if (tab === 'bookings') m.innerHTML = bookingsHTML();
+    else if (tab === 'checklist') m.innerHTML = checklistHTML();
+  }
+
+  /* ---------------- PLAN ---------------- */
+  function weatherStrip() {
+    const w = T.weather || {};
+    if (!w.daily || !w.daily.length) return '';
+    const label = w.mode === 'last-year' ? t('Your dates are beyond the forecast range. This is what the weather was on the same dates last year.') : w.mode === 'partial' ? t('Forecast for the days within range. We’ll show the rest as your trip gets closer.') : t('Forecast for your trip dates.');
+    return `<div class="stack" style="gap:8px"><div class="wx-strip">${w.daily.slice(0, 14).map(d => { const x = OT.wx(d.code); return `<div class="wx-day ${OT.isWet(d.code) ? 'wet' : ''}" title="${esc(x.label)}"><span class="tiny muted">${esc(OT.date(d.date, { weekday: 'short', day: 'numeric' }))}</span>${I(x.icon)}<b>${Math.round(d.max)}°</b><span class="tiny muted">${Math.round(d.min)}°</span></div>`; }).join('')}</div><span class="tiny muted">${esc(label)} ${esc(t('Source: Open-Meteo.'))}</span></div>`;
+  }
+
+  function stopHTML(s, di, si, n, last) {
+    const kind = A.KIND[s.kind] ? s.kind : 'sight';
+    const src = s.verified === 'wikipedia' ? t('Location verified on Wikipedia') : s.verified === 'user' ? t('Added by you') : t('Location verified on OpenStreetMap');
+    return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
+      <div class="rail"><i class="num">${n}</i></div>
+      <div class="stop-card k-${kind}" data-hl="${esc(s.id)}">
+        <div class="stop-media ${s.image ? '' : 'k'}" ${s.image ? `style="background-image:url('${esc(s.image)}')"` : ''}>${s.image ? '' : I(kind)}</div>
+        <div class="stop-main">
+          <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
+          <div class="stop-tags"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${I('clock')}${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(s.minutes || 60)} ${esc(t('min'))}</span>${s.book ? `<span class="tag tag-warn">${I('ticket')}${esc(t('Book ahead'))}</span>` : ''}<span class="tag tag-ok" title="${esc(src)}">${I('check')}${esc(s.verified === 'user' ? t('Your pick') : t('Verified'))}</span></div>
+          ${s.why ? `<p class="stop-why">${esc(s.why)}</p>` : ''}
+          ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
+          ${s.note ? `<p class="stop-note">${esc(s.note)}</p>` : ''}
+          <div class="stop-actions">
+            <a class="btn btn-ink btn-sm" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
+            ${readOnly ? '' : `<button class="icon-btn" data-act="note" data-d="${di}" data-s="${si}" aria-label="${esc(t('Add a note'))}" title="${esc(t('Add a note'))}">${I('note')}</button>
+            <button class="icon-btn" data-act="up" data-d="${di}" data-s="${si}" aria-label="${esc(t('Move up'))}" title="${esc(t('Move up'))}">${I('up')}</button>
+            <button class="icon-btn" data-act="down" data-d="${di}" data-s="${si}" aria-label="${esc(t('Move down'))}" title="${esc(t('Move down'))}">${I('down')}</button>
+            <button class="icon-btn" data-act="remove" data-d="${di}" data-s="${si}" aria-label="${esc(t('Remove stop'))}" title="${esc(t('Remove stop'))}">${I('trash')}</button>`}
+          </div>
+        </div>
+      </div></li>`;
+  }
+
+  function dayHTML(d, di) {
+    const date = dayDate(di), wx = dayWx(di), c = A.dayColor(di);
+    let num = 0;
+    const items = d.stops.map((s, si) => {
+      num++;
+      let leg = '';
+      if (si < d.stops.length - 1) {
+        const nx = d.stops[si + 1], L = legInfo(s, nx);
+        leg = `<li class="leg" aria-hidden="false"><div class="rail"></div><div class="info">${I(L.icon)}<span>${esc(L.mode === 'walking' ? t('~{m} min walk', { m: L.min }) : t('~{m} min by transit or taxi', { m: L.min }))} · ${L.km < 1 ? Math.round(L.km * 1000) + ' m' : L.km.toFixed(1) + ' km'}</span><a href="https://www.google.com/maps/dir/?api=1&origin=${s.lat},${s.lon}&destination=${nx.lat},${nx.lon}&travelmode=${L.mode}" target="_blank" rel="noopener">${esc(t('Directions'))}</a></div></li>`;
+      }
+      return stopHTML(s, di, si, num, si === d.stops.length - 1) + leg;
+    }).join('');
+    return `<section class="day" style="--c:${c}" id="day-${di}">
+      <div class="day-head">
+        <div class="day-badge"><small>${esc(t('Day'))}</small>${di + 1}</div>
+        ${readOnly ? `<h3 class="day-title">${esc(d.title)}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(d.title)}</button>`}
+        <div class="day-tools">${readOnly ? '' : `
+          <button class="icon-btn" data-act="add" data-d="${di}" title="${esc(t('Add a place'))}" aria-label="${esc(t('Add a place'))}">${I('plus')}</button>
+          <button class="icon-btn" data-act="optimize" data-d="${di}" title="${esc(t('Optimise route'))}" aria-label="${esc(t('Optimise route'))}">${I('route')}</button>
+          <button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
+          ${d.stops.length ? `<a class="icon-btn" href="${esc(dayRouteUrl(d))}" target="_blank" rel="noopener" title="${esc(t('Open this day in Google Maps'))}" aria-label="${esc(t('Open this day in Google Maps'))}">${I('map')}</a>` : ''}
+        </div>
+        <div class="day-sub">${date ? `<span>${esc(OT.date(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>` : ''}${d.area ? `<span>${esc(d.area)}</span>` : ''}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.source === 'last-year' ? ` <span class="tiny">(${esc(t('last year'))})</span>` : ''}</span>` : ''}</div>
+      </div>
+      ${d.stops.length ? `<ol class="stops" data-d="${di}">${items}</ol>` : `<div class="day-empty" data-drop="${di}">${I('pin')}<span>${esc(t('No stops yet.'))}</span>${readOnly ? '' : `<button class="btn btn-line btn-sm" data-act="add" data-d="${di}">${esc(t('Add a place'))}</button><button class="btn btn-quiet btn-sm" data-act="ai-fill" data-d="${di}">${I('spark')}${esc(t('Let OTATAM fill this day'))}</button>`}</div>`}
+      ${!readOnly && d.stops.length ? `<div class="day-foot"><button class="btn btn-quiet btn-sm" data-act="add" data-d="${di}">${I('plus')}${esc(t('Add a place'))}</button></div>` : ''}
+    </section>`;
+  }
+
+  function dayRouteUrl(d) {
+    const s = d.stops;
+    if (!s.length) return '#';
+    if (s.length === 1) return gmaps(s[0].lat, s[0].lon);
+    const way = s.slice(1, -1).slice(0, 8).map(x => `${x.lat},${x.lon}`).join('|');
+    return `https://www.google.com/maps/dir/?api=1&origin=${s[0].lat},${s[0].lon}&destination=${s[s.length - 1].lat},${s[s.length - 1].lon}${way ? '&waypoints=' + encodeURIComponent(way) : ''}&travelmode=walking`;
+  }
+
+  function planHTML() {
+    const guest = !readOnly && !A.isUuid(TID);
+    return `${guest ? `<div class="banner"><p>${esc(t('This trip is saved in this browser only. Create a free account to keep it safe, open it on your phone and share it.'))}</p><button class="btn btn-ink btn-sm" data-act="save-account">${esc(t('Save to my account'))}</button></div>` : ''}
+      <div class="overview">
+        ${T.summary ? `<p class="summary">${esc(T.summary)}</p>` : ''}
+        ${T.generatedBy === 'data' ? `<div class="notice">${I('info')}<span>${esc(t('Our AI planner was busy, so this route was built from the most documented places nearby (ranked by Wikipedia coverage). Ask OTATAM to adjust it any time.'))}</span></div>` : ''}
+        ${weatherStrip()}
+        ${T.tips && T.tips.length ? `<details class="tips"><summary>${I('star')}${esc(t('Local tips for {city}', { city: A.destName(T.destination) }))}</summary><ul>${T.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
+        <p class="tiny muted" style="margin:0">${I('check')} ${esc(t('Every stop is a real place checked against Wikipedia or OpenStreetMap. Opening hours and prices change — check before you go.'))}</p>
+      </div>
+      ${T.days.map(dayHTML).join('')}
+      ${readOnly ? '' : `<button class="btn btn-line" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}`;
+  }
+
+  /* ---------------- TODAY ---------------- */
+  function todayIndex() {
+    if (!T.startDate) return { idx: 0, state: 'undated' };
+    const today = OT.today();
+    const diff = Math.round((new Date(today + 'T12:00:00') - new Date(T.startDate + 'T12:00:00')) / 86400000);
+    if (diff < 0) return { idx: 0, state: 'before', daysTo: -diff };
+    if (diff >= T.days.length) return { idx: T.days.length - 1, state: 'after' };
+    return { idx: diff, state: 'during' };
+  }
+  function todayHTML() {
+    const ti = todayIndex(), d = T.days[ti.idx];
+    if (!d) return `<p>${esc(t('No days in this trip yet.'))}</p>`;
+    const next = d.stops.find(s => !s.done);
+    const wx = dayWx(ti.idx);
+    const bookings = T.bookings.filter(b => b.date === dayDate(ti.idx));
+    const head = ti.state === 'before' ? `<div><div class="countdown">${esc(t('In {n}', { n: OT.pl(ti.daysTo, 'day') }))}</div><p class="muted" style="margin:6px 0 0">${esc(t('Your trip starts on {d}. Here’s how day 1 looks.', { d: OT.date(T.startDate, { weekday: 'long', day: 'numeric', month: 'long' }) }))}</p></div>`
+      : ti.state === 'after' ? `<div class="notice ok">${I('check')}<span>${esc(t('This trip is over. Hope it was a good one — plan the next one whenever you’re ready.'))}</span></div>`
+      : `<h2 class="h3">${esc(t('Day {n} of {m}', { n: ti.idx + 1, m: T.days.length }))} — ${esc(d.title)}</h2>`;
+    return `<div class="today">${head}
+      ${wx ? `<div class="notice ${OT.isWet(wx.code) ? 'warn' : 'ok'}">${I(OT.wx(wx.code).icon)}<span>${esc(OT.wx(wx.code).label)}, ${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.pop != null ? ' · ' + esc(t('{p}% chance of rain', { p: wx.pop })) : ''}. ${OT.isWet(wx.code) ? esc(t('Consider swapping outdoor stops — ask OTATAM to rework this day for rain.')) : ''}</span></div>` : ''}
+      ${next ? `<div class="today-hero"><div class="img" style="${next.image ? `background-image:url('${esc(next.image)}')` : ''}"></div><div class="body"><span class="tag" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
+        <div class="row"><a class="btn btn-go" href="${esc(gdir(next))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${next.lat},${next.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-act="gps" data-id="${esc(next.id)}">${I('target')}${esc(t('Distance from me'))}</button><button class="btn btn-line" data-act="done" data-id="${esc(next.id)}">${I('check')}${esc(t('Done'))}</button></div></div></div>`
+      : `<div class="notice ok">${I('check')}<span>${esc(t('All stops for this day are done.'))}</span></div>`}
+      ${bookings.length ? `<div class="stack"><h3 class="h3">${esc(t('Reservations today'))}</h3>${bookings.map(resHTML).join('')}</div>` : ''}
+      <div class="stack" style="gap:8px"><h3 class="h3">${esc(t('Today’s stops'))}</h3>
+      ${d.stops.map(s => `<label class="check-row ${s.done ? 'done' : ''}"><input type="checkbox" data-done="${esc(s.id)}" ${s.done ? 'checked' : ''}><span style="flex:1">${esc(s.name)}</span><span class="tag">${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span></label>`).join('')}</div>
+    </div>`;
+  }
+  function stopGps() { if (gpsWatch != null && navigator.geolocation) navigator.geolocation.clearWatch(gpsWatch); gpsWatch = null; }
+  function startGps(stop, out) {
+    if (!navigator.geolocation) { out.hidden = false; out.textContent = t('Location is not available in this browser.'); return; }
+    stopGps(); out.hidden = false; out.textContent = t('Finding your location…');
+    gpsWatch = navigator.geolocation.watchPosition(p => {
+      const km = OT.km(p.coords.latitude, p.coords.longitude, stop.lat, stop.lon);
+      out.textContent = t('{d} away · accuracy ±{a} m', { d: km < 1 ? Math.round(km * 1000) + ' m' : km.toFixed(1) + ' km', a: Math.round(p.coords.accuracy) });
+    }, e => { out.textContent = e.code === 1 ? t('Location permission was denied. Allow it in your browser settings to see the distance.') : t('Your location could not be found. Try again outdoors.'); }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+  }
+
+  /* ---------------- BUDGET ---------------- */
+  const CATS = [['flights', 'Flights', .25], ['stay', 'Stay', .35], ['food', 'Food & drinks', .2], ['activities', 'Tickets & activities', .1], ['transport', 'Local transport', .06], ['other', 'Other', .04]];
+  function targets() {
+    const b = T.budget;
+    if (!b.targets && b.total > 0) b.targets = Object.fromEntries(CATS.map(([k, , r]) => [k, Math.round(b.total * r)]));
+    return b.targets || {};
+  }
+  function budgetHTML() {
+    const b = T.budget, tg = targets();
+    const spent = Object.fromEntries(CATS.map(([k]) => [k, 0]));
+    b.expenses.forEach(e => { spent[e.category] = (spent[e.category] || 0) + Number(e.amount || 0); });
+    const total = Object.values(spent).reduce((a, x) => a + x, 0);
+    const left = (b.total || 0) - total;
+    const per = T.travellers > 1 ? total / T.travellers : null;
+    return `<div class="budget">
+      <div class="budget-top">
+        <label class="stat"><span>${esc(t('Trip budget'))}</span><input class="input" type="number" min="0" step="10" data-budget-total value="${esc(b.total || '')}" placeholder="${esc(t('Set a budget'))}" style="margin-top:6px;font-size:20px;font-weight:600"></label>
+        <div class="stat"><b>${esc(OT.money(total))}</b><span>${esc(t('Spent so far'))}${per ? ' · ' + esc(t('{x} per person', { x: OT.money(per) })) : ''}</span></div>
+        <div class="stat ${left < 0 ? 'over' : ''}"><b>${b.total ? esc(OT.money(Math.abs(left))) : '—'}</b><span>${b.total ? esc(left < 0 ? t('Over budget') : t('Left to spend')) : esc(t('Set a budget to track this'))}</span></div>
+      </div>
+      <section class="panel"><h3 class="h3" style="margin-bottom:6px">${esc(t('Plan vs. spent'))}</h3>
+        <p class="small muted" style="margin:0 0 8px">${esc(t('Targets are your own planning numbers — edit any of them. OTATAM never invents prices.'))}</p>
+        ${CATS.map(([k, l]) => { const tv = Number(tg[k] || 0), sv = spent[k] || 0, pct = tv ? Math.min(100, sv / tv * 100) : (sv ? 100 : 0); return `<div class="cat-row"><span class="small"><b>${esc(t(l))}</b><br><span class="muted">${esc(OT.money(sv))} ${esc(t('spent'))}</span></span><div class="bar"><i class="${tv && sv > tv ? 'over' : ''}" style="width:${pct}%"></i></div><div class="amt"><input type="number" min="0" step="10" data-target="${k}" value="${tv || ''}" aria-label="${esc(t('Target for {c}', { c: t(l) }))}" placeholder="${esc(t('Target'))}"></div></div>`; }).join('')}
+      </section>
+      <section class="panel"><h3 class="h3" style="margin-bottom:12px">${esc(t('Expenses'))}</h3>
+        <form class="exp-form" data-exp>
+          <label class="field"><span>${esc(t('What'))}</span><input class="input" name="title" required maxlength="80" placeholder="${esc(t('e.g. Dinner at the market'))}"></label>
+          <label class="field"><span>${esc(t('Amount €'))}</span><input class="input" name="amount" type="number" min="0" step="0.01" required></label>
+          <label class="field"><span>${esc(t('Category'))}</span><select class="select" name="category">${CATS.map(([k, l]) => `<option value="${k}">${esc(t(l))}</option>`).join('')}</select></label>
+          <label class="field"><span>${esc(t('Date'))}</span><input class="input" name="date" type="date" value="${esc(OT.today())}"></label>
+          <button class="btn btn-ink" type="submit">${I('plus')}${esc(t('Add'))}</button>
+        </form>
+        <div class="exp-list" style="margin-top:14px">${b.expenses.length ? b.expenses.slice().reverse().map(e => `<div class="exp"><div><b>${esc(e.title)}</b><br><small>${esc(t((CATS.find(c => c[0] === e.category) || [, 'Other'])[1]))} · ${esc(OT.date(e.date, { day: 'numeric', month: 'short' }))}${e.source ? ' · ' + esc(e.source) : ''}</small></div><b>${esc(OT.money(e.amount, 'EUR', 2))}</b><button class="icon-btn" data-act="del-exp" data-id="${esc(e.id)}" aria-label="${esc(t('Delete expense'))}">${I('trash')}</button></div>`).join('') : `<p class="muted small" style="margin:0">${esc(t('No expenses yet. Add them as you go — OTATAM splits the total per traveller.'))}</p>`}</div>
+      </section></div>`;
+  }
+
+  /* ---------------- BOOKINGS ---------------- */
+  function resHTML(b) {
+    const ic = { flight: 'plane', stay: 'bed', train: 'bus', activity: 'ticket', other: 'note' }[b.type] || 'note';
+    return `<div class="res-item">${I(ic)}<div><b>${esc(b.title)}</b><br><span class="small muted">${esc([b.date ? OT.date(b.date) : '', b.time].filter(Boolean).join(' · '))}${b.ref ? ` · ${esc(t('Ref'))} <code>${esc(b.ref)}</code>` : ''}</span>${b.notes ? `<br><span class="small">${esc(b.notes)}</span>` : ''}</div>${readOnly ? '' : `<button class="icon-btn" data-act="del-res" data-id="${esc(b.id)}" aria-label="${esc(t('Delete reservation'))}">${I('trash')}</button>`}</div>`;
+  }
+  function bookingsHTML() {
+    const end = T.startDate ? OT.addDays(T.startDate, T.days.length) : '';
+    return `<div class="stack" style="max-width:960px;gap:18px">
+      <div class="book-grid">
+        <section class="book-card"><h3>${I('plane')}${esc(t('Flights'))}</h3>
+          <label class="field"><span>${esc(t('From'))}</span><input class="input" data-from value="${esc(T.departure || '')}" placeholder="${esc(t('e.g. Sofia'))}"></label>
+          <p class="small muted" style="margin:0">${esc(t('To {city}', { city: A.destName(T.destination) }))}${T.startDate ? ' · ' + esc(OT.date(T.startDate, { day: 'numeric', month: 'short' })) + ' – ' + esc(OT.date(end, { day: 'numeric', month: 'short' })) : ''} · ${esc(OT.pl(T.travellers || 1, 'traveller'))}</p>
+          <button class="btn btn-ink" data-act="flights">${I('search')}${esc(t('Find flights'))}</button>
+          <div data-flight-out></div>
+        </section>
+        <section class="book-card"><h3>${I('bed')}${esc(t('Places to stay'))}</h3>
+          <p class="small muted" style="margin:0">${esc(A.destName(T.destination))}${T.startDate ? ' · ' + esc(OT.pl(T.days.length, 'night')) : ''} · ${esc(OT.pl(T.travellers || 1, 'traveller'))}</p>
+          <button class="btn btn-ink" data-act="hotels">${I('search')}${esc(t('Find stays'))}</button>
+          <div data-hotel-out></div>
+        </section>
+      </div>
+      <section class="panel"><div class="row" style="margin-bottom:12px"><h3 class="h3">${esc(t('My reservations'))}</h3><span class="spacer"></span><button class="btn btn-line btn-sm" data-act="add-res">${I('plus')}${esc(t('Add reservation'))}</button></div>
+        <div class="stack" style="gap:8px">${T.bookings.length ? T.bookings.slice().sort((a, b) => String(a.date + a.time).localeCompare(String(b.date + b.time))).map(resHTML).join('') : `<p class="small muted" style="margin:0">${esc(t('Keep flight numbers, hotel confirmations and tickets in one place. They also show up in Today on the right day.'))}</p>`}</div>
+      </section></div>`;
+  }
+
+  /* ---------------- CHECKLIST ---------------- */
+  function checklistHTML() {
+    const done = T.checklist.filter(c => c.done).length;
+    return `<div class="stack" style="max-width:720px;gap:10px">
+      <div class="row"><h3 class="h3">${esc(t('Before you go'))}</h3><span class="spacer"></span><span class="small muted">${done} / ${T.checklist.length}</span></div>
+      ${T.checklist.map(c => `<div class="check-row ${c.done ? 'done' : ''}"><input type="checkbox" data-check="${esc(c.id)}" ${c.done ? 'checked' : ''} aria-label="${esc(c.text)}"><span style="flex:1">${esc(c.text)}</span><button class="icon-btn" data-act="del-check" data-id="${esc(c.id)}" aria-label="${esc(t('Remove item'))}">${I('x')}</button></div>`).join('')}
+      <form class="row" data-check-add style="margin-top:6px"><input class="input" name="text" maxlength="120" placeholder="${esc(t('Add an item'))}" style="flex:1;min-width:200px"><button class="btn btn-ink">${I('plus')}${esc(t('Add'))}</button></form>
+    </div>`;
+  }
+
+  /* ---------------- MAP ---------------- */
+  function drawMap() {
+    if (!root) return;
+    const el = $('#tmap', root);
+    if (!el) return;
+    if (!window.L) { setTimeout(drawMap, 300); return; }
+    if (!map || map.getContainer() !== el) {
+      if (map) map.remove();
+      map = L.map(el, { zoomControl: false, scrollWheelZoom: true });
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
+      layer = L.layerGroup().addTo(map);
+    }
+    layer.clearLayers(); markers.clear();
+    const f = $('.map-filter', root);
+    f.innerHTML = `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
+    $$('[data-filter]', f).forEach(b => b.onclick = () => { mapFilter = b.dataset.filter; drawMap(); });
+    T.days.forEach((d, di) => {
+      if (mapFilter !== 'all' && mapFilter !== String(di)) return;
+      const c = A.dayColor(di), pts = d.stops.map(s => [s.lat, s.lon]);
+      if (pts.length > 1) L.polyline(pts, { color: c, weight: 5, opacity: .85, lineCap: 'round' }).addTo(layer);
+      d.stops.forEach((s, si) => {
+        const icon = L.divIcon({ className: '', html: `<div class="map-pin" style="--c:${c}">${si + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
+        const m = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(layer);
+        m.bindPopup(`<b>${esc(s.name)}</b>${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.KIND[s.kind] || 'Sight'))}<div class="pop-actions"><button data-pop="${di}:${si}">${esc(t('Details'))}</button><a href="${esc(gdir(s))}" target="_blank" rel="noopener">${esc(t('Navigate'))}</a></div>`);
+        m.on('popupopen', e => { const b = e.popup.getElement().querySelector('[data-pop]'); if (b) b.onclick = () => openPlace(di, si); highlight(s.id, false); });
+        markers.set(s.id, m);
+      });
+    });
+    fitMap();
+  }
+  function fitMap() {
+    if (!map) return;
+    const pts = [];
+    T.days.forEach((d, di) => { if (mapFilter === 'all' || mapFilter === String(di)) d.stops.forEach(s => pts.push([s.lat, s.lon])); });
+    if (pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 16 });
+    else map.setView([T.destination.lat, T.destination.lon], 12);
+  }
+  function highlight(id, pan = true) {
+    $$('.stop-card.hl', root).forEach(x => x.classList.remove('hl'));
+    const card = root && $(`#stop-${CSS.escape(id)} .stop-card`, root);
+    if (card) card.classList.add('hl');
+    $$('.map-pin.hl').forEach(x => x.classList.remove('hl'));
+    const m = markers.get(id);
+    if (m) { const el = m.getElement(); if (el) el.firstChild.classList.add('hl'); if (pan) map.panTo(m.getLatLng(), { animate: true }); }
+  }
+
+  /* ---------------- interactions ---------------- */
+  function findStop(id) { for (let di = 0; di < T.days.length; di++) { const si = T.days[di].stops.findIndex(s => s.id === id); if (si >= 0) return { di, si, s: T.days[di].stops[si] }; } return null; }
+
+  async function onClick(e) {
+    const hl = e.target.closest('[data-hl]');
+    if (hl && !e.target.closest('button,a,input')) highlight(hl.dataset.hl);
+    const el = e.target.closest('[data-act]');
+    if (!el) return;
+    const act = el.dataset.act, di = Number(el.dataset.d), si = Number(el.dataset.s);
+    switch (act) {
+      case 'details': openPlace(di, si); break;
+      case 'note': editNote(di, si); break;
+      case 'up': case 'down': moveStep(di, si, act === 'up' ? -1 : 1); break;
+      case 'remove': {
+        const removed = T.days[di].stops[si];
+        mutate(tr => tr.days[di].stops.splice(si, 1));
+        OT.toast(t('Removed {x}', { x: removed.name }), { action: t('Undo'), onAction: () => mutate(tr => tr.days[di].stops.splice(si, 0, removed)) });
+        break;
+      }
+      case 'add': addPlace(di); break;
+      case 'optimize': optimize(di); break;
+      case 'day-title': editDayTitle(di); break;
+      case 'day-menu': dayMenu(di); break;
+      case 'ai-fill': openAI(t('Fill day {n} with great places that suit us, close to each other.', { n: di + 1 })); break;
+      case 'add-day': mutate(tr => tr.days.push({ id: OT.uid('d'), title: t('Day {n}', { n: tr.days.length + 1 }), area: '', notes: '', stops: [] }), { full: true }); break;
+      case 'edit-trip': editTrip(); break;
+      case 'share': share(); break;
+      case 'export': exportMenu(); break;
+      case 'ai': aiOpen ? closeAI() : openAI(); break;
+      case 'save-account': saveToAccount(); break;
+      case 'copy-shared': copyShared(); break;
+      case 'gps': { const f = findStop(el.dataset.id); if (f) startGps(f.s, $('[data-gps]', root)); break; }
+      case 'done': { const f = findStop(el.dataset.id); if (f) mutate(() => { f.s.done = true; }, { map: false }); break; }
+      case 'del-exp': mutate(tr => { tr.budget.expenses = tr.budget.expenses.filter(x => x.id !== el.dataset.id); }, { map: false }); break;
+      case 'del-res': mutate(tr => { tr.bookings = tr.bookings.filter(x => x.id !== el.dataset.id); }, { map: false }); break;
+      case 'add-res': addReservation(); break;
+      case 'del-check': mutate(tr => { tr.checklist = tr.checklist.filter(x => x.id !== el.dataset.id); }, { map: false }); break;
+      case 'flights': searchTravel('flights'); break;
+      case 'hotels': searchTravel('hotels'); break;
+    }
+  }
+
+  function onChange(e) {
+    const x = e.target;
+    if (x.matches('[data-done]')) { const f = findStop(x.dataset.done); if (f) mutate(() => { f.s.done = x.checked; }, { map: false }); }
+    else if (x.matches('[data-check]')) { const c = T.checklist.find(c => c.id === x.dataset.check); if (c) mutate(() => { c.done = x.checked; }, { map: false }); }
+    else if (x.matches('[data-budget-total]')) mutate(tr => { const v = Math.max(0, Number(x.value) || 0); const old = tr.budget.total; tr.budget.total = v; if (!tr.budget.targets || !old) tr.budget.targets = null; }, { map: false });
+    else if (x.matches('[data-target]')) mutate(tr => { targets(); tr.budget.targets = { ...(tr.budget.targets || {}), [x.dataset.target]: Math.max(0, Number(x.value) || 0) }; }, { map: false });
+    else if (x.matches('[data-from]')) { T.departure = x.value.trim(); scheduleSave(); }
+  }
+  document.addEventListener('submit', e => {
+    if (!root || !root.contains(e.target)) return;
+    if (e.target.matches('[data-exp]')) {
+      e.preventDefault();
+      const f = e.target, amount = Number(f.amount.value);
+      if (!f.title.value.trim() || !(amount >= 0)) return;
+      mutate(tr => tr.budget.expenses.push({ id: OT.uid('e'), title: f.title.value.trim(), amount: Math.round(amount * 100) / 100, category: f.category.value, date: f.date.value || OT.today() }), { map: false });
+    }
+    if (e.target.matches('[data-check-add]')) {
+      e.preventDefault();
+      const v = e.target.text.value.trim();
+      if (v) mutate(tr => tr.checklist.push({ id: OT.uid('c'), text: v, done: false }), { map: false });
+    }
+  });
+
+  function moveStep(di, si, dir) {
+    mutate(tr => {
+      const day = tr.days[di], s = day.stops[si];
+      const to = si + dir;
+      if (to >= 0 && to < day.stops.length) { day.stops.splice(si, 1); day.stops.splice(to, 0, s); }
+      else if (dir < 0 && di > 0) { day.stops.splice(si, 1); tr.days[di - 1].stops.push(s); }
+      else if (dir > 0 && di < tr.days.length - 1) { day.stops.splice(si, 1); tr.days[di + 1].stops.unshift(s); }
+    });
+  }
+
+  /* drag & drop (desktop) */
+  function bindDnD() {
+    if (readOnly) return;
+    let drag = null;
+    root.addEventListener('dragstart', e => {
+      const li = e.target.closest('.stop'); if (!li) return;
+      drag = { di: +li.dataset.d, si: +li.dataset.s }; li.classList.add('dragging');
+      e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', 'stop');
+    });
+    root.addEventListener('dragend', () => { drag = null; $$('.dragging,.drop-before', root).forEach(x => x.classList.remove('dragging', 'drop-before')); });
+    root.addEventListener('dragover', e => {
+      if (!drag) return;
+      const li = e.target.closest('.stop'), empty = e.target.closest('[data-drop]'), list = e.target.closest('.stops');
+      if (!li && !empty && !list) return;
+      e.preventDefault();
+      $$('.drop-before', root).forEach(x => x.classList.remove('drop-before'));
+      if (li) li.classList.add('drop-before');
+    });
+    root.addEventListener('drop', e => {
+      if (!drag) return;
+      const li = e.target.closest('.stop'), empty = e.target.closest('[data-drop]'), list = e.target.closest('.stops');
+      if (!li && !empty && !list) return;
+      e.preventDefault();
+      const from = drag;
+      let toD, toS;
+      if (li) { toD = +li.dataset.d; toS = +li.dataset.s; } else if (empty) { toD = +empty.dataset.drop; toS = 0; } else { toD = +list.dataset.d; toS = T.days[toD].stops.length; }
+      mutate(tr => {
+        const [s] = tr.days[from.di].stops.splice(from.si, 1);
+        if (from.di === toD && from.si < toS) toS--;
+        tr.days[toD].stops.splice(toS, 0, s);
+      });
+    });
+  }
+
+  /* ---------------- modals ---------------- */
+  async function openPlace(di, si) {
+    const s = T.days[di] && T.days[di].stops[si];
+    if (!s) return;
+    const kind = A.KIND[s.kind] ? s.kind : 'sight';
+    const m = OT.modal(`
+      <div class="place-hero ${s.image ? '' : 'k k-' + kind}" ${s.image ? `style="background-image:url('${esc(s.image)}')"` : ''}>${s.image ? '' : I(kind)}</div>
+      <h2>${esc(s.name)}</h2>
+      <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
+      ${s.why ? `<p style="margin:0 0 8px">${esc(s.why)}</p>` : ''}
+      ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
+      <p class="muted small" data-desc style="margin:10px 0 0">${esc(s.summary || '')}</p>
+      <dl class="kv"><dt>${esc(t('Address'))}</dt><dd data-addr>${esc(s.address || '…')}</dd><dt>${esc(t('Coordinates'))}</dt><dd>${Number(s.lat).toFixed(5)}, ${Number(s.lon).toFixed(5)}</dd><dt>${esc(t('Checked against'))}</dt><dd data-src>${s.wiki ? `<a href="https://en.wikipedia.org/wiki/${encodeURIComponent(s.wiki)}" target="_blank" rel="noopener">Wikipedia ${I('ext')}</a> ` : ''}${s.osm ? `<a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap ${I('ext')}</a>` : `<a href="https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lon}#map=18/${s.lat}/${s.lon}" target="_blank" rel="noopener">OpenStreetMap ${I('ext')}</a>`}</dd></dl>
+      <p class="gps-line" data-gps2 hidden style="color:var(--ok)"></p>
+      <div class="row"><a class="btn btn-ink" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-gpsbtn>${I('target')}${esc(t('Distance from me'))}</button>
+      ${readOnly ? '' : `<select class="select" data-move style="width:auto;min-height:44px" aria-label="${esc(t('Move to day'))}"><option value="">${esc(t('Move to…'))}</option>${T.days.map((d, i) => i === di ? '' : `<option value="${i}">${esc(t('Day {n}', { n: i + 1 }))}</option>`).join('')}</select>`}</div>
+      <div class="place-map" data-map></div>`, { wide: true, label: s.name, onClose: stopGps });
+    m.el.querySelector('[data-gpsbtn]').onclick = () => startGps(s, m.el.querySelector('[data-gps2]'));
+    const mv = m.el.querySelector('[data-move]');
+    if (mv) mv.onchange = () => { const to = Number(mv.value); if (mv.value === '') return; m.close(); mutate(tr => { const [x] = tr.days[di].stops.splice(si, 1); tr.days[to].stops.push(x); }); OT.toast(t('Moved to day {n}', { n: to + 1 })); };
+    setTimeout(() => { if (window.L) { const pm = L.map(m.el.querySelector('[data-map]'), { zoomControl: true, scrollWheelZoom: false }).setView([s.lat, s.lon], 16); L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(pm); L.marker([s.lat, s.lon]).addTo(pm); } }, 60);
+    try {
+      const d = await OT.api('/api/place', { method: 'POST', body: { name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wikipedia: s.wiki ? 'en:' + s.wiki : null, image: s.image, address: s.address } });
+      const desc = m.el.querySelector('[data-desc]');
+      if (desc && d.extract && d.extract.length > (s.summary || '').length) desc.textContent = d.extract;
+      const addr = m.el.querySelector('[data-addr]');
+      if (addr) addr.textContent = d.address || s.address || t('Not available');
+      if (!s.image && d.photos && d.photos[0]) { const h = m.el.querySelector('.place-hero'); h.className = 'place-hero'; h.innerHTML = ''; h.style.backgroundImage = `url('${d.photos[0]}')`; }
+    } catch { const addr = m.el.querySelector('[data-addr]'); if (addr) addr.textContent = s.address || t('Not available'); }
+  }
+
+  function editNote(di, si) {
+    const s = T.days[di].stops[si];
+    const m = OT.modal(`<h2>${esc(t('Note for {x}', { x: s.name }))}</h2><textarea class="textarea" maxlength="600" placeholder="${esc(t('e.g. Meet Maria at the entrance at 10:00'))}">${esc(s.note || '')}</textarea><div class="actions"><button class="btn btn-ink" data-ok>${esc(t('Save note'))}</button>${s.note ? `<button class="btn btn-line" data-clear>${esc(t('Delete note'))}</button>` : ''}</div>`);
+    m.el.querySelector('[data-ok]').onclick = () => { const v = m.el.querySelector('textarea').value.trim(); m.close(); mutate(() => { s.note = v; }, { map: false }); };
+    const c = m.el.querySelector('[data-clear]'); if (c) c.onclick = () => { m.close(); mutate(() => { s.note = ''; }, { map: false }); };
+  }
+
+  function editDayTitle(di) {
+    const d = T.days[di];
+    const m = OT.modal(`<h2>${esc(t('Day {n}', { n: di + 1 }))}</h2><form class="stack"><label class="field"><span>${esc(t('Title'))}</span><input class="input" name="title" maxlength="90" value="${esc(d.title)}"></label><label class="field"><span>${esc(t('Area'))}</span><input class="input" name="area" maxlength="90" value="${esc(d.area || '')}"></label><button class="btn btn-ink" type="submit" style="justify-self:start">${esc(t('Save'))}</button></form>`);
+    m.el.querySelector('form').onsubmit = e => { e.preventDefault(); const f = e.target; m.close(); mutate(() => { d.title = f.title.value.trim() || d.title; d.area = f.area.value.trim(); }, { map: false }); };
+  }
+
+  function dayMenu(di) {
+    const d = T.days[di];
+    const m = OT.modal(`<h2>${esc(t('Day {n}', { n: di + 1 }))}: ${esc(d.title)}</h2><div class="stack" style="gap:8px">
+      <button class="btn btn-line" data-x="ai">${I('spark')}${esc(t('Ask OTATAM to rework this day'))}</button>
+      <button class="btn btn-line" data-x="rain">${I('rain')}${esc(t('Make this day rain-proof'))}</button>
+      <button class="btn btn-line" data-x="relax">${I('clock')}${esc(t('Make this day more relaxed'))}</button>
+      <button class="btn btn-danger" data-x="del">${I('trash')}${esc(t('Delete this day'))}</button></div>`);
+    m.el.querySelectorAll('[data-x]').forEach(b => b.onclick = async () => {
+      m.close();
+      const x = b.dataset.x;
+      if (x === 'ai') openAI(t('For day {n}: ', { n: di + 1 }), true);
+      if (x === 'rain') openAI(t('It will rain on day {n}. Swap outdoor stops for good indoor alternatives nearby.', { n: di + 1 }));
+      if (x === 'relax') openAI(t('Make day {n} more relaxed: fewer stops, more time at the best ones, and a long lunch.', { n: di + 1 }));
+      if (x === 'del' && await A.confirm(t('Delete day {n}?', { n: di + 1 }), t('Its {s} will be removed too.', { s: OT.pl(d.stops.length, 'stop') }))) mutate(tr => tr.days.splice(di, 1), { full: true });
+    });
+  }
+
+  function editTrip() {
+    const m = OT.modal(`<h2>${esc(t('Trip details'))}</h2><form class="stack">
+      <label class="field"><span>${esc(t('Trip name'))}</span><input class="input" name="title" maxlength="80" value="${esc(T.title)}"></label>
+      <div class="row" style="align-items:flex-end"><label class="field" style="flex:1"><span>${esc(t('First day'))}</span><input class="input" type="date" name="start" value="${esc(T.startDate || '')}"></label>
+      <label class="field" style="width:140px"><span>${esc(t('Travellers'))}</span><input class="input" type="number" name="travellers" min="1" max="20" value="${esc(T.travellers || 1)}"></label></div>
+      <label class="field"><span>${esc(t('Travelling from'))}</span><input class="input" name="departure" maxlength="60" value="${esc(T.departure || '')}" placeholder="${esc(t('e.g. Sofia'))}"></label>
+      <button class="btn btn-ink" type="submit" style="justify-self:start">${esc(t('Save'))}</button></form>`);
+    m.el.querySelector('form').onsubmit = async e => {
+      e.preventDefault(); const f = e.target; m.close();
+      const newStart = f.start.value || T.startDate, changed = newStart !== T.startDate;
+      mutate(tr => { tr.title = f.title.value.trim() || tr.title; tr.startDate = newStart; tr.travellers = Math.max(1, Math.min(20, Number(f.travellers.value) || 1)); tr.departure = f.departure.value.trim(); }, { full: true });
+      document.title = `${T.title} — OTATAM`;
+      if (changed) refreshWeather();
+    };
+  }
+  async function refreshWeather() {
+    try { T.weather = await OT.api(`/api/search?type=weather&lat=${T.destination.lat}&lon=${T.destination.lon}&start=${T.startDate}&days=${T.days.length}`); scheduleSave(); renderMain(); } catch {}
+  }
+
+  function addPlace(di) {
+    const m = OT.modal(`<h2>${esc(t('Add a place to day {n}', { n: di + 1 }))}</h2><p class="small muted" style="margin:0 0 10px">${esc(t('Search places, restaurants or addresses near {city}.', { city: A.destName(T.destination) }))}</p>
+      <div class="big-input">${I('search')}<input class="input" placeholder="${esc(t('e.g. Time Out Market'))}" aria-label="${esc(t('Search places'))}" style="min-height:54px;font-size:18px"></div><div class="search-results" role="list"></div>`, { wide: true });
+    const inp = m.el.querySelector('input'), out = m.el.querySelector('.search-results');
+    let results = [];
+    const search = OT.debounce(async q => {
+      if (q.length < 2) { out.innerHTML = ''; return; }
+      out.innerHTML = `<p class="muted small">${esc(t('Searching…'))}</p>`;
+      try {
+        const r = await OT.api(`/api/search?type=place&q=${encodeURIComponent(q)}&lat=${T.destination.lat}&lon=${T.destination.lon}`);
+        results = r.results;
+        out.innerHTML = results.length ? results.map((x, i) => `<button data-i="${i}" class="k-${x.kind}"><span class="th" style="${x.image ? `background-image:url('${esc(x.image)}')` : ''}">${x.image ? '' : I(x.kind)}</span><span><b>${esc(x.name)}</b><br><small class="muted">${esc([x.street, x.city].filter(Boolean).join(', '))}</small></span><small class="muted">${x.distanceKm} km</small></button>`).join('') : `<p class="muted small">${esc(t('No places found. Try another name.'))}</p>`;
+        out.querySelectorAll('[data-i]').forEach(b => b.onclick = () => {
+          const x = results[+b.dataset.i]; m.close();
+          const stop = { id: OT.uid('s'), name: x.name, lat: x.lat, lon: x.lon, kind: x.kind, slot: ['morning', 'lunch', 'afternoon', 'evening'][Math.min(3, T.days[di].stops.length)], minutes: 60, why: '', tip: '', book: false, image: x.image || null, wiki: x.wiki || null, wikidata: x.wikidata || null, summary: x.summary || '', address: [x.street, x.city].filter(Boolean).join(', ') || null, osm: x.osmType ? `${{ N: 'node', W: 'way', R: 'relation' }[x.osmType] || 'node'}/${x.osmId}` : null, verified: 'user' };
+          mutate(tr => tr.days[di].stops.push(stop));
+          OT.track('place_added');
+          OT.toast(t('Added {x} to day {n}', { x: x.name, n: di + 1 }));
+        });
+      } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+    }, 300);
+    inp.oninput = () => search(inp.value.trim());
+  }
+
+  function addReservation() {
+    const m = OT.modal(`<h2>${esc(t('Add reservation'))}</h2><form class="stack">
+      <label class="field"><span>${esc(t('Type'))}</span><select class="select" name="type"><option value="flight">${esc(t('Flight'))}</option><option value="stay">${esc(t('Stay'))}</option><option value="train">${esc(t('Train or bus'))}</option><option value="activity">${esc(t('Tickets or tour'))}</option><option value="other">${esc(t('Other'))}</option></select></label>
+      <label class="field"><span>${esc(t('Title'))}</span><input class="input" name="title" required maxlength="100" placeholder="${esc(t('e.g. W6 4321 Sofia → Lisbon'))}"></label>
+      <div class="row"><label class="field" style="flex:1"><span>${esc(t('Date'))}</span><input class="input" type="date" name="date" value="${esc(T.startDate || '')}"></label><label class="field" style="width:140px"><span>${esc(t('Time'))}</span><input class="input" type="time" name="time"></label></div>
+      <label class="field"><span>${esc(t('Confirmation code'))}</span><input class="input" name="ref" maxlength="40"></label>
+      <label class="field"><span>${esc(t('Notes'))}</span><input class="input" name="notes" maxlength="200"></label>
+      <label class="field"><span>${esc(t('Price paid, € (optional — adds it to your budget)'))}</span><input class="input" type="number" min="0" step="0.01" name="price"></label>
+      <button class="btn btn-ink" type="submit" style="justify-self:start">${esc(t('Save reservation'))}</button></form>`);
+    m.el.querySelector('form').onsubmit = e => {
+      e.preventDefault(); const f = e.target; if (!f.title.value.trim()) return; m.close();
+      mutate(tr => {
+        tr.bookings.push({ id: OT.uid('b'), type: f.type.value, title: f.title.value.trim(), date: f.date.value, time: f.time.value, ref: f.ref.value.trim(), notes: f.notes.value.trim() });
+        const price = Number(f.price.value);
+        if (price > 0) tr.budget.expenses.push({ id: OT.uid('e'), title: f.title.value.trim(), amount: price, category: { flight: 'flights', stay: 'stay', train: 'transport', activity: 'activities' }[f.type.value] || 'other', date: f.date.value || OT.today(), source: t('reservation') });
+      }, { map: false });
+    };
+  }
+
+  async function searchTravel(kind) {
+    const out = $(kind === 'flights' ? '[data-flight-out]' : '[data-hotel-out]', root);
+    const end = OT.addDays(T.startDate || OT.today(), T.days.length);
+    const p = { from: T.departure || '', to: T.destination.name, destination: { lat: T.destination.lat, lon: T.destination.lon, countryCode: T.destination.countryCode }, departureDate: T.startDate, returnDate: end, adults: T.travellers || 1 };
+    if (kind === 'flights' && !p.from) { out.innerHTML = `<p class="err">${esc(t('Add where you’re travelling from first.'))}</p>`; return; }
+    out.innerHTML = `<p class="small muted">${esc(t('Checking providers…'))}</p>`;
+    try {
+      const d = await OT.api('/api/' + kind, { method: 'POST', body: p, timeout: 30000 });
+      if (!d.configured) {
+        if (kind === 'flights') out.innerHTML = d.fallbackUrl ? `<p class="small muted" style="margin:0 0 8px">${esc(t('Live prices open on Google Flights with your exact route, dates and travellers.'))}</p><a class="btn btn-go" href="${esc(d.fallbackUrl)}" target="_blank" rel="noopener">${esc(t('See flights {a} → {b}', { a: d.origin || p.from, b: d.destination || p.to }))} ${I('ext')}</a>` : `<p class="err">${esc(t('We couldn’t match an airport for that city. Try the nearest big city.'))}</p>`;
+        else out.innerHTML = `<p class="small muted" style="margin:0 0 8px">${esc(t('Opens with your dates and number of guests already filled in.'))}</p><div class="row">${(d.links || []).map(l => `<a class="btn btn-line btn-sm" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.provider)} ${I('ext')}</a>`).join('')}</div>`;
+        return;
+      }
+      const items = (d.results || []).slice().sort((a, b) => Number(a.price) - Number(b.price)).slice(0, 8);
+      out.innerHTML = items.length ? `<div class="stack" style="gap:6px">${items.map((x, i) => `<div class="result"><div><b>${esc(kind === 'flights' ? x.carrier : x.name)}</b><br><small class="muted">${esc(kind === 'flights' ? `${x.route} · ${x.duration} · ${x.stops ? OT.pl(x.stops, 'stop') : t('direct')}` : (x.address || x.room || ''))}</small></div><div style="text-align:right"><b>${esc(OT.money(x.price, x.currency || 'EUR', 0))}</b><br><button class="btn btn-quiet btn-sm" data-pick="${i}">${esc(t('Add to budget'))}</button></div></div>`).join('')}<p class="tiny muted" style="margin:0">${esc(t('Live prices from {p}. Prices change until you book with the provider.', { p: d.provider }))}</p></div>` : `<p class="small muted">${esc(t('No results for these dates.'))}</p>`;
+      out.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
+        const x = items[+b.dataset.pick];
+        if (String(x.currency || 'EUR').toUpperCase() !== 'EUR') { OT.toast(t('This price is not in EUR, so it wasn’t added automatically.')); return; }
+        mutate(tr => tr.budget.expenses.push({ id: OT.uid('e'), title: kind === 'flights' ? `${x.carrier} ${x.route}` : x.name, amount: Number(x.price) || 0, category: kind === 'flights' ? 'flights' : 'stay', date: T.startDate || OT.today(), source: d.provider }), { map: false });
+        OT.toast(t('Added to your budget'));
+      });
+    } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+  }
+
+  /* ---------------- Pro features ---------------- */
+  async function optimize(di) {
+    if (!(await A.proFeature())) return A.upgrade(t('Route optimisation is part of OTATAM Pro.'));
+    const d = T.days[di];
+    if (d.stops.length < 3) { OT.toast(t('This day needs at least 3 stops to optimise.')); return; }
+    const dist = arr => arr.slice(1).reduce((a, s, i) => a + OT.km(arr[i].lat, arr[i].lon, s.lat, s.lon), 0);
+    const before = dist(d.stops);
+    let route = [d.stops[0]], rest = d.stops.slice(1);
+    while (rest.length) { const last = route[route.length - 1]; let bi = 0, bd = Infinity; rest.forEach((p, i) => { const x = OT.km(last.lat, last.lon, p.lat, p.lon); if (x < bd) { bd = x; bi = i; } }); route.push(rest.splice(bi, 1)[0]); }
+    for (let improved = true, guard = 0; improved && guard < 50; guard++) {
+      improved = false;
+      for (let i = 1; i < route.length - 1; i++) for (let k = i + 1; k < route.length; k++) {
+        const cand = route.slice(0, i).concat(route.slice(i, k + 1).reverse(), route.slice(k + 1));
+        if (dist(cand) + 1e-9 < dist(route)) { route = cand; improved = true; }
+      }
+    }
+    const after = dist(route);
+    if (before - after < 0.05) { OT.toast(t('Day {n} is already in the shortest order.', { n: di + 1 })); return; }
+    const slots = d.stops.map(s => s.slot);
+    const prev = d.stops.slice();
+    mutate(() => { d.stops = route.map((s, i) => ({ ...s, slot: slots[i] })); });
+    OT.track('optimize_route');
+    OT.toast(t('Day {n} is now {x} km shorter.', { n: di + 1, x: (before - after).toFixed(1) }), { action: t('Undo'), onAction: () => mutate(() => { d.stops = prev; }) });
+  }
+
+  function download(name, mime, text) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+    a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+  }
+  const fileName = ext => (T.title || 'trip').replace(/[^\p{L}\p{N}]+/gu, '-').replace(/^-|-$/g, '').slice(0, 60) + '.' + ext;
+
+  function ics() {
+    const esc2 = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+    const fold = l => { const out = []; let s = l; while (s.length > 73) { out.push(s.slice(0, 73)); s = ' ' + s.slice(73); } out.push(s); return out.join('\r\n'); };
+    const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+    const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OTATAM//Trip planner//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + esc2(T.title)];
+    T.days.forEach((d, di) => {
+      const date = dayDate(di) || OT.addDays(OT.today(), di);
+      const clock = {};
+      d.stops.forEach(s => {
+        const base = SLOT_TIME[s.slot] || [10, 0];
+        const startMin = clock[s.slot] != null ? clock[s.slot] : base[0] * 60 + base[1];
+        const endMin = startMin + (s.minutes || 60);
+        clock[s.slot] = endMin + 20;
+        const fmt = m => date.replace(/-/g, '') + 'T' + String(Math.floor(m / 60) % 24).padStart(2, '0') + String(m % 60).padStart(2, '0') + '00';
+        L.push('BEGIN:VEVENT', 'UID:' + s.id + '@otatam', 'DTSTAMP:' + stamp, 'DTSTART:' + fmt(startMin), 'DTEND:' + fmt(endMin), 'SUMMARY:' + esc2(s.name), 'LOCATION:' + esc2(s.address || s.name), `GEO:${s.lat};${s.lon}`, 'DESCRIPTION:' + esc2([s.why, s.tip, gdir(s)].filter(Boolean).join('\n')), 'END:VEVENT');
+      });
+    });
+    L.push('END:VCALENDAR');
+    return L.map(fold).join('\r\n');
+  }
+  function gpx() {
+    const x = s => String(s || '').replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&apos;' }[c]));
+    let out = `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="OTATAM" xmlns="http://www.topografix.com/GPX/1/1"><metadata><name>${x(T.title)}</name></metadata>\n`;
+    T.days.forEach((d, di) => d.stops.forEach((s, si) => { out += `<wpt lat="${s.lat}" lon="${s.lon}"><name>${x(`D${di + 1}.${si + 1} ${s.name}`)}</name><desc>${x(s.why)}</desc></wpt>\n`; }));
+    T.days.forEach((d, di) => { if (d.stops.length) out += `<rte><name>${x(t('Day {n}', { n: di + 1 }) + ': ' + d.title)}</name>${d.stops.map(s => `<rtept lat="${s.lat}" lon="${s.lon}"><name>${x(s.name)}</name></rtept>`).join('')}</rte>\n`; });
+    return out + '</gpx>';
+  }
+  async function exportMenu() {
+    const pro = await A.proFeature();
+    const lock = pro ? '' : ` <span class="lock">${I('lock')} Pro</span>`;
+    const m = OT.modal(`<h2>${esc(t('Export your trip'))}</h2><div class="stack" style="gap:8px">
+      <button class="btn btn-line" data-x="ics" style="justify-content:flex-start">${I('calendar')}${esc(t('Add to calendar (.ics)'))}${lock}</button>
+      <button class="btn btn-line" data-x="gpx" style="justify-content:flex-start">${I('map')}${esc(t('Maps apps & GPS (.gpx)'))}${lock}</button>
+      <button class="btn btn-line" data-x="print" style="justify-content:flex-start">${I('print')}${esc(t('Print or save as PDF'))}${lock}</button>
+      <p class="small muted" style="margin:6px 0 0">${esc(t('Free on every plan: open any day in Google Maps with the map button next to the day title.'))}</p></div>`);
+    m.el.querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
+      m.close();
+      if (!pro) return A.upgrade(t('Exports are part of OTATAM Pro.'));
+      const x = b.dataset.x;
+      OT.track('export', { type: x });
+      if (x === 'ics') download(fileName('ics'), 'text/calendar;charset=utf-8', ics());
+      if (x === 'gpx') download(fileName('gpx'), 'application/gpx+xml', gpx());
+      if (x === 'print') { if (tab !== 'plan') switchTab('plan'); setTimeout(() => print(), 200); }
+    });
+  }
+
+  /* ---------------- account-backed actions ---------------- */
+  async function ensureRemote(reason) {
+    if (A.isUuid(TID)) return true;
+    const cfg = await OT.config();
+    if (!cfg.accounts) { OT.toast(t('Accounts are being switched on. Your trip stays saved on this device meanwhile.')); return false; }
+    if (!OT.user) { const u = await OT.authModal({ mode: 'signup', reason }); if (!u) return false; A.renderHeader(); }
+    await flushSave();
+    const map = await A.Store.importLocal();
+    if (map[TID]) { TID = map[TID]; history.replaceState(null, '', '#/trip/' + TID); setSave('saved'); renderMain(); return true; }
+    return false;
+  }
+  async function saveToAccount() {
+    if (await ensureRemote(t('Create a free account to keep this trip safe and open it on any device.'))) OT.toast(t('Trip saved to your account.'));
+  }
+  async function share() {
+    if (!(await ensureRemote(t('Create a free account to share your trip with anyone.')))) return;
+    try {
+      if (!SHARE) SHARE = (await OT.api('/api/trips?action=share&id=' + TID, { method: 'POST', body: {} })).shareId;
+    } catch (e) { OT.toast(e.message, { bad: true }); return; }
+    const url = `${location.origin}/t/${SHARE}`;
+    const m = OT.modal(`<h2>${esc(t('Share this trip'))}</h2><p class="muted" style="margin:0 0 14px">${esc(t('Anyone with the link can view the itinerary and map. Your budget, notes and reservations stay private.'))}</p>
+      <div class="copy-row"><input class="input" readonly value="${esc(url)}" aria-label="${esc(t('Share link'))}"><button class="btn btn-ink" data-copy>${I('copy')}${esc(t('Copy'))}</button></div>
+      <div class="actions">${navigator.share ? `<button class="btn btn-go" data-native>${I('share')}${esc(t('Send…'))}</button>` : ''}<a class="btn btn-line" href="https://wa.me/?text=${encodeURIComponent(T.title + ' — ' + url)}" target="_blank" rel="noopener">WhatsApp</a><a class="btn btn-line" href="viber://forward?text=${encodeURIComponent(T.title + ' — ' + url)}">Viber</a><button class="btn btn-quiet" data-stop>${esc(t('Stop sharing'))}</button></div>`);
+    m.el.querySelector('[data-copy]').onclick = async () => { try { await navigator.clipboard.writeText(url); OT.toast(t('Link copied')); } catch { m.el.querySelector('input').select(); } };
+    const n = m.el.querySelector('[data-native]'); if (n) n.onclick = () => navigator.share({ title: T.title, text: t('Here’s our trip plan on OTATAM'), url }).catch(() => {});
+    m.el.querySelector('[data-stop]').onclick = async () => { try { await OT.api('/api/trips?action=unshare&id=' + TID, { method: 'POST', body: {} }); SHARE = null; m.close(); OT.toast(t('The link no longer works.')); } catch (e) { OT.toast(e.message, { bad: true }); } };
+  }
+  async function copyShared() {
+    const sid = location.pathname.split('/')[2];
+    if (!OT.user) { const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to copy this trip and make it yours.') }); if (!u) return; }
+    try { const r = await OT.api('/api/trips?action=copy', { method: 'POST', body: { shareId: sid } }); location.href = '/app#/trip/' + r.id; } catch (e) { OT.toast(e.message, { bad: true }); }
+  }
+
+  /* ---------------- AI assistant ---------------- */
+  function quickPrompts() {
+    const wet = T.days.map((d, i) => dayWx(i)).findIndex(w => w && OT.isWet(w.code));
+    const Q = [];
+    if (wet >= 0) Q.push(t('It will rain on day {n}. Swap outdoor stops for good indoor alternatives nearby.', { n: wet + 1 }));
+    Q.push(t('Add a great local lunch spot to each day.'));
+    Q.push(t('Make the whole trip more relaxed.'));
+    Q.push(t('Add a sunset viewpoint on day {n}.', { n: Math.min(T.days.length, 2) }));
+    Q.push(t('Replace the busiest sights with hidden gems.'));
+    return Q.slice(0, 5);
+  }
+  function openAI(prefill = '', focusOnly = false) {
+    aiOpen = true;
+    let p = $('.ai-panel');
+    if (!p) {
+      p = document.createElement('aside');
+      p.className = 'ai-panel';
+      p.setAttribute('aria-label', t('Ask OTATAM'));
+      document.body.appendChild(p);
+    }
+    const u = OT.usage;
+    p.innerHTML = `<header>${I('spark')}<h2>${esc(t('Ask OTATAM'))}</h2>${u && u.limits ? `<span class="tiny muted">${esc(t('{a} of {b} edits left', { a: Math.max(0, u.limits.edit - u.edit), b: u.limits.edit }))}</span>` : ''}<button class="icon-btn" data-close-ai aria-label="${esc(t('Close'))}">${I('x')}</button></header>
+      <div class="ai-log" aria-live="polite">${chat.length ? '' : `<div class="msg ai">${esc(t('Tell me what to change — I’ll rework the plan and only add places I can verify on the map.'))}</div><div class="ai-quick">${quickPrompts().map(q => `<button data-q>${esc(q)}</button>`).join('')}</div>`}</div>
+      <form class="ai-form"><textarea rows="1" maxlength="800" placeholder="${esc(t('e.g. Swap the museum on day 2 for something outdoors'))}" aria-label="${esc(t('Your request'))}"></textarea><button class="btn btn-go" aria-label="${esc(t('Send'))}">${I('send')}</button></form>`;
+    const log = $('.ai-log', p);
+    chat.forEach(c => log.appendChild(msgEl(c)));
+    log.scrollTop = log.scrollHeight;
+    $('[data-close-ai]', p).onclick = closeAI;
+    $$('[data-q]', p).forEach(b => b.onclick = () => sendAI(b.textContent));
+    const ta = $('textarea', p), form = $('form', p);
+    ta.oninput = () => { ta.style.height = 'auto'; ta.style.height = Math.min(140, ta.scrollHeight) + 'px'; };
+    ta.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); form.requestSubmit(); } };
+    form.onsubmit = e => { e.preventDefault(); const v = ta.value.trim(); if (v) { ta.value = ''; sendAI(v); } };
+    if (prefill && !focusOnly) sendAI(prefill);
+    else { if (prefill) ta.value = prefill; setTimeout(() => ta.focus(), 50); }
+  }
+  function closeAI() { aiOpen = false; const p = $('.ai-panel'); if (p) p.remove(); }
+  function msgEl(c) {
+    const d = document.createElement('div');
+    d.className = 'msg ' + (c.role === 'me' ? 'me' : 'ai');
+    d.textContent = c.text;
+    if (c.undo) {
+      const r = document.createElement('div'); r.className = 'row';
+      const b = document.createElement('button'); b.className = 'btn btn-line btn-sm'; b.innerHTML = I('undo') + esc(t('Undo'));
+      b.onclick = () => { if (undo) { const prev = undo; undo = null; mutate(tr => { tr.days = prev; }, { full: false }); b.disabled = true; OT.toast(t('Change undone')); } };
+      r.appendChild(b); d.appendChild(r);
+    }
+    return d;
+  }
+  async function sendAI(text) {
+    const p = $('.ai-panel'); if (!p) return;
+    const log = $('.ai-log', p);
+    $$('.ai-quick', log).forEach(x => x.remove());
+    chat.push({ role: 'me', text }); log.appendChild(msgEl({ role: 'me', text }));
+    const wait = document.createElement('div'); wait.className = 'msg ai'; wait.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
+    log.appendChild(wait); log.scrollTop = log.scrollHeight;
+    const btn = $('.ai-form .btn', p); btn.disabled = true;
+    const compact = { destination: T.destination, travellers: T.travellers, pace: T.pace, interests: T.interests, days: T.days.map(d => ({ title: d.title, area: d.area, stops: d.stops.map(s => ({ id: s.id, name: s.name, kind: s.kind, slot: s.slot, minutes: s.minutes })) })) };
+    try {
+      const r = await OT.api('/api/ai?action=edit', { method: 'POST', body: { trip: compact, instruction: text, lang: OT.lang }, timeout: 95000 });
+      wait.remove();
+      if (OT.usage && r.usage) OT.usage.edit = r.usage.used;
+      let reply = r.reply || (r.changed ? t('Done.') : t('I couldn’t change anything for that request.'));
+      if (r.changed && r.days) {
+        const full = new Map(T.days.flatMap(d => d.stops).map(s => [s.id, s]));
+        undo = JSON.parse(JSON.stringify(T.days));
+        const newDays = r.days.map((d, i) => ({ ...(T.days[i] || {}), id: d.id || (T.days[i] && T.days[i].id) || OT.uid('d'), title: d.title, area: d.area, stops: d.stops.map(s => full.has(s.id) ? { ...full.get(s.id), slot: s.slot || full.get(s.id).slot } : s) }));
+        mutate(tr => { tr.days = newDays; });
+        if (r.dropped && r.dropped.length) reply += '\n\n' + t('I left out {x} because I couldn’t verify the exact location.', { x: r.dropped.join(', ') });
+        chat.push({ role: 'ai', text: reply, undo: true });
+        log.appendChild(msgEl({ role: 'ai', text: reply, undo: true }));
+      } else { chat.push({ role: 'ai', text: reply }); log.appendChild(msgEl({ role: 'ai', text: reply })); }
+    } catch (e) {
+      wait.remove();
+      if (e.code === 'QUOTA') {
+        const msg = OT.user ? t('You’ve used all AI edits included this period.') : t('You’ve used today’s free AI edits. Create a free account for 25 edits every month.');
+        log.appendChild(msgEl({ role: 'ai', text: msg }));
+        if (OT.user) A.upgrade(msg); else { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); }
+      } else log.appendChild(msgEl({ role: 'ai', text: e.message }));
+    }
+    btn.disabled = false; log.scrollTop = log.scrollHeight;
+  }
+})();

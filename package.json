@@ -1,0 +1,12 @@
+{
+  "name": "otatam",
+  "version": "2.0.0",
+  "private": true,
+  "description": "OTATAM — AI travel planner grounded in verified places",
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}

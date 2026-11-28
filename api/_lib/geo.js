@@ -1,0 +1,321 @@
+// Real-world data layer: geocoding, weather, place verification and place discovery.
+// Every place that reaches a traveller is tied to Wikipedia/Wikidata or OpenStreetMap coordinates.
+const { getJSON } = require('./http');
+
+const CAPITALS = { BG: 'Sofia', IT: 'Rome', FR: 'Paris', ES: 'Madrid', AT: 'Vienna', RO: 'Bucharest', GR: 'Athens', PT: 'Lisbon', CZ: 'Prague', HU: 'Budapest', DE: 'Berlin', NL: 'Amsterdam', BE: 'Brussels', HR: 'Zagreb', SI: 'Ljubljana', SK: 'Bratislava', PL: 'Warsaw', DK: 'Copenhagen', SE: 'Stockholm', NO: 'Oslo', FI: 'Helsinki', IE: 'Dublin', GB: 'London', CH: 'Bern', RS: 'Belgrade', MK: 'Skopje', AL: 'Tirana', ME: 'Podgorica', BA: 'Sarajevo', IS: 'Reykjavik', EE: 'Tallinn', LV: 'Riga', LT: 'Vilnius', CY: 'Nicosia', MT: 'Valletta', LU: 'Luxembourg', TR: 'Istanbul', US: 'New York', CA: 'Toronto', AU: 'Sydney', NZ: 'Auckland', JP: 'Tokyo', KR: 'Seoul', CN: 'Beijing', IN: 'New Delhi', BR: 'Rio de Janeiro', AR: 'Buenos Aires', MX: 'Mexico City', AE: 'Dubai', TH: 'Bangkok', SG: 'Singapore', ID: 'Bali', MY: 'Kuala Lumpur', ZA: 'Cape Town', EG: 'Cairo', MA: 'Marrakesh', GE: 'Tbilisi', AM: 'Yerevan', IL: 'Jerusalem', JO: 'Amman', VN: 'Hanoi' };
+
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9а-яё]+/gi, ' ').trim();
+
+function km(a, b, c, d) {
+  const R = 6371, to = x => x * Math.PI / 180, dl = to(c - a), dn = to(d - b);
+  const q = Math.sin(dl / 2) ** 2 + Math.cos(to(a)) * Math.cos(to(c)) * Math.sin(dn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(q));
+}
+const num = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+
+/* ---------------- Geocoding ---------------- */
+
+async function geoSearch(name, language, count = 10) {
+  const u = 'https://geocoding-api.open-meteo.com/v1/search?name=' + encodeURIComponent(name) + `&count=${count}&language=${language}&format=json`;
+  return (await getJSON(u, { timeout: 6000 })).results || [];
+}
+
+function scoreGeo(x, q) {
+  const n = norm(q), name = norm(x.name), country = norm(x.country);
+  let s = 0;
+  if (name === n) s += 160;
+  if (country === n) s += 130;
+  if (x.feature_code === 'PCLI') s += 110;
+  if (x.feature_code === 'PPLC') s += 95;
+  if (/^PPLA/.test(x.feature_code || '')) s += 65;
+  if (x.population) s += Math.min(35, Math.log10(Number(x.population) + 1) * 5);
+  if (name.includes(n) || n.includes(name)) s += 20;
+  return s;
+}
+
+function shapeGeo(x, alias) {
+  return {
+    name: x.name,
+    searchName: (alias && alias.name) || x.name,
+    country: x.country || '',
+    countryCode: x.country_code || '',
+    admin: x.admin1 || '',
+    lat: x.latitude,
+    lon: x.longitude,
+    timezone: x.timezone || 'auto',
+    population: x.population || null
+  };
+}
+
+async function geocode(name, lang = 'en') {
+  const hasCyr = /[а-я]/i.test(name);
+  const langs = hasCyr ? ['bg', 'en'] : (lang === 'bg' ? ['en', 'bg'] : ['en']);
+  const results = (await Promise.all(langs.map(l => geoSearch(name, l).catch(() => [])))).flat();
+  if (!results.length) throw Object.assign(new Error('Destination not found'), { status: 404, code: 'DEST_NOT_FOUND' });
+  const ranked = results.slice().sort((a, b) => scoreGeo(b, name) - scoreGeo(a, name));
+  let x = ranked[0];
+  if (x.feature_code === 'PCLI') {
+    const cap = CAPITALS[x.country_code];
+    if (cap) {
+      const capRes = (await geoSearch(cap, 'en').catch(() => [])).filter(r => r.country_code === x.country_code);
+      if (capRes[0]) x = capRes[0];
+    }
+  }
+  const alias = results.find(r => r.id === x.id && /[A-Za-z]/.test(r.name));
+  const out = shapeGeo(x, alias);
+  if (lang === 'bg' && !hasCyr) {
+    const local = (await geoSearch(out.searchName, 'bg', 5).catch(() => [])).find(r => r.id === x.id);
+    if (local) { out.localName = local.name; out.localCountry = local.country; }
+  }
+  return out;
+}
+
+async function citySuggest(q, lang = 'en') {
+  const rows = await geoSearch(q, lang === 'bg' ? 'bg' : 'en', 8);
+  return rows
+    .filter(r => r.latitude != null)
+    .sort((a, b) => (b.population || 0) - (a.population || 0) + (scoreGeo(b, q) - scoreGeo(a, q)) * 1000)
+    .slice(0, 6)
+    .map(r => ({ name: r.name, country: r.country || '', countryCode: r.country_code || '', admin: r.admin1 || '', lat: r.latitude, lon: r.longitude, timezone: r.timezone || 'auto', population: r.population || null, featureCode: r.feature_code || '' }));
+}
+
+/* ---------------- Weather ---------------- */
+
+const dayISO = d => d.toISOString().slice(0, 10);
+function addDays(iso, n) { const d = new Date(iso + 'T12:00:00Z'); d.setUTCDate(d.getUTCDate() + n); return dayISO(d); }
+
+async function weather(lat, lon, start, days) {
+  const today = dayISO(new Date());
+  const startISO = /^\d{4}-\d{2}-\d{2}$/.test(start || '') ? start : today;
+  const end = addDays(startISO, Math.max(1, days) - 1);
+  const horizon = addDays(today, 15);
+  const out = { mode: 'none', current: null, daily: [] };
+  const base = `latitude=${lat}&longitude=${lon}&timezone=auto`;
+  const jobs = [];
+  if (startISO <= horizon && end >= today) {
+    const s = startISO < today ? today : startISO, e = end > horizon ? horizon : end;
+    jobs.push(getJSON(`https://api.open-meteo.com/v1/forecast?${base}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&start_date=${s}&end_date=${e}`, { timeout: 7000 })
+      .then(d => {
+        out.mode = e < end || s > startISO ? 'partial' : 'forecast';
+        const c = d.current || {};
+        out.current = { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m };
+        const D = d.daily || {};
+        out.daily = (D.time || []).map((t, i) => ({ date: t, max: D.temperature_2m_max?.[i], min: D.temperature_2m_min?.[i], code: D.weather_code?.[i], pop: D.precipitation_probability_max?.[i], source: 'forecast' }));
+      }).catch(() => {}));
+  } else {
+    jobs.push(getJSON(`https://api.open-meteo.com/v1/forecast?${base}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m`, { timeout: 6000 })
+      .then(d => { const c = d.current || {}; out.current = { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m }; }).catch(() => {}));
+    if (startISO > horizon) {
+      const ly = s => (Number(s.slice(0, 4)) - 1) + s.slice(4);
+      const lyEnd = ly(end) > addDays(today, -6) ? addDays(today, -6) : ly(end);
+      jobs.push(getJSON(`https://archive-api.open-meteo.com/v1/archive?${base}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&start_date=${ly(startISO)}&end_date=${lyEnd}`, { timeout: 8000 })
+        .then(d => {
+          const D = d.daily || {};
+          if ((D.time || []).length) out.mode = 'last-year';
+          out.daily = (D.time || []).map((t, i) => ({ date: addDays(startISO, i), refDate: t, max: D.temperature_2m_max?.[i], min: D.temperature_2m_min?.[i], code: D.weather_code?.[i], rain: D.precipitation_sum?.[i], source: 'last-year' }));
+        }).catch(() => {}));
+    }
+  }
+  await Promise.all(jobs);
+  return out;
+}
+
+/* ---------------- Verification ---------------- */
+
+const BAD_IMAGE = /(?:map|karte|locator|location|district|bezirk|borough|coat.of.arms|wappen|flag|plan|diagram|logo|seal|emblem|\.svg)/i;
+
+async function wikiBatch(titles, lang = 'en') {
+  const out = new Map();
+  const uniq = [...new Set(titles.filter(Boolean).map(t => String(t).trim()).filter(t => t && t.length < 200))];
+  for (let i = 0; i < uniq.length; i += 50) {
+    const chunk = uniq.slice(i, i + 50);
+    const params = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates|pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '1000', ppprop: 'wikibase_item', titles: chunk.join('|'), origin: '*' });
+    let d;
+    try { d = await getJSON(`https://${lang}.wikipedia.org/w/api.php?` + params, { timeout: 8000 }); } catch { continue; }
+    const map = new Map(chunk.map(t => [t, t]));
+    (d.query?.normalized || []).forEach(n => { for (const [k, v] of map) if (v === n.from) map.set(k, n.to); });
+    (d.query?.redirects || []).forEach(r => { for (const [k, v] of map) if (v === r.from) map.set(k, r.to); });
+    const pages = new Map((d.query?.pages || []).map(p => [p.title, p]));
+    for (const [orig, final] of map) {
+      const p = pages.get(final);
+      if (!p || p.missing || p.invalid) continue;
+      const c = p.coordinates?.[0];
+      const img = p.thumbnail?.source && !BAD_IMAGE.test(p.thumbnail.source) ? p.thumbnail.source : null;
+      out.set(orig, { title: p.title, lat: c?.lat ?? null, lon: c?.lon ?? null, image: img, wikidata: p.pageprops?.wikibase_item || null, description: p.description || '' });
+    }
+  }
+  return out;
+}
+
+function nameMatch(a, b) {
+  const A = norm(a), B = norm(b);
+  if (!A || !B) return false;
+  if (A === B || A.includes(B) || B.includes(A)) return true;
+  const ta = new Set(A.split(' ').filter(x => x.length > 2)), tb = new Set(B.split(' ').filter(x => x.length > 2));
+  if (!ta.size || !tb.size) return false;
+  let hit = 0; for (const t of ta) if (tb.has(t)) hit++;
+  return hit / Math.min(ta.size, tb.size) >= 0.5;
+}
+
+async function photon(q, lat, lon, limit = 6, lang = 'en') {
+  const p = new URLSearchParams({ q, limit: String(limit) });
+  if (lat != null && lon != null) { p.set('lat', lat); p.set('lon', lon); }
+  if (['en', 'de', 'fr', 'it'].includes(lang)) p.set('lang', lang);
+  const d = await getJSON('https://photon.komoot.io/api/?' + p, { timeout: 6000 });
+  return (d.features || []).map(f => {
+    const pr = f.properties || {}, [x, y] = f.geometry?.coordinates || [];
+    return {
+      name: pr.name || '', lat: y, lon: x, osmType: pr.osm_type, osmId: pr.osm_id, key: pr.osm_key, value: pr.osm_value,
+      street: [pr.street, pr.housenumber].filter(Boolean).join(' '), city: pr.city || pr.town || pr.village || pr.county || '', country: pr.country || ''
+    };
+  }).filter(r => r.name && Number.isFinite(r.lat) && Number.isFinite(r.lon));
+}
+
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let i = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) { const k = i++; try { out[k] = await fn(items[k], k); } catch { out[k] = null; } }
+  }));
+  return out;
+}
+
+/**
+ * Verify AI-proposed stops against Wikipedia coordinates, then OpenStreetMap (Photon).
+ * Unverifiable stops are dropped — OTATAM never shows a place it cannot locate.
+ */
+async function verifyStops(stops, dest, { maxKm = 70 } = {}) {
+  const wiki = await wikiBatch(stops.map(s => s.wiki));
+  const results = await pool(stops, 6, async s => {
+    const gLat = num(s.lat), gLon = num(s.lon);
+    const w = s.wiki ? wiki.get(String(s.wiki).trim()) : null;
+    if (w && w.lat != null) {
+      const fromDest = km(dest.lat, dest.lon, w.lat, w.lon);
+      const fromGuess = gLat != null ? km(gLat, gLon, w.lat, w.lon) : 0;
+      if (fromDest <= maxKm && fromGuess <= 6) {
+        return { ...s, lat: w.lat, lon: w.lon, image: w.image, wikidata: w.wikidata, wiki: w.title, summary: w.description, verified: 'wikipedia' };
+      }
+    }
+    const query = s.q || `${s.name}, ${dest.searchName || dest.name}`;
+    let hits = [];
+    try { hits = await photon(query, gLat ?? dest.lat, gLon ?? dest.lon, 6); } catch {}
+    const best = hits.find(h => {
+      if (km(dest.lat, dest.lon, h.lat, h.lon) > maxKm) return false;
+      if (gLat != null && km(gLat, gLon, h.lat, h.lon) > 3.5) return false;
+      return nameMatch(h.name, s.name);
+    });
+    if (best) {
+      return { ...s, lat: best.lat, lon: best.lon, image: w?.image || null, wikidata: w?.wikidata || null, wiki: w ? w.title : null, address: best.street || null, osm: best.osmType && best.osmId ? `${{ N: 'node', W: 'way', R: 'relation' }[best.osmType] || 'node'}/${best.osmId}` : null, verified: 'osm' };
+    }
+    return null;
+  });
+  return results;
+}
+
+/* ---------------- Discovery fallback (no AI) ---------------- */
+
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+
+function kindFromTags(t = {}) {
+  if (t.tourism === 'museum' || t.tourism === 'gallery') return 'museum';
+  if (t.tourism === 'viewpoint') return 'viewpoint';
+  if (['restaurant', 'food_court', 'marketplace'].includes(t.amenity)) return 'food';
+  if (t.amenity === 'cafe') return 'cafe';
+  if (['bar', 'pub', 'nightclub'].includes(t.amenity)) return 'nightlife';
+  if (['park', 'garden', 'nature_reserve'].includes(t.leisure)) return 'park';
+  if (t.natural === 'beach') return 'beach';
+  if (t.natural) return 'nature';
+  if (t.tourism === 'zoo' || t.tourism === 'aquarium' || t.tourism === 'theme_park') return 'experience';
+  return 'sight';
+}
+
+async function overpass(query) {
+  let lastErr;
+  for (const url of OVERPASS) {
+    try {
+      return await getJSON(url, { timeout: 11000, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) });
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('Overpass unavailable');
+}
+
+async function discover(dest, { interests = [], radiusKm = 6, limit = 60 } = {}) {
+  const r = Math.round(radiusKm * 1000), at = `(around:${r},${dest.lat},${dest.lon})`;
+  const food = interests.includes('food'), night = interests.includes('nightlife'), nature = interests.includes('nature');
+  const q = `[out:json][timeout:10];(
+    nwr["tourism"~"^(attraction|museum|gallery|viewpoint|zoo|aquarium)$"]["wikidata"]${at};
+    nwr["historic"~"^(castle|monument|memorial|ruins|archaeological_site|fort|palace|city_gate|tower|monastery)$"]["wikidata"]${at};
+    nwr["amenity"~"^(place_of_worship|theatre|marketplace)$"]["wikidata"]${at};
+    nwr["leisure"~"^(park|garden${nature ? '|nature_reserve' : ''})$"]["wikidata"]${at};
+    ${nature ? `nwr["natural"~"^(beach|peak|cliff|waterfall)$"]["wikidata"](around:${r * 3},${dest.lat},${dest.lon});` : ''}
+    ${food ? `nwr["amenity"~"^(restaurant|cafe|food_court)$"]["wikidata"]${at};` : ''}
+    ${night ? `nwr["amenity"~"^(bar|pub|nightclub)$"]["wikidata"]${at};` : ''}
+  );out center tags 500;`;
+  const d = await overpass(q);
+  const seen = new Set(), items = [];
+  for (const e of d.elements || []) {
+    const t = e.tags || {}, name = t['name:en'] || t.name, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+    if (!name || lat == null || !t.wikidata || seen.has(t.wikidata) || seen.has(norm(name))) continue;
+    seen.add(t.wikidata); seen.add(norm(name));
+    items.push({ name, lat, lon, wikidata: t.wikidata, kind: kindFromTags(t), osm: `${e.type}/${e.id}`, website: t.website || t['contact:website'] || null });
+  }
+  // Popularity = number of Wikipedia language editions (Wikidata sitelinks). A real, public signal.
+  const ids = items.map(x => x.wikidata);
+  const pop = new Map(), enTitle = new Map();
+  await pool(Array.from({ length: Math.ceil(ids.length / 50) }, (_, i) => ids.slice(i * 50, i * 50 + 50)), 3, async chunk => {
+    const w = await getJSON('https://www.wikidata.org/w/api.php?action=wbgetentities&format=json&props=sitelinks&ids=' + chunk.join('|'), { timeout: 9000 });
+    for (const [id, ent] of Object.entries(w.entities || {})) {
+      const links = ent.sitelinks || {};
+      pop.set(id, Object.keys(links).filter(k => k.endsWith('wiki') && k !== 'commonswiki').length);
+      if (links.enwiki) enTitle.set(id, links.enwiki.title);
+    }
+  });
+  items.forEach(x => { x.popularity = pop.get(x.wikidata) || 0; x.wiki = enTitle.get(x.wikidata) || null; });
+  const ranked = items.filter(x => x.popularity >= 2).sort((a, b) => b.popularity - a.popularity).slice(0, limit);
+  const wiki = await wikiBatch(ranked.map(x => x.wiki));
+  ranked.forEach(x => { const w = x.wiki && wiki.get(x.wiki); if (w) { x.image = w.image; x.summary = w.description; x.wiki = w.title; } });
+  return ranked;
+}
+
+/* Cluster places into N geographic days (balanced k-means) and order each day by walking proximity. */
+function clusterDays(places, nDays, perDay) {
+  const pts = places.slice(0, nDays * perDay);
+  if (!pts.length) return [];
+  const k = Math.min(nDays, pts.length);
+  let centers = [pts[0]];
+  while (centers.length < k) {
+    let best = null, bestD = -1;
+    for (const p of pts) { const d = Math.min(...centers.map(c => km(p.lat, p.lon, c.lat, c.lon))); if (d > bestD) { bestD = d; best = p; } }
+    centers.push(best);
+  }
+  centers = centers.map(c => ({ lat: c.lat, lon: c.lon }));
+  let groups = [];
+  for (let it = 0; it < 8; it++) {
+    groups = centers.map(() => []);
+    const cap = Math.ceil(pts.length / k);
+    const order = pts.map(p => ({ p, d: centers.map(c => km(p.lat, p.lon, c.lat, c.lon)) }))
+      .sort((a, b) => Math.min(...a.d) - Math.min(...b.d));
+    for (const { p, d } of order) {
+      const pref = d.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
+      const slot = pref.find(([, i]) => groups[i].length < cap) || pref[0];
+      groups[slot[1]].push(p);
+    }
+    centers = groups.map((g, i) => g.length ? { lat: g.reduce((s, p) => s + p.lat, 0) / g.length, lon: g.reduce((s, p) => s + p.lon, 0) / g.length } : centers[i]);
+  }
+  return groups.filter(g => g.length).map(orderByProximity);
+}
+
+function orderByProximity(stops) {
+  if (stops.length < 3) return stops.slice();
+  const rest = stops.slice();
+  rest.sort((a, b) => (b.popularity || 0) - (a.popularity || 0));
+  const out = [rest.shift()];
+  while (rest.length) {
+    const last = out[out.length - 1];
+    let bi = 0, bd = Infinity;
+    rest.forEach((p, i) => { const d = km(last.lat, last.lon, p.lat, p.lon); if (d < bd) { bd = d; bi = i; } });
+    out.push(rest.splice(bi, 1)[0]);
+  }
+  return out;
+}
+
+module.exports = { norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };

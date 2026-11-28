@@ -1,0 +1,471 @@
+/* OTATAM app shell: store, router, dashboard, planner wizard, account, shared trips, admin. */
+(function () {
+  const OT = window.OT, t = OT.t, esc = OT.esc, I = OT.icon;
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const A = (OT.App = OT.App || {});
+  const view = () => $('#view');
+  const isUuid = s => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(s || ''));
+  A.isUuid = isUuid;
+
+  A.DAYC = ['#14805e', '#d4900a', '#2f5fb3', '#b8336a', '#7356b0', '#d0582a', '#0f8a9c', '#6f7d16', '#9a3fa0', '#3b6e2c', '#c23b3b', '#476584', '#a86a14', '#2d7f7a'];
+  A.dayColor = i => A.DAYC[i % A.DAYC.length];
+  A.KIND = { sight: 'Sight', museum: 'Museum', food: 'Food', cafe: 'Café', park: 'Park', viewpoint: 'Viewpoint', nightlife: 'Nightlife', shopping: 'Shopping', experience: 'Experience', beach: 'Beach', nature: 'Nature', neighbourhood: 'Neighbourhood' };
+  A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
+  A.coverOf = trip => (trip.days || []).flatMap(d => d.stops || []).find(s => s.image)?.image || null;
+  A.destName = d => (OT.lang === 'bg' && d && d.localName) || (d && d.name) || '';
+
+  /* ---------------- Store ---------------- */
+  const Store = (A.Store = {
+    local() { return OT.LS.get('otatam_trips', {}) || {}; },
+    writeLocal(m) { if (!OT.LS.set('otatam_trips', m)) throw new Error(t('This device is out of storage space. Create a free account to keep more trips.')); },
+    async list() {
+      if (OT.user) {
+        const d = await OT.api('/api/trips');
+        return d.trips.map(x => ({ ...x, remote: true }));
+      }
+      return Object.values(this.local()).map(tr => ({ id: tr.id, title: tr.title, destination: A.destName(tr.destination), startDate: tr.startDate, days: (tr.days || []).length, cover: A.coverOf(tr), updatedAt: tr.updatedAt, remote: false }))
+        .sort((a, b) => String(b.updatedAt).localeCompare(String(a.updatedAt)));
+    },
+    async get(id) {
+      if (isUuid(id)) {
+        try {
+          const d = await OT.api('/api/trips?id=' + id);
+          OT.LS.set('otatam_cache_' + id, { trip: d.trip, shareId: d.shareId });
+          return { trip: d.trip, shareId: d.shareId, remote: true };
+        } catch (e) {
+          const c = OT.LS.get('otatam_cache_' + id, null);
+          if (c && (e.code === 'NETWORK' || e.status >= 500)) return { ...c, remote: true, offline: true };
+          throw e;
+        }
+      }
+      const tr = this.local()[id];
+      if (!tr) throw Object.assign(new Error(t('Trip not found')), { status: 404 });
+      return { trip: tr, remote: false };
+    },
+    async create(trip) {
+      if (OT.user) { const r = await OT.api('/api/trips', { method: 'POST', body: { trip } }); OT.LS.set('otatam_cache_' + r.id, { trip }); return r.id; }
+      const m = this.local(); m[trip.id] = trip; this.writeLocal(m); return trip.id;
+    },
+    async save(id, trip) {
+      if (isUuid(id)) { await OT.api('/api/trips?id=' + id, { method: 'PUT', body: { trip } }); OT.LS.set('otatam_cache_' + id, { trip }); return; }
+      const m = this.local(); m[id] = trip; this.writeLocal(m);
+    },
+    async remove(id) {
+      if (isUuid(id)) { await OT.api('/api/trips?id=' + id, { method: 'DELETE' }); OT.LS.del('otatam_cache_' + id); return; }
+      const m = this.local(); delete m[id]; this.writeLocal(m);
+    },
+    async importLocal() {
+      const m = this.local(), list = Object.values(m);
+      if (!list.length || !OT.user) return {};
+      const d = await OT.api('/api/trips?action=import', { method: 'POST', body: { trips: list } });
+      const map = {};
+      (d.imported || []).forEach(x => { map[x.localId] = x.id; delete m[x.localId]; });
+      this.writeLocal(m);
+      if (d.imported && d.imported.length) OT.toast(t('{n} saved on this device moved to your account.', { n: OT.pl(d.imported.length, 'trip') }));
+      return map;
+    }
+  });
+
+  /* ---------------- Shared UI helpers ---------------- */
+  A.loading = (msg = '') => `<div class="loading-block"><div class="stack" style="justify-items:center"><div class="spin"></div><span>${esc(msg)}</span></div></div>`;
+
+  A.proFeature = async () => { const cfg = await OT.config(); return OT.isPro() || !cfg.billing; };
+
+  A.upgrade = async function (reason) {
+    const cfg = await OT.config();
+    if (!cfg.billing) { OT.toast(reason || t('This needs a bigger plan.')); return; }
+    OT.track('upgrade_prompt', { reason: String(reason || '').slice(0, 80) });
+    const p = cfg.pricing;
+    let interval = 'year';
+    const m = OT.modal(`
+      <h2>${esc(t('Travel more with OTATAM Pro'))}</h2>
+      ${reason ? `<p class="muted" style="margin:0 0 14px">${esc(reason)}</p>` : ''}
+      <ul class="ticks" style="margin:6px 0 18px">
+        ${['80 AI trip plans and 400 AI edits every month', 'Trips up to 14 days', 'One-tap route optimisation for every day', 'Export to your calendar, maps apps and PDF', 'Priority planning when it gets busy'].map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
+      </ul>
+      <div class="seg" role="group" aria-label="${esc(t('Billing period'))}" style="margin-bottom:12px">
+        <button aria-pressed="true" data-int="year">${esc(t('Yearly'))} · ${esc(OT.money(p.year, 'EUR', 0))}</button>
+        <button aria-pressed="false" data-int="month">${esc(t('Monthly'))} · ${esc(OT.money(p.month, 'EUR', 2))}</button>
+      </div>
+      <p class="small muted" data-note style="margin:0">${esc(t('{price} per month, billed yearly. Cancel anytime.', { price: OT.money(p.year / 12, 'EUR', 2) }))}</p>
+      <div class="actions"><button class="btn btn-go btn-lg" data-go style="flex:1">${esc(p.trialDays ? t('Start {n}-day free trial', { n: p.trialDays }) : t('Upgrade to Pro'))}</button></div>
+      ${p.trialDays ? `<p class="tiny muted" style="margin:10px 0 0">${esc(t('You won’t be charged during the trial. Cancel before it ends and you pay nothing.'))}</p>` : ''}
+    `, { label: 'OTATAM Pro' });
+    m.el.querySelectorAll('[data-int]').forEach(b => b.onclick = () => {
+      interval = b.dataset.int;
+      m.el.querySelectorAll('[data-int]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+      m.el.querySelector('[data-note]').textContent = interval === 'year' ? t('{price} per month, billed yearly. Cancel anytime.', { price: OT.money(p.year / 12, 'EUR', 2) }) : t('Billed monthly. Cancel anytime.');
+    });
+    m.el.querySelector('[data-go]').onclick = () => { m.close(); OT.startCheckout(interval); };
+  };
+
+  A.confirm = (title, body, okLabel = t('Delete'), danger = true) => new Promise(resolve => {
+    let ok = false;
+    const m = OT.modal(`<h2>${esc(title)}</h2><p class="muted" style="margin:0">${esc(body)}</p><div class="actions"><button class="btn ${danger ? 'btn-danger' : 'btn-ink'}" data-ok>${esc(okLabel)}</button><button class="btn btn-line" data-close>${esc(t('Cancel'))}</button></div>`, { onClose: () => resolve(ok) });
+    m.el.querySelector('[data-ok]').onclick = () => { ok = true; m.close(); };
+  });
+
+  /* ---------------- Header ---------------- */
+  function renderHeader() {
+    const slot = $('#userSlot');
+    if (!slot) return;
+    if (OT.user) {
+      const initial = (OT.user.name || OT.user.email || '?').trim()[0].toUpperCase();
+      slot.innerHTML = `<a class="user-btn" href="#/account"><span class="av">${esc(initial)}</span><span class="hide-sm">${esc(OT.user.plan === 'pro' ? 'Pro' : t('Account'))}</span></a>`;
+    } else {
+      slot.innerHTML = `<button class="btn btn-line btn-sm" data-signin>${esc(t('Sign in'))}</button>`;
+      slot.querySelector('[data-signin]').onclick = async () => { const u = await OT.authModal({ mode: 'login' }); if (u) afterAuth(); };
+    }
+  }
+  A.renderHeader = renderHeader;
+
+  async function afterAuth() {
+    renderHeader();
+    const map = await Store.importLocal().catch(() => ({}));
+    const h = location.hash;
+    const m = h.match(/^#\/trip\/([^/?]+)/);
+    if (m && map[m[1]]) { location.hash = '#/trip/' + map[m[1]]; return; }
+    route();
+  }
+  A.afterAuth = afterAuth;
+
+  /* ---------------- Dashboard ---------------- */
+  async function dashboard() {
+    const v = view();
+    v.innerHTML = `<div class="page">${A.loading()}</div>`;
+    const cfg = await OT.config();
+    let trips = [];
+    try { trips = await Store.list(); } catch (e) { OT.toast(e.message, { bad: true }); }
+    const today = OT.today();
+    const upcoming = trips.filter(x => x.startDate && x.startDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
+    const daysTo = upcoming ? Math.round((new Date(upcoming.startDate + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000) : null;
+    const u = OT.usage;
+    const meter = OT.user && u && u.limits ? `<div class="meter"><span class="small muted">${esc(t('AI plans this month'))}: <b>${u.plan} / ${u.limits.plan}</b></span><div class="meter-bar ${u.plan >= u.limits.plan ? 'full' : ''}"><i style="width:${Math.min(100, (u.plan / u.limits.plan) * 100)}%"></i></div></div>` : '';
+    v.innerHTML = `<div class="page">
+      <div class="dash-head"><h1>${esc(OT.user ? (OT.user.name ? t('Hi {name}, where next?', { name: OT.user.name.split(' ')[0] }) : t('Your trips')) : t('Your trips'))}</h1><span class="spacer"></span>${meter}<a class="btn btn-go" href="#/new">${I('plus')}${esc(t('Plan a new trip'))}</a></div>
+      ${!OT.user && trips.length && cfg.accounts ? `<div class="banner"><p>${esc(t('These trips are saved in this browser only. Create a free account to keep them safe and open them on your phone.'))}</p><button class="btn btn-ink btn-sm" data-signup>${esc(t('Create free account'))}</button></div>` : ''}
+      ${upcoming ? `<a class="upcoming" href="#/trip/${esc(upcoming.id)}"><div class="cover" style="${upcoming.cover ? `background-image:url('${esc(upcoming.cover)}')` : ''}"></div><div class="body"><span class="count">${daysTo === 0 ? esc(t('Today')) : esc(t('In {n}', { n: OT.pl(daysTo, 'day') }))}</span><h2>${esc(upcoming.title)}</h2><p>${esc(OT.date(upcoming.startDate, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(OT.pl(upcoming.days, 'day'))}</p></div></a>` : ''}
+      ${trips.length ? `<div class="trip-grid">
+        <a class="new-card" href="#/new"><span class="plus">${I('plus')}</span>${esc(t('Plan a new trip'))}</a>
+        ${trips.map(x => `<a class="trip-card" href="#/trip/${esc(x.id)}">
+          <div class="cover ${x.cover ? '' : 'empty'}" style="${x.cover ? `background-image:url('${esc(x.cover)}')` : ''}">${x.cover ? '' : I('route')}</div>
+          <div class="body"><h3>${esc(x.title)}</h3><div class="meta">${esc([x.destination, x.startDate ? OT.date(x.startDate, { day: 'numeric', month: 'short', year: 'numeric' }) : '', OT.pl(x.days || 0, 'day')].filter(Boolean).join(' · '))}</div></div>
+          <button class="icon-btn del" data-del="${esc(x.id)}" aria-label="${esc(t('Delete trip'))}">${I('trash')}</button></a>`).join('')}
+      </div>` : emptyState()}
+    </div>`;
+    const su = $('[data-signup]', v); if (su) su.onclick = async () => { if (await OT.authModal({ mode: 'signup' })) afterAuth(); };
+    $$('[data-del]', v).forEach(b => b.onclick = async e => {
+      e.preventDefault(); e.stopPropagation();
+      if (!(await A.confirm(t('Delete this trip?'), t('This removes the trip and its notes, budget and checklist. It can’t be undone.')))) return;
+      try { await Store.remove(b.dataset.del); dashboard(); } catch (ex) { OT.toast(ex.message, { bad: true }); }
+    });
+    bindQuickStart(v);
+  }
+
+  const POPULAR = ['Lisbon', 'Rome', 'Barcelona', 'Paris', 'Istanbul', 'Vienna', 'Athens', 'Prague'];
+  function emptyState() {
+    return `<div class="empty-state"><h2 class="h2">${esc(t('Plan your first trip'))}</h2><p class="lead">${esc(t('Tell OTATAM where you’re going. You’ll get a day-by-day route of real, verified places on a map — editable, shareable and ready to navigate.'))}</p>
+      <div class="chips">${POPULAR.map(c => `<button class="chip" data-quick="${esc(c)}">${esc(t(c))}</button>`).join('')}</div>
+      <a class="btn btn-go btn-lg" href="#/new">${esc(t('Start planning'))}</a></div>`;
+  }
+  function bindQuickStart(v) { $$('[data-quick]', v).forEach(b => b.onclick = () => { location.hash = '#/new?dest=' + encodeURIComponent(b.dataset.quick); }); }
+
+  /* ---------------- Wizard ---------------- */
+  const INTERESTS = [['culture', 'Culture', 'museum'], ['history', 'History', 'sight'], ['food', 'Food', 'food'], ['nature', 'Nature', 'nature'], ['architecture', 'Architecture', 'neighbourhood'], ['art', 'Art', 'experience'], ['photo', 'Photo spots', 'viewpoint'], ['nightlife', 'Nightlife', 'nightlife'], ['shopping', 'Shopping', 'shopping'], ['beaches', 'Beaches', 'beach'], ['hidden', 'Hidden gems', 'star'], ['family', 'Kid-friendly', 'users'], ['romance', 'Romantic', 'cafe'], ['wellness', 'Wellness', 'park'], ['adventure', 'Adventure', 'route']];
+  const PARTY = [['solo', 'Solo', 'Just me', 1, 'user'], ['couple', 'Couple', 'Two of us', 2, 'users'], ['friends', 'Friends', 'A small group', 4, 'users'], ['family', 'Family', 'With kids', 4, 'home']];
+
+  async function wizard(params) {
+    const cfg = await OT.config();
+    const lim = (cfg.limits || {})[OT.user ? (OT.isPro() ? 'pro' : 'free') : 'guest'] || { maxDays: 7 };
+    const W = {
+      step: 0,
+      place: null,
+      query: params.get('dest') || '',
+      startDate: params.get('start') || OT.addDays(OT.today(), 21),
+      days: Math.max(1, Math.min(21, Number(params.get('days')) || 3)),
+      party: 'couple', travellers: 2,
+      interests: (params.get('interests') || 'culture,food').split(',').filter(Boolean),
+      pace: 'balanced', style: 'value', budget: '', notes: '', departure: ''
+    };
+    if (params.get('lat') && params.get('lon') && W.query) W.place = { name: W.query, country: params.get('country') || '', countryCode: params.get('cc') || '', lat: Number(params.get('lat')), lon: Number(params.get('lon')), timezone: 'auto' };
+    OT.track('planner_start', { dest: W.query || null });
+
+    const steps = ['where', 'when', 'who', 'vibe'];
+    const render = () => {
+      const s = steps[W.step];
+      const v = view();
+      v.innerHTML = `<div class="wiz"><div class="wiz-progress" aria-hidden="true">${steps.map((_, i) => `<i class="${i <= W.step ? 'on' : ''}"></i>`).join('')}</div><div class="stack" style="gap:22px" data-body></div>
+        <div class="wiz-nav">${W.step > 0 ? `<button class="btn btn-line btn-lg" data-back>${I('left')}${esc(t('Back'))}</button>` : ''}<span class="spacer"></span>
+        ${W.step < steps.length - 1 ? `${W.step >= 1 ? `<button class="btn btn-quiet" data-gonow>${esc(t('Skip and plan now'))}</button>` : ''}<button class="btn btn-ink btn-lg" data-next>${esc(t('Continue'))}</button>` : `<button class="btn btn-go btn-lg" data-gen>${I('spark')}${esc(t('Plan my trip'))}</button>`}</div></div>`;
+      const body = $('[data-body]', v);
+      if (s === 'where') stepWhere(body);
+      if (s === 'when') stepWhen(body);
+      if (s === 'who') stepWho(body);
+      if (s === 'vibe') stepVibe(body);
+      const back = $('[data-back]', v); if (back) back.onclick = () => { W.step--; render(); };
+      const next = $('[data-next]', v); if (next) next.onclick = () => go(1);
+      const gonow = $('[data-gonow]', v); if (gonow) gonow.onclick = () => generate();
+      const gen = $('[data-gen]', v); if (gen) gen.onclick = () => generate();
+    };
+    const go = async d => {
+      if (steps[W.step] === 'where' && !W.place) {
+        const q = W.query.trim();
+        if (q.length < 2) { const e = $('.err', view()); if (e) { e.hidden = false; e.textContent = t('Type a city or place to continue.'); } return; }
+        try { const r = await OT.api('/api/search?type=city&lang=' + OT.lang + '&q=' + encodeURIComponent(q)); if (r.results[0]) W.place = r.results[0]; } catch {}
+        if (!W.place) { const e = $('.err', view()); if (e) { e.hidden = false; e.textContent = t('We couldn’t find that place. Try a city name.'); } return; }
+      }
+      W.step += d; render(); scrollTo(0, 0);
+    };
+
+    function stepWhere(body) {
+      body.innerHTML = `<h1>${esc(t('Where are you going?'))}</h1><p class="sub">${esc(t('A city, an island, a region — wherever you’re dreaming of.'))}</p>
+        <div class="big-input">${I('search')}<input class="input" id="wDest" autocomplete="off" placeholder="${esc(t('e.g. Lisbon'))}" value="${esc(W.place ? W.place.name : W.query)}" aria-label="${esc(t('Destination'))}"><div class="suggest" hidden role="listbox"></div></div>
+        <p class="err" hidden></p>
+        ${W.place ? `<div class="picked">${I('check')}${esc(W.place.name)}${W.place.country ? ', ' + esc(W.place.country) : ''}</div>` : ''}
+        <div><p class="small muted" style="margin:0 0 8px">${esc(t('Popular right now with OTATAM travellers from Bulgaria and beyond:'))}</p><div class="chips">${POPULAR.map(c => `<button class="chip" data-pop="${esc(c)}">${esc(t(c))}</button>`).join('')}</div></div>`;
+      const inp = $('#wDest', body), box = $('.suggest', body);
+      let act = -1, results = [];
+      const pick = r => { W.place = r; W.query = r.name; box.hidden = true; render(); };
+      const search = OT.debounce(async q => {
+        if (q.length < 2) { box.hidden = true; return; }
+        try {
+          const r = await OT.api('/api/search?type=city&lang=' + OT.lang + '&q=' + encodeURIComponent(q));
+          results = r.results; act = -1;
+          box.innerHTML = results.map((x, i) => `<button type="button" role="option" data-i="${i}">${I('pin')}<span><b>${esc(x.name)}</b><br><small>${esc([x.admin, x.country].filter(Boolean).join(', '))}</small></span></button>`).join('');
+          box.hidden = !results.length;
+          $$('button', box).forEach(b => b.onclick = () => pick(results[+b.dataset.i]));
+        } catch { box.hidden = true; }
+      }, 220);
+      inp.oninput = () => { W.query = inp.value; W.place = null; const pk = $('.picked', body); if (pk) pk.remove(); search(inp.value.trim()); };
+      inp.onkeydown = e => {
+        const items = $$('button', box);
+        if (e.key === 'ArrowDown' && items.length) { e.preventDefault(); act = Math.min(items.length - 1, act + 1); items.forEach((b, i) => b.classList.toggle('act', i === act)); }
+        else if (e.key === 'ArrowUp' && items.length) { e.preventDefault(); act = Math.max(0, act - 1); items.forEach((b, i) => b.classList.toggle('act', i === act)); }
+        else if (e.key === 'Enter') { e.preventDefault(); if (!box.hidden && results[act >= 0 ? act : 0]) pick(results[act >= 0 ? act : 0]); else go(1); }
+        else if (e.key === 'Escape') box.hidden = true;
+      };
+      $$('[data-pop]', body).forEach(b => b.onclick = async () => {
+        W.query = b.dataset.pop; W.place = null;
+        try { const r = await OT.api('/api/search?type=city&lang=' + OT.lang + '&q=' + encodeURIComponent(b.dataset.pop)); if (r.results[0]) { W.place = r.results[0]; W.step = 1; render(); return; } } catch {}
+        render();
+      });
+      setTimeout(() => inp.focus(), 30);
+      if (W.query && !W.place) search(W.query);
+    }
+
+    function stepWhen(body) {
+      body.innerHTML = `<h1>${esc(t('When, and for how long?'))}</h1><p class="sub">${esc(t('Dates let OTATAM check the weather for each day of your trip.'))}</p>
+        <div class="row" style="gap:18px;align-items:flex-end">
+          <label class="field"><span>${esc(t('First day'))}</span><input class="input" type="date" id="wStart" value="${esc(W.startDate)}" min="${OT.today()}" style="min-height:54px"></label>
+          <div class="field"><span>${esc(t('Length'))}</span><div class="stepper"><button type="button" data-d="-1" aria-label="${esc(t('Fewer days'))}">−</button><output>${esc(OT.pl(W.days, 'day'))}</output><button type="button" data-d="1" aria-label="${esc(t('More days'))}">+</button></div></div>
+        </div>
+        <p class="hint" data-limit></p>`;
+      const upd = () => {
+        $('output', body).textContent = OT.pl(W.days, 'day');
+        const h = $('[data-limit]', body);
+        if (W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays }) : t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }))}`;
+        else h.textContent = '';
+      };
+      $$('[data-d]', body).forEach(b => b.onclick = () => { W.days = Math.max(1, Math.min(14, W.days + Number(b.dataset.d))); upd(); });
+      $('#wStart', body).onchange = e => { W.startDate = e.target.value || W.startDate; };
+      upd();
+    }
+
+    function stepWho(body) {
+      body.innerHTML = `<h1>${esc(t('Who’s coming?'))}</h1><p class="sub">${esc(t('We pace the days and pick places to suit the group.'))}</p>
+        <div class="choice-grid">${PARTY.map(([k, label, sub, , icon]) => `<button class="choice" aria-pressed="${W.party === k}" data-party="${k}">${I(icon)}<b>${esc(t(label))}</b><small>${esc(t(sub))}</small></button>`).join('')}</div>
+        <div class="field"><span>${esc(t('Number of travellers'))}</span><div class="stepper"><button type="button" data-n="-1" aria-label="−">−</button><output>${esc(OT.pl(W.travellers, 'traveller'))}</output><button type="button" data-n="1" aria-label="+">+</button></div></div>
+        <label class="field"><span>${esc(t('Travelling from (optional)'))}</span><input class="input" id="wFrom" value="${esc(W.departure)}" placeholder="${esc(t('e.g. Sofia'))}" style="max-width:360px"><small class="hint">${esc(t('Used to open flight searches for your exact route and dates.'))}</small></label>`;
+      $$('[data-party]', body).forEach(b => b.onclick = () => { W.party = b.dataset.party; W.travellers = PARTY.find(p => p[0] === W.party)[3]; stepWho(body); });
+      $$('[data-n]', body).forEach(b => b.onclick = () => { W.travellers = Math.max(1, Math.min(20, W.travellers + Number(b.dataset.n))); $('output', body).textContent = OT.pl(W.travellers, 'traveller'); });
+      $('#wFrom', body).oninput = e => { W.departure = e.target.value; };
+    }
+
+    function stepVibe(body) {
+      body.innerHTML = `<h1>${esc(t('What’s your kind of trip?'))}</h1><p class="sub">${esc(t('Pick as many as you like. This decides which places make the cut.'))}</p>
+        <div class="chips">${INTERESTS.map(([k, label, icon]) => `<button class="chip" aria-pressed="${W.interests.includes(k)}" data-int="${k}">${I(icon)}${esc(t(label))}</button>`).join('')}</div>
+        <div class="row" style="gap:24px;align-items:flex-start">
+          <div class="field"><span>${esc(t('Pace'))}</span><div class="seg">${[['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['fast', 'Packed']].map(([k, l]) => `<button aria-pressed="${W.pace === k}" data-pace="${k}">${esc(t(l))}</button>`).join('')}</div></div>
+          <div class="field"><span>${esc(t('Spending style'))}</span><div class="seg">${[['save', 'Save money'], ['value', 'Best value'], ['comfort', 'Comfort']].map(([k, l]) => `<button aria-pressed="${W.style === k}" data-style="${k}">${esc(t(l))}</button>`).join('')}</div></div>
+          <label class="field"><span>${esc(t('Total budget, € (optional)'))}</span><input class="input" type="number" min="0" step="50" id="wBudget" value="${esc(W.budget)}" style="width:180px"></label>
+        </div>
+        <label class="field"><span>${esc(t('Anything else we should know? (optional)'))}</span><textarea class="textarea" id="wNotes" maxlength="600" placeholder="${esc(t('e.g. We love seafood and sunsets, hate long queues, one of us can’t walk far.'))}">${esc(W.notes)}</textarea></label>`;
+      $$('[data-int]', body).forEach(b => b.onclick = () => { const k = b.dataset.int; W.interests = W.interests.includes(k) ? W.interests.filter(x => x !== k) : [...W.interests, k]; b.setAttribute('aria-pressed', String(W.interests.includes(k))); });
+      $$('[data-pace]', body).forEach(b => b.onclick = () => { W.pace = b.dataset.pace; $$('[data-pace]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+      $$('[data-style]', body).forEach(b => b.onclick = () => { W.style = b.dataset.style; $$('[data-style]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+      $('#wBudget', body).oninput = e => { W.budget = e.target.value; };
+      $('#wNotes', body).oninput = e => { W.notes = e.target.value; };
+    }
+
+    async function generate() {
+      if (W.days > lim.maxDays) {
+        if (!OT.user) { const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }) }); if (u) { afterAuth(); } return; }
+        A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays })); return;
+      }
+      const v = view();
+      const interestsTxt = W.interests.slice(0, 3).map(k => t((INTERESTS.find(i => i[0] === k) || [k, k])[1]).toLowerCase()).join(', ');
+      const stages = [
+        t('Reading your wishes'),
+        interestsTxt ? t('Choosing places for {x}', { x: interestsTxt }) : t('Choosing places'),
+        t('Checking every place on Wikipedia and OpenStreetMap'),
+        t('Checking the weather for your dates'),
+        t('Drawing your route day by day')
+      ];
+      v.innerHTML = `<div class="wiz"><div class="gen">
+        <h1>${esc(t('Planning {d} in {city}…', { d: OT.pl(W.days, 'day'), city: W.place ? W.place.name : W.query }))}</h1>
+        <div class="line-map" aria-hidden="true">${Array.from({ length: Math.min(W.days, 4) }, (_, i) => `<div class="tline" style="--c:${A.dayColor(i)};--delay:${i * 1.2}s"><div class="tline-label">${esc(t('Day {n}', { n: i + 1 }))}</div><div class="tline-track">${'<div class="station"><i></i></div>'.repeat({ relaxed: 3, balanced: 4, fast: 5 }[W.pace])}</div></div>`).join('')}</div>
+        <ol class="gen-steps">${stages.map((s, i) => `<li data-i="${i}"><i></i>${esc(s)}</li>`).join('')}</ol>
+        <p class="small muted" style="margin:0">${esc(t('Usually 15–40 seconds. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
+      const lis = $$('.gen-steps li', v);
+      let k = 0;
+      const tick = () => { lis.forEach((li, i) => { li.className = i < k ? 'done' : i === k ? 'on' : ''; if (i < k) li.querySelector('i').innerHTML = I('check'); }); };
+      tick();
+      const timer = setInterval(() => { if (k < lis.length - 1) { k++; tick(); } }, 5200);
+      try {
+        const body = { destination: W.query, place: W.place, startDate: W.startDate, days: W.days, travellers: W.travellers, party: W.party, pace: W.pace, style: W.style, interests: W.interests, notes: W.notes, budget: Number(W.budget) || 0, departure: W.departure, lang: OT.lang };
+        const d = await OT.api('/api/ai?action=generate', { method: 'POST', body, timeout: 100000 });
+        clearInterval(timer); k = lis.length; tick();
+        const trip = d.trip;
+        if (OT.usage && d.usage) OT.usage.plan = d.usage.used;
+        const id = await Store.create(trip);
+        location.hash = '#/trip/' + id + '?new=1';
+      } catch (e) {
+        clearInterval(timer);
+        if (e.code === 'QUOTA') {
+          if (!OT.user) { view().innerHTML = ''; const u = await OT.authModal({ mode: 'signup', reason: t('You’ve used today’s free plans. Create a free account for 5 AI plans every month.') }); if (u) { await afterAuth(); generate(); } else render(); return; }
+          render(); A.upgrade(t('You’ve used all {n} AI plans included this month.', { n: e.data?.limit || '' }).replace('  ', ' ')); return;
+        }
+        if (e.code === 'DAYS_LIMIT') { render(); A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: e.data?.maxDays || lim.maxDays })); return; }
+        v.innerHTML = `<div class="wiz"><h1>${esc(t('That didn’t work'))}</h1><p class="lead">${esc(e.message)}</p><div class="wiz-nav"><button class="btn btn-ink btn-lg" data-retry>${esc(t('Try again'))}</button><button class="btn btn-line btn-lg" data-edit>${esc(t('Change details'))}</button></div></div>`;
+        $('[data-retry]', v).onclick = generate;
+        $('[data-edit]', v).onclick = () => { W.step = 0; render(); };
+      }
+    }
+
+    render();
+    if (params.get('auto') === '1' && W.place) generate();
+  }
+
+  /* ---------------- Account ---------------- */
+  async function account(params) {
+    const v = view();
+    if (!OT.user) {
+      v.innerHTML = `<div class="page"><div class="empty-state"><h1 class="h2">${esc(t('Your account'))}</h1><p class="lead">${esc(t('Sign in to manage your plan, referrals and saved trips.'))}</p><div class="row"><button class="btn btn-ink btn-lg" data-in>${esc(t('Sign in'))}</button><button class="btn btn-line btn-lg" data-up>${esc(t('Create free account'))}</button></div></div></div>`;
+      $('[data-in]', v).onclick = async () => { if (await OT.authModal({ mode: 'login' })) afterAuth(); };
+      $('[data-up]', v).onclick = async () => { if (await OT.authModal({ mode: 'signup' })) afterAuth(); };
+      return;
+    }
+    const cfg = await OT.config();
+    if (new URL(location.href).searchParams.get('checkout') === 'success') {
+      history.replaceState(null, '', '/app#/account');
+      try { const d = await OT.api('/api/billing?action=sync', { method: 'POST', body: { fromCheckout: true } }); OT.user = d.user; } catch {}
+      await OT.me(true);
+      if (OT.isPro()) OT.toast(t('Welcome to OTATAM Pro. Enjoy the trip!'));
+      renderHeader();
+    }
+    const u = OT.user, us = OT.usage, refs = OT.referrals || { n: 0, rewarded: 0 };
+    const refLink = `${location.origin}/?ref=${u.refCode}`;
+    const bar = (used, lim) => `<div class="meter-bar ${used >= lim ? 'full' : ''}"><i style="width:${Math.min(100, (used / Math.max(1, lim)) * 100)}%"></i></div>`;
+    const b = u.billing || {};
+    const proLine = u.plan === 'pro'
+      ? (b.status ? `${esc(t(b.status === 'trialing' ? 'Free trial' : 'Active'))}${b.periodEnd ? ' · ' + esc(b.cancelAtPeriodEnd ? t('ends {d}', { d: OT.date(String(b.periodEnd).slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' }) }) : t('renews {d}', { d: OT.date(String(b.periodEnd).slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' }) })) : ''}` : (u.proUntil ? esc(t('Pro from referrals until {d}', { d: OT.date(String(u.proUntil).slice(0, 10), { day: 'numeric', month: 'long', year: 'numeric' }) })) : ''))
+      : esc(t('Free plan'));
+    v.innerHTML = `<div class="page"><div class="dash-head"><h1>${esc(t('Your account'))}</h1><span class="spacer"></span><button class="btn btn-line btn-sm" data-out>${I('logout')}${esc(t('Sign out'))}</button></div>
+      <div class="acct">
+        <section class="panel"><h2>${esc(t('Plan'))} ${u.plan === 'pro' ? '<span class="tag tag-pro">PRO</span>' : ''}</h2>
+          <p style="margin:0 0 14px">${proLine}</p>
+          ${us && us.limits ? `<div class="stack"><div class="meter"><span class="small">${esc(t('AI plans this month'))}: <b>${us.plan} / ${us.limits.plan}</b></span>${bar(us.plan, us.limits.plan)}</div><div class="meter"><span class="small">${esc(t('AI edits this month'))}: <b>${us.edit} / ${us.limits.edit}</b></span>${bar(us.edit, us.limits.edit)}</div><span class="small muted">${esc(t('Longest trip: {n}', { n: OT.pl(us.limits.maxDays, 'day') }))}</span></div>` : ''}
+          <div class="actions">${u.plan === 'pro' && b.status ? `<button class="btn btn-ink" data-portal>${esc(t('Manage subscription'))}</button>` : cfg.billing ? `<button class="btn btn-go" data-upgrade>${esc(t('Upgrade to Pro'))}</button>` : ''}</div>
+        </section>
+        <section class="panel"><h2>${esc(t('Invite friends, travel free'))}</h2>
+          <p class="muted" style="margin:0 0 14px">${esc(t('Friends who join with your link get 3 extra AI plans. When they save their first trip, you get 30 days of Pro — up to 6 months.'))}</p>
+          <div class="copy-row"><input class="input" readonly value="${esc(refLink)}" aria-label="${esc(t('Your invite link'))}"><button class="btn btn-ink" data-copy>${I('copy')}${esc(t('Copy'))}</button></div>
+          <p class="small muted" style="margin:12px 0 0">${esc(t('{n} joined · {r} rewarded', { n: refs.n, r: refs.rewarded }))}</p>
+        </section>
+        <section class="panel"><h2>${esc(t('Profile'))}</h2>
+          <form class="stack" data-profile><label class="field"><span>${esc(t('Name'))}</span><input class="input" name="name" value="${esc(u.name)}" maxlength="60"></label>
+          <label class="field"><span>${esc(t('Email'))}</span><input class="input" value="${esc(u.email)}" disabled></label>
+          <button class="btn btn-ink" type="submit" style="justify-self:start">${esc(t('Save profile'))}</button></form>
+        </section>
+        <section class="panel"><h2>${esc(t('Password'))}</h2>
+          <form class="stack" data-pass><label class="field"><span>${esc(t('Current password'))}</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>
+          <label class="field"><span>${esc(t('New password'))}</span><input class="input" type="password" name="newPassword" autocomplete="new-password" minlength="8" required></label>
+          <p class="err" hidden></p><button class="btn btn-ink" type="submit" style="justify-self:start">${esc(t('Change password'))}</button></form>
+        </section>
+        <section class="panel" style="grid-column:1/-1"><h2>${esc(t('Delete account'))}</h2>
+          <p class="muted" style="margin:0 0 12px">${esc(t('Deletes your account and all saved trips. Any subscription is cancelled immediately.'))}</p>
+          <button class="btn btn-danger" data-delete>${esc(t('Delete my account'))}</button>
+        </section>
+      </div></div>`;
+    $('[data-out]', v).onclick = async () => { await OT.api('/api/auth?action=logout', { method: 'POST' }).catch(() => {}); OT.user = null; OT.usage = null; renderHeader(); location.hash = '#/'; };
+    const pt = $('[data-portal]', v); if (pt) pt.onclick = async () => { try { const d = await OT.api('/api/billing?action=portal', { method: 'POST', body: {} }); location.href = d.url; } catch (e) { OT.toast(e.message, { bad: true }); } };
+    const up = $('[data-upgrade]', v); if (up) up.onclick = () => A.upgrade('');
+    $('[data-copy]', v).onclick = async () => {
+      try { if (navigator.share && matchMedia('(pointer:coarse)').matches) await navigator.share({ title: 'OTATAM', text: t('Plan your next trip with OTATAM — real places, real routes.'), url: refLink }); else { await navigator.clipboard.writeText(refLink); OT.toast(t('Invite link copied')); } } catch {}
+    };
+    $('[data-profile]', v).onsubmit = async e => { e.preventDefault(); try { const d = await OT.api('/api/auth?action=update', { method: 'POST', body: { name: e.target.name.value } }); OT.user = d.user; OT.toast(t('Profile saved')); renderHeader(); } catch (ex) { OT.toast(ex.message, { bad: true }); } };
+    $('[data-pass]', v).onsubmit = async e => { e.preventDefault(); const f = e.target, er = $('.err', f); er.hidden = true; try { await OT.api('/api/auth?action=update', { method: 'POST', body: { password: f.password.value, newPassword: f.newPassword.value } }); f.reset(); OT.toast(t('Password changed')); } catch (ex) { er.hidden = false; er.textContent = ex.message; } };
+    $('[data-delete]', v).onclick = () => {
+      const m = OT.modal(`<h2>${esc(t('Delete your account?'))}</h2><p class="muted">${esc(t('This deletes all your trips and cancels any subscription. Enter your password to confirm.'))}</p><input class="input" type="password" autocomplete="current-password" aria-label="${esc(t('Password'))}"><p class="err" hidden></p><div class="actions"><button class="btn btn-danger" data-ok>${esc(t('Delete my account'))}</button><button class="btn btn-line" data-close>${esc(t('Cancel'))}</button></div>`);
+      m.el.querySelector('[data-ok]').onclick = async () => {
+        try { await OT.api('/api/auth?action=delete', { method: 'POST', body: { password: m.el.querySelector('input').value } }); m.close(); OT.user = null; renderHeader(); location.hash = '#/'; OT.toast(t('Your account was deleted.')); }
+        catch (ex) { const er = m.el.querySelector('.err'); er.hidden = false; er.textContent = ex.message; }
+      };
+    };
+  }
+
+  async function resetView(params) {
+    const v = view();
+    v.innerHTML = `<div class="page"><div class="empty-state" style="max-width:460px"><h1 class="h2">${esc(t('Choose a new password'))}</h1>
+      <form class="stack" style="width:100%"><label class="field"><span>${esc(t('New password'))}</span><input class="input" type="password" name="password" minlength="8" autocomplete="new-password" required></label><p class="err" hidden></p><button class="btn btn-ink btn-lg" type="submit">${esc(t('Save new password'))}</button></form></div></div>`;
+    $('form', v).onsubmit = async e => {
+      e.preventDefault(); const er = $('.err', v); er.hidden = true;
+      try { const d = await OT.api('/api/auth?action=reset', { method: 'POST', body: { token: params.get('token'), password: e.target.password.value } }); OT.user = d.user; await OT.me(true); renderHeader(); OT.toast(t('Password updated. You’re signed in.')); location.hash = '#/'; }
+      catch (ex) { er.hidden = false; er.textContent = ex.message; }
+    };
+  }
+
+  async function admin() {
+    const v = view();
+    v.innerHTML = `<div class="page">${A.loading()}</div>`;
+    try {
+      const d = await OT.api('/api/public?action=stats&days=30');
+      const ev = Object.fromEntries(d.events.map(e => [e.name, e]));
+      const funnel = ['landing_view', 'planner_start', 'trip_generated', 'signup', 'trip_saved', 'trip_shared', 'shared_view', 'upgrade_prompt', 'checkout_started', 'checkout_success'];
+      v.innerHTML = `<div class="page"><div class="dash-head"><h1>${esc(t('Growth, last 30 days'))}</h1></div>
+        <div class="budget-top" style="margin-bottom:20px"><div class="stat"><b>${d.users.total}</b><span>${esc(t('Accounts'))} (+${d.users.recent})</span></div><div class="stat"><b>${d.users.paying}</b><span>${esc(t('Pro subscribers'))} (${d.users.trialing} ${esc(t('in trial'))})</span></div><div class="stat"><b>${d.trips.total}</b><span>${esc(t('Saved trips'))} (${d.trips.shared} ${esc(t('shared'))})</span></div></div>
+        <table class="stats"><thead><tr><th>${esc(t('Step'))}</th><th>${esc(t('Events'))}</th><th>${esc(t('People'))}</th></tr></thead><tbody>${funnel.map(n => `<tr><td>${esc(n)}</td><td>${ev[n]?.n || 0}</td><td>${ev[n]?.people || 0}</td></tr>`).join('')}</tbody></table></div>`;
+    } catch (e) { v.innerHTML = `<div class="page"><p class="lead">${esc(e.status === 403 ? t('This page is for OTATAM admins.') : e.message)}</p></div>`; }
+  }
+
+  /* ---------------- Router ---------------- */
+  async function route() {
+    if (location.pathname.startsWith('/t/')) { A.shared(location.pathname.split('/')[2]); return; }
+    const h = location.hash.slice(1) || '/';
+    const [path, qs] = h.split('?');
+    const params = new URLSearchParams(qs || '');
+    if (A.leaveTrip) A.leaveTrip();
+    document.title = 'OTATAM';
+    if (path === '/' || path === '') return dashboard();
+    if (path === '/new') return wizard(params);
+    if (path.startsWith('/trip/')) return A.trip(decodeURIComponent(path.slice(6)), params);
+    if (path === '/account') return account(params);
+    if (path === '/reset') return resetView(params);
+    if (path === '/admin') return admin();
+    if (path === '/login' || path === '/signup') { const u = await OT.authModal({ mode: path.slice(1) }); if (u) await afterAuth(); location.hash = params.get('next') ? '#' + params.get('next') : '#/'; return; }
+    if (path === '/upgrade') { location.hash = '#/account'; setTimeout(() => A.upgrade(''), 300); return; }
+    location.hash = '#/';
+  }
+  A.route = route;
+
+  addEventListener('hashchange', route);
+  document.addEventListener('ot:lang', () => { renderHeader(); route(); });
+  document.addEventListener('DOMContentLoaded', async () => {
+    view().innerHTML = A.loading();
+    await OT.me();
+    renderHeader();
+    if (OT.user && Object.keys(Store.local()).length) await afterAuth();
+    else route();
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
+  });
+})();
