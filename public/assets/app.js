@@ -224,7 +224,7 @@
         <div class="big-input">${I('search')}<input class="input" id="wDest" autocomplete="off" placeholder="${esc(t('e.g. Lisbon'))}" value="${esc(W.place ? W.place.name : W.query)}" aria-label="${esc(t('Destination'))}"><div class="suggest" hidden role="listbox"></div></div>
         <p class="err" hidden></p>
         ${W.place ? `<div class="picked">${I('check')}${esc(W.place.name)}${W.place.country ? ', ' + esc(W.place.country) : ''}</div>` : ''}
-        <div><p class="small muted" style="margin:0 0 8px">${esc(t('Popular right now with OTATAM travellers from Bulgaria and beyond:'))}</p><div class="chips">${POPULAR.map(c => `<button class="chip" data-pop="${esc(c)}">${esc(t(c))}</button>`).join('')}</div></div>`;
+        <div><p class="small muted" style="margin:0 0 8px">${esc(t('Or start with one of these:'))}</p><div class="chips">${POPULAR.map(c => `<button class="chip" data-pop="${esc(c)}">${esc(t(c))}</button>`).join('')}</div></div>`;
       const inp = $('#wDest', body), box = $('.suggest', body);
       let act = -1, results = [];
       const pick = r => { W.place = r; W.query = r.name; box.hidden = true; render(); };

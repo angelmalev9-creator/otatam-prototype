@@ -27,6 +27,7 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
     model: model || MODEL,
     temperature,
     max_tokens: maxTokens,
+    reasoning: { enabled: false },
     messages: [{ role: 'system', content: system }, { role: 'user', content: user }]
   };
   const attempt = async withSchema => {
@@ -45,7 +46,7 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
   const run = async () => {
     try { return await attempt(true); }
     catch (e) {
-      if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) { payload.max_tokens = Math.min(32000, payload.max_tokens * 2); return attempt(false); }
+      if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) { delete payload.reasoning; payload.max_tokens = Math.min(32000, payload.max_tokens * 2); return attempt(false); }
       throw e;
     }
   };
@@ -53,6 +54,7 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
   let lastErr;
   for (const m of order) {
     payload.model = m;
+    payload.reasoning = { enabled: false };
     try { const out = await run(); if (workingModel !== m) console.log('[ai] using model', m); workingModel = m; return out; }
     catch (e) {
       lastErr = e;
