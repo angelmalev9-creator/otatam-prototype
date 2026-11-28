@@ -82,7 +82,7 @@ async function generate(req, res, user) {
   let plan = null, aiError = null;
   try {
     const { system, user: prompt } = ai.planPrompt(params);
-    plan = await ai.chatJSON(req, { system, user: prompt, schema: ai.planSchema, name: 'itinerary', maxTokens: Math.min(14000, 900 + wantDays * per * 190), model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
+    plan = await ai.chatJSON(req, { system, user: prompt, schema: ai.planSchema, name: 'itinerary', maxTokens: Math.min(24000, 6000 + wantDays * per * 320), model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
   } catch (e) { aiError = e.message; console.error('[ai.generate] AI failed:', e.message); }
 
   let days = [];
@@ -113,7 +113,7 @@ async function generate(req, res, user) {
           id: rid('d'),
           title: lang === 'bg' ? `Ден ${di + 1}` : `Day ${di + 1}`,
           area: '', notes: '',
-          stops: g.map((p, i) => cleanStop({ ...p, why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm', minutes: p.kind === 'museum' ? 120 : p.kind === 'food' ? 75 : 60 }, i, lang))
+          stops: g.map((p, i) => cleanStop({ ...p, slot: p.kind === 'food' ? 'lunch' : (i < Math.ceil(g.length / 2) ? 'morning' : (i === g.length - 1 && g.length > 3 ? 'evening' : 'afternoon')), why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm', minutes: p.kind === 'museum' ? 120 : p.kind === 'food' ? 75 : 60 }, i, lang))
         }));
       } else {
         generatedBy = 'ai+data';
@@ -122,7 +122,7 @@ async function generate(req, res, user) {
             const c = d.stops.length ? centroid(d.stops) : dest;
             pool.sort((a, b) => geo.km(c.lat, c.lon, a.lat, a.lon) - geo.km(c.lat, c.lon, b.lat, b.lon));
             const p = pool.shift();
-            d.stops.push(cleanStop({ ...p, why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm' }, d.stops.length, lang));
+            d.stops.push(cleanStop({ ...p, slot: 'afternoon', why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm' }, d.stops.length, lang));
           }
         }
       }
@@ -179,7 +179,7 @@ async function edit(req, res, user) {
   let out;
   try {
     const { system, user: prompt } = ai.editPrompt({ trip, instruction, lang });
-    out = await ai.chatJSON(req, { system, user: prompt, schema: ai.editSchema, name: 'itinerary_edit', maxTokens: Math.min(14000, 1200 + trip.days.length * 6 * 160), temperature: 0.3, model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
+    out = await ai.chatJSON(req, { system, user: prompt, schema: ai.editSchema, name: 'itinerary_edit', maxTokens: Math.min(24000, 6000 + trip.days.length * 6 * 260), temperature: 0.3, model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
   } catch (e) {
     console.error('[ai.edit] AI failed:', e.message);
     return fail(res, 502, 'AI_FAILED', 'The assistant is unavailable right now. Your trip was not changed.');

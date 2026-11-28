@@ -16,7 +16,7 @@ function parseJSON(text) {
   let t = String(text).trim().replace(/^```(?:json)?/i, '').replace(/```$/, '').trim();
   try { return JSON.parse(t); } catch {}
   const a = t.indexOf('{'), b = t.lastIndexOf('}');
-  if (a >= 0 && b > a) return JSON.parse(t.slice(a, b + 1));
+  if (a >= 0 && b > a) { try { return JSON.parse(t.slice(a, b + 1)); } catch {} }
   throw new Error('AI returned invalid JSON');
 }
 
@@ -37,13 +37,15 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
       const txt = await r.text();
       if (!r.ok) throw Object.assign(new Error(`AI gateway ${r.status}: ${txt.slice(0, 240)}`), { status: r.status });
       const d = JSON.parse(txt);
-      return parseJSON(d.choices?.[0]?.message?.content);
+      const ch = d.choices?.[0] || {};
+      if (ch.finish_reason === 'length') console.error('[ai] output truncated', payload.model, d.usage ? JSON.stringify(d.usage) : '');
+      return parseJSON(ch.message?.content);
     } finally { clearTimeout(timer); }
   };
   const run = async () => {
     try { return await attempt(true); }
     catch (e) {
-      if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) return attempt(false);
+      if (e.status === 400 || /invalid JSON|Empty AI/.test(e.message)) { payload.max_tokens = Math.min(32000, payload.max_tokens * 2); return attempt(false); }
       throw e;
     }
   };
@@ -51,7 +53,7 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
   let lastErr;
   for (const m of order) {
     payload.model = m;
-    try { const out = await run(); workingModel = m; return out; }
+    try { const out = await run(); if (workingModel !== m) console.log('[ai] using model', m); workingModel = m; return out; }
     catch (e) {
       lastErr = e;
       if ((e.status === 403 || e.status === 404) && /free tier|not have access|not found|not supported|does not exist/i.test(e.message)) { unavailable.add(m); continue; }
