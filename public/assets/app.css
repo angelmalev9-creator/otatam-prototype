@@ -224,7 +224,8 @@
 .cat-row .bar i.over{background:var(--warn)}
 .cat-row .amt{text-align:right;font-size:14px}
 .cat-row .amt input{width:100%;text-align:right;min-height:36px;padding:4px 8px;border-radius:8px;border:1px solid var(--line-2)}
-.exp-form{display:grid;grid-template-columns:1.6fr .8fr 1fr .9fr auto;gap:8px;align-items:end}
+.exp-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;align-items:end}
+.exp-form label:first-child{grid-column:1/-1}
 .exp-list{display:grid;gap:6px}
 .exp{display:grid;grid-template-columns:1fr auto auto;gap:12px;align-items:center;padding:10px 12px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
 .exp small{color:var(--muted)}
@@ -314,7 +315,6 @@ table.stats td,table.stats th{padding:8px 10px;border-bottom:1px solid var(--lin
   .budget-top{grid-template-columns:1fr 1fr}
   .cat-row{grid-template-columns:110px 1fr 96px;gap:8px}
   .exp-form{grid-template-columns:1fr 1fr}
-  .exp-form .btn{grid-column:1/-1}
   .plan-cards{grid-template-columns:1fr}
   .trip-head{padding:12px 14px 8px}
   .nav .hide-sm{display:none}

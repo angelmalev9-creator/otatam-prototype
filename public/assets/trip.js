@@ -321,7 +321,7 @@
         <form class="exp-form" data-exp>
           <label class="field"><span>${esc(t('What'))}</span><input class="input" name="title" required maxlength="80" placeholder="${esc(t('e.g. Dinner at the market'))}"></label>
           <label class="field"><span>${esc(t('Amount €'))}</span><input class="input" name="amount" type="number" min="0" step="0.01" required></label>
-          <label class="field"><span>${esc(t('Category'))}</span><select class="select" name="category">${CATS.map(([k, l]) => `<option value="${k}">${esc(t(l))}</option>`).join('')}</select></label>
+          <label class="field"><span>${esc(t('Category'))}</span><select class="select" name="category">${CATS.map(([k, l]) => `<option value="${k}" ${k === 'food' ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select></label>
           <label class="field"><span>${esc(t('Date'))}</span><input class="input" name="date" type="date" value="${esc(OT.today())}"></label>
           <button class="btn btn-ink" type="submit">${I('plus')}${esc(t('Add'))}</button>
         </form>
