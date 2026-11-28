@@ -161,7 +161,7 @@ function planPrompt(p) {
 }
 
 function editPrompt({ trip, instruction, lang }) {
-  const lines = (trip.days || []).map((d, i) => `Day ${i + 1} — ${d.title} (${d.area || ''})\n` + (d.stops || []).map(s => `  [${s.id}] ${s.name} · ${s.kind} · ${s.slot || ''} · ${s.minutes || 60}min`).join('\n')).join('\n');
+  const lines = (trip.days || []).map((d, i) => `Day ${i + 1}: title="${d.title}" area="${d.area || ''}"\n` + (d.stops || []).map(s => `  [${s.id}] ${s.name} · ${s.kind} · ${s.slot || ''} · ${s.minutes || 60}min`).join('\n')).join('\n');
   const system = `You are OTATAM's trip-planning assistant editing an existing itinerary at the traveller's request.\n${RULES}\nEditing rules:
 - Return the COMPLETE updated itinerary in "days", with the same number of days unless the traveller asks otherwise.
 - To keep an existing stop, set "keep" to its id in brackets (e.g. "s_ab12") and copy its name; the other fields of kept stops may be rough.

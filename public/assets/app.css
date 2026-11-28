@@ -300,8 +300,16 @@ table.stats td,table.stats th{padding:8px 10px;border-bottom:1px solid var(--lin
   .stop .rail,.leg .rail{width:34px}
   .stop,.leg{grid-template-columns:34px 1fr;gap:0 8px}
   .stop .num{width:28px;height:28px;border-width:4px;font-size:11.5px}
-  .day-head{grid-template-columns:auto 1fr}
-  .day-tools{grid-column:1/-1;grid-row:auto;justify-content:flex-start}
+  .day-head{grid-template-columns:auto 1fr;gap:2px 12px}
+  .day-badge{grid-row:span 2;width:46px;height:46px;font-size:16px}
+  .day-title{font-size:17px;order:1}
+  .day-sub{order:2;grid-column:2;font-size:13.5px}
+  .day-tools{order:3;grid-column:1/-1;grid-row:auto;justify-content:flex-start;margin-top:6px}
+  .trip-head h1{font-size:20px}
+  .trip-head .lbl{display:none}
+  .trip-head .btn-sm{padding:0 10px}
+  .save-state{font-size:12px}
+  .stop-tags .tag{font-size:12px}
   .day-foot{padding-left:0}
   .budget-top{grid-template-columns:1fr 1fr}
   .cat-row{grid-template-columns:110px 1fr 96px;gap:8px}

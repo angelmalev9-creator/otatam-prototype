@@ -112,6 +112,8 @@
     if (OT.user) {
       const initial = (OT.user.name || OT.user.email || '?').trim()[0].toUpperCase();
       slot.innerHTML = `<a class="user-btn" href="#/account"><span class="av">${esc(initial)}</span><span class="hide-sm">${esc(OT.user.plan === 'pro' ? 'Pro' : t('Account'))}</span></a>`;
+    } else if (A.cfg && A.cfg.accounts === false) {
+      slot.innerHTML = '';
     } else {
       slot.innerHTML = `<button class="btn btn-line btn-sm" data-signin>${esc(t('Sign in'))}</button>`;
       slot.querySelector('[data-signin]').onclick = async () => { const u = await OT.authModal({ mode: 'login' }); if (u) afterAuth(); };
@@ -462,7 +464,7 @@
   document.addEventListener('ot:lang', () => { renderHeader(); route(); });
   document.addEventListener('DOMContentLoaded', async () => {
     view().innerHTML = A.loading();
-    await OT.me();
+    [A.cfg] = await Promise.all([OT.config(), OT.me()]);
     renderHeader();
     if (OT.user && Object.keys(Store.local()).length) await afterAuth();
     else route();

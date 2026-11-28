@@ -287,6 +287,7 @@ window.OT.BG = {
 "Area": "Район",
 "Save": "Запази",
 "Save money": "Пестеливо",
+"What should change?": "Какво да променим?",
 "Ask OTATAM to rework this day": "Помоли OTATAM да пренареди деня",
 "Make this day rain-proof": "Подготви деня за дъжд",
 "Make this day more relaxed": "Направи деня по-спокоен",

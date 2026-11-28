@@ -135,9 +135,9 @@
           ${readOnly ? `<h1>${esc(T.title)}</h1>` : `<button class="title-btn" data-act="edit-trip"><h1>${esc(T.title)}</h1>${I('edit')}</button>`}
           <div class="trip-meta"><span>${I('pin')}${esc([A.destName(T.destination), T.destination.country].filter(Boolean).join(', '))}</span>${dates ? `<span>${I('calendar')}${esc(dates)}</span>` : ''}<span>${I('users')}${esc(OT.pl(T.travellers || 1, 'traveller'))}</span>${author ? `<span>${esc(t('Shared by {n}', { n: author }))}</span>` : ''}</div>
         </div>
-        <div class="row">${readOnly ? '' : `<span class="save-state"></span><button class="btn btn-line btn-sm" data-act="share">${I('share')}${esc(t('Share'))}</button><button class="btn btn-line btn-sm" data-act="export">${I('download')}${esc(t('Export'))}</button>`}</div>
+        <div class="row">${readOnly ? '' : `<span class="save-state"></span>${A.cfg && A.cfg.accounts === false ? '' : `<button class="btn btn-line btn-sm" data-act="share" aria-label="${esc(t('Share'))}">${I('share')}<span class="lbl">${esc(t('Share'))}</span></button>`}<button class="btn btn-line btn-sm" data-act="export" aria-label="${esc(t('Export'))}">${I('download')}<span class="lbl">${esc(t('Export'))}</span></button>`}</div>
       </div>
-      <nav class="trip-tabs" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${I(ic)}${esc(t(l))}</button>`).join('')}<button role="tab" class="map-tab" aria-selected="${tab === 'map'}" data-tab="map">${I('map')}${esc(t('Map'))}</button></nav>
+      <nav class="trip-tabs" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${I(ic)}${esc(t(l))}</button>` + (k === 'plan' ? `<button role="tab" class="map-tab" aria-selected="${tab === 'map'}" data-tab="map">${I('map')}${esc(t('Map'))}</button>` : '')).join('')}</nav>
       <div class="trip-body"><section class="trip-main" id="tmain"></section><aside class="trip-map" aria-label="${esc(t('Map'))}"><div class="map-filter"></div><div class="map" id="tmap"></div></aside></div>
       ${readOnly ? '' : `<button class="ai-fab" data-act="ai">${I('spark')}${esc(t('Ask OTATAM'))}</button>`}
     </div>
@@ -242,7 +242,7 @@
   }
 
   function planHTML() {
-    const guest = !readOnly && !A.isUuid(TID);
+    const guest = !readOnly && !A.isUuid(TID) && !(A.cfg && A.cfg.accounts === false);
     return `${guest ? `<div class="banner"><p>${esc(t('This trip is saved in this browser only. Create a free account to keep it safe, open it on your phone and share it.'))}</p><button class="btn btn-ink btn-sm" data-act="save-account">${esc(t('Save to my account'))}</button></div>` : ''}
       <div class="overview">
         ${T.summary ? `<p class="summary">${esc(T.summary)}</p>` : ''}
@@ -803,7 +803,7 @@
     const u = OT.usage;
     p.innerHTML = `<header>${I('spark')}<h2>${esc(t('Ask OTATAM'))}</h2>${u && u.limits ? `<span class="tiny muted">${esc(t('{a} of {b} edits left', { a: Math.max(0, u.limits.edit - u.edit), b: u.limits.edit }))}</span>` : ''}<button class="icon-btn" data-close-ai aria-label="${esc(t('Close'))}">${I('x')}</button></header>
       <div class="ai-log" aria-live="polite">${chat.length ? '' : `<div class="msg ai">${esc(t('Tell me what to change — I’ll rework the plan and only add places I can verify on the map.'))}</div><div class="ai-quick">${quickPrompts().map(q => `<button data-q>${esc(q)}</button>`).join('')}</div>`}</div>
-      <form class="ai-form"><textarea rows="1" maxlength="800" placeholder="${esc(t('e.g. Swap the museum on day 2 for something outdoors'))}" aria-label="${esc(t('Your request'))}"></textarea><button class="btn btn-go" aria-label="${esc(t('Send'))}">${I('send')}</button></form>`;
+      <form class="ai-form"><textarea rows="1" maxlength="800" placeholder="${esc(t('What should change?'))}" aria-label="${esc(t('Your request'))}"></textarea><button class="btn btn-go" aria-label="${esc(t('Send'))}">${I('send')}</button></form>`;
     const log = $('.ai-log', p);
     chat.forEach(c => log.appendChild(msgEl(c)));
     log.scrollTop = log.scrollHeight;
