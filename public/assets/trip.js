@@ -226,6 +226,7 @@
       </article></li>`;
   }
 
+  const cleanDayTitle = x => String(x || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '');
   function dayHTML(d, di) {
     const date = dayDate(di), wx = dayWx(di), c = A.dayColor(di);
     let num = 0;
@@ -242,7 +243,7 @@
       <div class="day-head">
         <div class="day-badge"><small>${esc(t('Day'))}</small><b>${di + 1}</b></div>
         <div class="day-info">
-          ${readOnly ? `<h3 class="day-title">${esc(d.title)}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(d.title)}</button>`}
+          ${readOnly ? `<h3 class="day-title">${esc(cleanDayTitle(d.title))}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(cleanDayTitle(d.title))}</button>`}
           <div class="day-sub">${date ? `<span>${esc(OT.date(date, { weekday: 'long', day: 'numeric', month: 'long' }))}</span>` : ''}${d.area ? `<span>${esc(d.area)}</span>` : ''}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.source === 'last-year' ? ` <span class="tiny">(${esc(t('last year'))})</span>` : ''}</span>` : ''}</div>
         </div>
         <div class="day-tools">${readOnly ? '' : `
@@ -399,7 +400,7 @@
     if (!map || map.getContainer() !== el) {
       if (map) map.remove();
       map = L.map(el, { zoomControl: false, scrollWheelZoom: true });
-      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      L.control.zoom({ position: 'bottomleft' }).addTo(map);
       L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }).addTo(map);
       layer = L.layerGroup().addTo(map);
     }

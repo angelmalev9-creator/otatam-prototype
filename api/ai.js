@@ -92,7 +92,7 @@ async function generate(req, res, user) {
     plan.days.slice(0, wantDays).forEach((d, di) => (d.stops || []).slice(0, per + 2).forEach((s, si) => flat.push({ ...s, _d: di, _i: si })));
     const verified = await geo.verifyStops(flat, dest);
     days = plan.days.slice(0, wantDays).map((d, di) => ({
-      id: rid('d'), title: String(d.title || '').slice(0, 90), area: String(d.area || '').slice(0, 90), notes: '',
+      id: rid('d'), title: String(d.title || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '').slice(0, 90), area: String(d.area || '').slice(0, 90), notes: '',
       stops: verified.filter((v, k) => v && flat[k]._d === di).map((s, i) => cleanStop(s, i, lang))
     }));
   }
