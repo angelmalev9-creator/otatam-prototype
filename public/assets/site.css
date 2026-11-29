@@ -1,6 +1,6 @@
 /* Marketing pages: landing, pricing, legal */
 .hero{position:relative;isolation:isolate;overflow:hidden;padding:56px 0 84px;background:radial-gradient(48% 60% at 82% 38%,rgba(223,249,143,.6),transparent 70%),radial-gradient(40% 55% at 4% 92%,rgba(59,154,119,.18),transparent 72%),linear-gradient(180deg,#e6f1e9 0,#eef5f0 60%,var(--paper) 100%)}
-.hero:before{content:"";position:absolute;inset:-40px;z-index:-1;background:var(--brand);opacity:.11;-webkit-mask:var(--topo) center/cover no-repeat;mask:var(--topo) center/cover no-repeat;animation:topoDrift 70s ease-in-out infinite alternate}
+.hero:before{content:"";position:absolute;inset:-40px;z-index:-1;background:var(--brand);opacity:.14;-webkit-mask:var(--topo) center/cover no-repeat;mask:var(--topo) center/cover no-repeat;animation:topoDrift 70s ease-in-out infinite alternate}
 @keyframes topoDrift{to{transform:translate3d(-28px,18px,0) scale(1.05)}}
 .hero .wrap{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,.95fr);gap:56px;align-items:center}
 .hero h1{margin:0 0 22px}
@@ -27,7 +27,7 @@
 .band .h2{color:#fff}
 .band .lead{color:rgba(255,255,255,.76)}
 .band .how-card h3{color:#fff}
-.band .how-card p{color:rgba(255,255,255,.72)}
+.band .how-card>p{color:rgba(255,255,255,.72)}
 .band .how-vis{border-color:rgba(255,255,255,.08);box-shadow:0 24px 50px -28px rgba(0,0,0,.6)}
 .tint{background:linear-gradient(180deg,var(--paper),var(--mint))}
 .section-head{max-width:720px;margin-bottom:38px}
@@ -103,7 +103,7 @@
 .how{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
 .how-card h3{font-family:var(--body);font-weight:700;font-size:19px;letter-spacing:-.015em;margin:20px 4px 6px}
 .how-card p{margin:0 4px;color:var(--ink-2);font-size:15.5px}
-.how-vis{position:relative;height:288px;border-radius:26px;overflow:hidden;background:var(--paper);border:1px solid var(--line)}
+.how-vis{position:relative;color:var(--ink);height:288px;border-radius:26px;overflow:hidden;background:var(--paper);border:1px solid var(--line)}
 html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
 
 .v-ask img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
