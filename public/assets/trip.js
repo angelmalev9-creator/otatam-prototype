@@ -161,12 +161,12 @@
   let photoRun = 0;
   async function backfillPhotos() {
     const run = ++photoRun, trip = T;
-    const need = allStops().map(x => x.s).filter(s => !s.image && !s.imgTried).slice(0, 24);
+    const need = allStops().map(x => x.s).filter(s => !s.image && s.imgTried !== 2).slice(0, 24);
     if (!need.length) return;
     try {
       const r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || (s.wiki ? '' : `${s.name}, ${T.destination.searchName || T.destination.name}`), kind: s.kind })) }, timeout: 20000 });
       if (run !== photoRun || trip !== T) return;
-      need.forEach(s => { s.imgTried = true; const p = r.photos && r.photos[s.id]; if (p) { s.image = p.image; s.imageSource = p.imageSource; } });
+      need.forEach(s => { s.imgTried = 2; const p = r.photos && r.photos[s.id]; if (p) { s.image = p.image; s.imageSource = p.imageSource; } });
       if (readOnly) renderMain(); else mutate(() => {}, { map: false });
     } catch {}
   }
@@ -175,7 +175,7 @@
     if (!(img instanceof HTMLImageElement) || !T || !root || !root.contains(img)) return;
     const card = img.closest('[data-hl]');
     const f = card && findStop(card.dataset.hl);
-    if (f && f.s.image && !f.s.imgTried) { f.s.image = null; clearTimeout(backfillPhotos.t); backfillPhotos.t = setTimeout(backfillPhotos, 400); }
+    if (f && f.s.image && f.s.imgTried !== 2) { f.s.image = null; clearTimeout(backfillPhotos.t); backfillPhotos.t = setTimeout(backfillPhotos, 400); }
   }, true);
 
   function switchTab(k) {

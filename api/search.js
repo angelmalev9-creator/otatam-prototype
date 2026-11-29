@@ -54,16 +54,6 @@ module.exports = async function handler(req, res) {
       await geo.enrichImages(results, { budgetMs: 4000 });
       return send(res, 200, { results }, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' });
     }
-    if (type === 'phdiag' && process.env.VERCEL_ENV !== 'production') {
-      const tests = [
-        { name: 'Музей на изкуството в Крайова', wiki: 'Craiova Art Museum', q: 'Craiova Art Museum, Craiova', lat: 44.3197, lon: 23.7969, kind: 'museum' },
-        { name: 'Casa Isvoranu', q: 'Casa Isvoranu, Craiova', lat: 44.3175, lon: 23.7985, kind: 'food' },
-        { name: 'Парк Николае Романеску', wiki: 'Nicolae Romanescu Park', q: 'Nicolae Romanescu Park, Craiova', lat: 44.3036, lon: 23.806, kind: 'park' },
-        { name: 'Карлов мост', q: 'Charles Bridge, Prague', lat: 50.0865, lon: 14.4114, kind: 'sight' }
-      ];
-      const out = await Promise.all(tests.map(async t => { const t0 = Date.now(); const r = await geo.photoFor(t).catch(e => ({ err: e.message })); return { name: t.name, ms: Date.now() - t0, r }; }));
-      return send(res, 200, out);
-    }
     if (type === 'weather') {
       const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
       if (lat == null || lon == null) return fail(res, 400, 'BAD_INPUT', 'Missing coordinates');
