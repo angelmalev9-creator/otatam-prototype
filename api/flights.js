@@ -8,6 +8,8 @@ const CACHE = new Map();
 const TTL = 20 * 60 * 1000;
 
 const { airportData, directRoutes } = require('./_lib/routes');
+const norm = (v = '') => String(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+function km(lat1, lon1, lat2, lon2) { const R = 6371, to = x => x * Math.PI / 180, dLat = to(lat2 - lat1), dLon = to(lon2 - lon1), q = Math.sin(dLat / 2) ** 2 + Math.cos(to(lat1)) * Math.cos(to(lat2)) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
 async function nearestAirport(lat, lon, countryCode) {
   const all = await airportData();
   const good = all.filter(x => x.flightable === true && x.iata_type === 'airport' && x.code && x.coordinates && Number.isFinite(Number(x.coordinates.lat)) && Number.isFinite(Number(x.coordinates.lon)));
