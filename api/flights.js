@@ -1,9 +1,9 @@
 // Flight search shown inside OTATAM.
-// Providers, in order: Google Flights via SerpApi (live prices + price history), Aviasales via Travelpayouts
-// (prices travellers found in the last 48 hours + a cheapest-day calendar), Amadeus. Without any of them the
-// response says so and carries a Google Flights link with the exact route, dates and travellers.
+// Providers: Aviasales via Travelpayouts (free, unlimited: fares travellers found in the last 48 hours + a
+// cheapest-day calendar) first, so SerpApi's small free quota stays for stays; Google Flights via SerpApi (live
+// prices + price history) when there is no Travelpayouts token or it has nothing for the route. Without either,
+// the response says so and carries a Google Flights link with the exact route, dates and travellers.
 // Prices are never estimated or made up: every number comes from a provider response.
-const BASE = (process.env.AMADEUS_BASE_URL || 'https://test.api.amadeus.com').replace(/\/$/, '');
 const CACHE = new Map();
 const TTL = 20 * 60 * 1000;
 
@@ -126,25 +126,6 @@ async function travelpayoutsFlights(b, origin, destination, originPlace) {
   return { configured: true, live: false, provider: 'Aviasales', via: 'Travelpayouts', note: 'cached48h', results, insights: null, calendar, bookUrl: results[0]?.link || googleFlightsUrl(origin, destination, b) };
 }
 
-/* ---------------- Amadeus ---------------- */
-async function token() { const id = process.env.AMADEUS_CLIENT_ID, secret = process.env.AMADEUS_CLIENT_SECRET; if (!id || !secret) return null; const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret }); const r = await fetch(BASE + '/v1/security/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body }); if (!r.ok) throw new Error('Amadeus authentication failed'); return (await r.json()).access_token; }
-function duration(x = '') { const h = (x.match(/(\d+)H/) || [])[1], m = (x.match(/(\d+)M/) || [])[1]; return { text: [h ? `${h}h` : null, m ? `${m}m` : null].filter(Boolean).join(' '), min: (Number(h) || 0) * 60 + (Number(m) || 0) }; }
-async function amadeusFlights(b, origin, destination) {
-  const t = await token(); if (!t) return null;
-  const adults = Math.max(1, Math.min(9, Number(b.adults) || 1));
-  const q = new URLSearchParams({ originLocationCode: origin, destinationLocationCode: destination, departureDate: b.departureDate, adults: String(adults), currencyCode: 'EUR', max: '12' });
-  if (b.returnDate) q.set('returnDate', b.returnDate);
-  if (b.direct) q.set('nonStop', 'true');
-  const r = await fetch(BASE + '/v2/shopping/flight-offers?' + q, { headers: { authorization: 'Bearer ' + t } }), d = await r.json();
-  if (!r.ok) throw new Error(d.errors?.[0]?.detail || 'Flight search failed');
-  const carriers = d.dictionaries?.carriers || {}, bookUrl = googleFlightsUrl(origin, destination, b);
-  const results = (d.data || []).map((o, i) => {
-    const it = o.itineraries?.[0], segs = it?.segments || [], first = segs[0], last = segs[segs.length - 1], code = o.validatingAirlineCodes?.[0] || first?.carrierCode || '', du = duration(it?.duration);
-    return { id: `m${i}`, carrier: carriers[code] || code, logo: code ? `https://pics.avs.io/120/40/${code}.png` : '', from: first?.departure?.iataCode || origin, to: last?.arrival?.iataCode || destination, departure: first?.departure?.at?.replace('T', ' ').slice(0, 16) || '', arrival: last?.arrival?.at?.replace('T', ' ').slice(0, 16) || '', durationMin: du.min || null, duration: du.text || '—', stops: Math.max(0, segs.length - 1), via: segs.slice(0, -1).map(s => s.arrival?.iataCode).filter(Boolean), flightNumbers: segs.map(s => `${s.carrierCode} ${s.number}`), price: Number(o.price?.grandTotal || o.price?.total), pricePer: 'total', currency: o.price?.currency || 'EUR', link: bookUrl };
-  }).filter(x => Number.isFinite(x.price) && x.price > 0);
-  return { configured: true, live: true, provider: 'Amadeus', via: 'Amadeus', results, insights: null, calendar: null, bookUrl };
-}
-
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const b = req.body || {};
@@ -161,10 +142,12 @@ module.exports = async function handler(req, res) {
   const meta = { origin, destination, originPlace, destinationPlace };
   if (origin === destination) return res.status(200).json({ ...meta, configured: false, error: 'SAME' });
   const errors = [];
-  for (const run of [serpFlights, travelpayoutsFlights, amadeusFlights]) {
+  for (const run of [travelpayoutsFlights, serpFlights]) {
     try {
       const data = await run(b, origin, destination, originPlace);
       if (!data) continue;
+      // Cached fares can miss a route; try live search before showing an empty list.
+      if (run === travelpayoutsFlights && !data.results.length && process.env.SERPAPI_KEY) continue;
       const out = { ...meta, ...data };
       const at = Date.now();
       if (CACHE.size > 200) CACHE.clear();
@@ -173,6 +156,6 @@ module.exports = async function handler(req, res) {
     } catch (e) { errors.push(e.message); }
   }
   const fallbackUrl = googleFlightsUrl(origin, destination, b);
-  if (errors.length) return res.status(502).json({ ...meta, configured: true, error: errors[0], fallbackUrl });
+  if (errors.length) { console.error('[flights]', errors[0]); return res.status(502).json({ ...meta, configured: true, error: 'Live prices aren’t available right now. Try again later, or open Google Flights below.', fallbackUrl }); }
   return res.status(200).json({ ...meta, configured: false, fallbackUrl });
 };

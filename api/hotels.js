@@ -1,8 +1,7 @@
 // Places to stay shown inside OTATAM, filtered by the traveller's own nightly budget.
-// Providers: Google Hotels via SerpApi (live prices, photos, ratings, location), then Amadeus.
-// Without either, the response says so and carries Booking.com / Airbnb / Google Hotels links with the
+// Provider: Google Hotels via SerpApi (live prices, photos, ratings, location; the free plan has 250 searches
+// a month, and results are cached for 20 minutes). Without a key, the response says so and carries Booking.com / Airbnb / Google Hotels links with the
 // dates, guests and the nightly budget already filled in. Prices always come from a provider response.
-const BASE = (process.env.AMADEUS_BASE_URL || 'https://test.api.amadeus.com').replace(/\/$/, '');
 const CACHE = new Map();
 const TTL = 20 * 60 * 1000;
 const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(String(v || ''));
@@ -38,29 +37,6 @@ async function serpHotels(b) {
   return { configured: true, live: true, provider: 'Google Hotels', via: 'SerpApi', results };
 }
 
-async function token() { const id = process.env.AMADEUS_CLIENT_ID, secret = process.env.AMADEUS_CLIENT_SECRET; if (!id || !secret) return null; const body = new URLSearchParams({ grant_type: 'client_credentials', client_id: id, client_secret: secret }); const r = await fetch(BASE + '/v1/security/oauth2/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body }); if (!r.ok) throw new Error('Amadeus authentication failed'); return (await r.json()).access_token; }
-async function amadeusHotels(b) {
-  const t = await token(); if (!t) return null;
-  const c = b.center && Number.isFinite(Number(b.center.lat)) ? b.center : b.destination || {};
-  if (!Number.isFinite(Number(c.lat))) return { configured: true, live: true, provider: 'Amadeus', via: 'Amadeus', results: [] };
-  const adults = Math.max(1, Math.min(9, Number(b.adults) || 1));
-  const lq = new URLSearchParams({ latitude: String(c.lat), longitude: String(c.lon), radius: '5', radiusUnit: 'KM', hotelSource: 'ALL' });
-  const lr = await fetch(BASE + '/v1/reference-data/locations/hotels/by-geocode?' + lq, { headers: { authorization: 'Bearer ' + t } }), ld = await lr.json();
-  if (!lr.ok) throw new Error(ld.errors?.[0]?.detail || 'Hotel list failed');
-  const list = (ld.data || []).slice(0, 20), ids = list.map(x => x.hotelId).filter(Boolean);
-  if (!ids.length) return { configured: true, live: true, provider: 'Amadeus', via: 'Amadeus', results: [] };
-  const q = new URLSearchParams({ hotelIds: ids.join(','), adults: String(adults), checkInDate: b.departureDate, checkOutDate: b.returnDate, roomQuantity: '1', currency: 'EUR', bestRateOnly: 'true' });
-  if (b.maxNight > 0) q.set('priceRange', `0-${Math.round(b.maxNight * nightsOf(b))}`);
-  const r = await fetch(BASE + '/v3/shopping/hotel-offers?' + q, { headers: { authorization: 'Bearer ' + t } }), d = await r.json();
-  if (!r.ok) throw new Error(d.errors?.[0]?.detail || 'Hotel search failed');
-  const nights = nightsOf(b);
-  const results = (d.data || []).map((x, i) => {
-    const o = x.offers?.[0] || {}, total = Number(o.price?.total);
-    return { id: x.hotel?.hotelId || `m${i}`, name: x.hotel?.name || 'Hotel', type: 'hotel', stars: null, rating: null, reviews: null, night: Number.isFinite(total) ? Math.round(total / nights * 100) / 100 : null, total, currency: o.price?.currency || 'EUR', image: '', lat: Number(x.hotel?.latitude) || null, lon: Number(x.hotel?.longitude) || null, amenities: [], sources: ['Amadeus'], link: `https://www.google.com/travel/search?q=${encodeURIComponent((x.hotel?.name || '') + ' ' + (b.to || ''))}` };
-  }).filter(x => Number.isFinite(x.total) && x.total > 0);
-  return { configured: true, live: true, provider: 'Amadeus', via: 'Amadeus', results };
-}
-
 function deepLinks(b) {
   const city = String(b.to || '').trim(), adults = Math.max(1, Math.min(16, Number(b.adults) || 2)), ci = b.departureDate || '', co = b.returnDate || '', max = Math.round(Number(b.maxNight) || 0);
   const booking = new URLSearchParams({ ss: city, group_adults: String(adults), no_rooms: '1', group_children: '0', selected_currency: 'EUR' });
@@ -89,7 +65,7 @@ module.exports = async function handler(req, res) {
   const hit = CACHE.get(key);
   if (hit && Date.now() - hit.at < TTL) return res.status(200).json(withDistance({ ...hit.data, checkedAt: new Date(hit.at).toISOString(), cached: true }));
   const errors = [];
-  for (const run of [serpHotels, amadeusHotels]) {
+  for (const run of [serpHotels]) {
     try {
       const data = await run(b);
       if (!data) continue;
@@ -99,6 +75,6 @@ module.exports = async function handler(req, res) {
       return res.status(200).json(withDistance({ ...data, nights: nightsOf(b), checkedAt: new Date(at).toISOString() }));
     } catch (e) { errors.push(e.message); }
   }
-  if (errors.length) return res.status(502).json({ configured: true, error: errors[0], links: deepLinks(b) });
+  if (errors.length) { console.error('[hotels]', errors[0]); return res.status(502).json({ configured: true, error: 'Live prices aren’t available right now. Try again later, or open a booking site below.', links: deepLinks(b) }); }
   return res.status(200).json({ configured: false, nights: nightsOf(b), links: deepLinks(b) });
 };

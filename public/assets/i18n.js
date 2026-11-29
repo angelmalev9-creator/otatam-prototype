@@ -760,4 +760,6 @@ window.OT.BG = {
   "Best": "Най-добри",
   "Top rated": "Най-високо оценени",
   "source": "източник",
+  "Live prices aren’t available right now. Try again later, or open a booking site below.": "Цените на живо не са достъпни в момента. Опитай по-късно или отвори някой от сайтовете по-долу.",
+  "Live prices aren’t available right now. Try again later, or open Google Flights below.": "Цените на живо не са достъпни в момента. Опитай по-късно или отвори Google Flights по-долу.",
 };
