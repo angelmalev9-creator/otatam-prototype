@@ -581,14 +581,56 @@
     return `<div class="tv-off"><p class="small" style="margin:0">${esc(note)}</p><div class="row tv-links">${links.map(l => linkOut(l.url, l.provider, 'btn btn-line btn-sm')).join('')}</div>
       ${kind === 'flights' ? `<p class="tiny muted" style="margin:0">${esc(t('Tip: in Google Flights, switch on “Track prices” to get an email when the price changes.'))}</p>` : ''}</div>${foundForm(kind)}`;
   }
+  const airportName = n => String(n || '').replace(/\s+(International\s+)?(Airport|Aerodrome)$/i, '').replace(/\s+International$/i, '').trim();
+  // Who flies directly, read from the airports' Wikipedia articles (no prices — those are on the comparison sites).
+  function routesHTML(d, st) {
+    const r = d.routes;
+    if (!r) return st && st.status === 'loading' ? loadingRows(1) : '';
+    const from = r.from.map(f => `${airportName(f.name)} (${f.code})`).join(', ');
+    const city = A.destName(T.destination);
+    const direct = r.to.filter(x => x.airlines.length);
+    const nearest = r.to[0];
+    const row = x => `<div class="rt-row"><span class="rt-ic">${I('plane')}</span><div class="rt-main"><b>${esc(airportName(x.name))} (${esc(x.code)})</b><span class="small muted">${esc(x.km <= 15 ? t('{d} km from {c}', { d: x.km, c: city }) : t('{d} km from {c} — plan the way from the airport', { d: x.km, c: city }))}</span>
+      ${x.airlines.length ? `<span class="rt-al">${x.airlines.map(a => `<span class="chip-ok">${esc(a.name)}${a.seasonal ? ' · ' + esc(t('seasonal')) : ''}${a.charter ? ' · ' + esc(t('charter')) : ''}</span>`).join('')}</span>` : `<span class="small muted">${esc(t('No direct flights listed — you’ll need a connection.'))}</span>`}</div>
+      ${linkOut(x.url, t('Compare'), 'btn btn-line btn-sm')}</div>`;
+    const list = direct.slice(0, 4);
+    if (nearest && !nearest.airlines.length && !list.includes(nearest)) list.push(nearest);
+    return `<div class="tv-routes"><div class="tv-meta"><b class="small">${esc(direct.length ? t('Direct flights from {f}', { f: from }) : t('No direct flights from {f} to airports near {c}', { f: from, c: city }))}</b></div>
+      ${list.map(row).join('')}
+      <span class="tiny muted">${esc(t('From the airports’ Wikipedia articles. Airlines change routes, so check your dates on the comparison sites.'))}</span></div>`;
+  }
+  const STAY_TYPE = { hotel: 'Hotel', guest_house: 'Guesthouse', hostel: 'Hostel', apartment: 'Apartment', motel: 'Motel', chalet: 'Chalet' };
+  // Real places to stay around the plan, from OpenStreetMap (no prices — "Check price" opens that exact place for your dates).
+  function placesHTML(st) {
+    if (!st || st.status === 'loading') return loadingRows(2);
+    const all = (st.data && st.data.places) || [];
+    if (!all.length) return '';
+    const types = [...new Set(all.map(x => x.type))].filter(k => STAY_TYPE[k]);
+    const ty = travel.htype && types.includes(travel.htype) ? travel.htype : 'all';
+    const list = all.filter(x => ty === 'all' || x.type === ty);
+    const shown = st.all ? list : list.slice(0, 9);
+    const city = T.destination.name, n = people();
+    const priceUrl = x => 'https://www.booking.com/searchresults.html?' + new URLSearchParams({ ss: `${x.name}, ${city}`, checkin: T.startDate, checkout: tripEnd(), group_adults: String(n), no_rooms: '1', group_children: '0', selected_currency: 'EUR', lang: OT.lang === 'bg' ? 'bg' : 'en-gb' });
+    return `<div class="tv-res">
+      <div class="tv-meta"><b class="small">${esc(t('Places to stay near your plan'))}</b><span class="small muted">· ${esc(OT.pl(list.length, 'option'))}</span></div>
+      ${types.length > 1 ? `<div class="tv-chips" role="group" aria-label="${esc(t('Type'))}"><button aria-pressed="${ty === 'all'}" data-htype="all">${esc(t('All'))}</button>${types.map(k => `<button aria-pressed="${ty === k}" data-htype="${k}">${esc(t(STAY_TYPE[k]))}</button>`).join('')}</div>` : ''}
+      <div class="st-grid">${shown.map(x => `<article class="st-card">${OT.photo(x.image, 'sight', { cls: 'st-ph', icon: 'bed', geo: [x.lat, x.lon], sizes: '260px' })}
+        <div class="st-body"><b class="st-name">${esc(x.name)}</b>
+          <span class="small muted">${esc(t(STAY_TYPE[x.type] || 'Hotel'))}${x.stars ? ' · ' + '★'.repeat(Math.min(5, x.stars)) : ''}${x.rooms ? ' · ' + esc(t('{n} rooms', { n: x.rooms })) : ''}</span>
+          <span class="small muted">${esc(t('{d} km from your plan', { d: Number(x.km).toLocaleString(OT.locale(), { maximumFractionDigits: 1 }) }))}${x.address ? ' · ' + esc(x.address) : ''}</span>
+          <div class="row" style="gap:6px;margin-top:auto">${linkOut(priceUrl(x), t('Check price'), 'btn btn-ink btn-sm')}${x.website ? linkOut(x.website, t('Website'), 'btn btn-quiet btn-sm') : ''}${readOnly ? '' : `<button class="btn btn-quiet btn-sm" data-act="stay-here" data-name="${esc(x.name)}">${esc(t('I’ll stay here'))}</button>`}</div></div></article>`).join('')}</div>
+      ${list.length > shown.length ? `<button class="btn btn-quiet btn-sm" data-act="all-res" data-kind="hotels">${esc(t('Show all {n}', { n: list.length }))}</button>` : ''}
+      <span class="tiny muted">${esc(t('Places from OpenStreetMap. Prices aren’t listed here — “Check price” opens that place on Booking.com for your dates.'))}</span>
+    </div>`;
+  }
   function keylessFlights(st) {
     if (!T.departure) return `<p class="small muted" style="margin:0">${esc(t('Type where you’re travelling from to compare flights for your dates.'))}</p>`;
     const d = (st && (st.data || (st.prev && st.prev.data))) || {};
     if (d.error === 'SAME') return `<p class="err">${esc(t('You’re already at the destination’s airport — no flight needed.'))}</p>`;
-    return compareHTML('flights', flightLinks(d.origin, d.destination), t('Compare on these sites: they open with your route, dates and travellers filled in, so you see the real prices there.'));
+    return routesHTML(d, st) + compareHTML('flights', flightLinks(d.origin, d.destination), t('Compare on these sites: they open with your route, dates and travellers filled in, so you see the real prices there.'));
   }
   function keylessStays() {
-    return compareHTML('hotels', stayLinks(), stayCap() ? t('Compare on these sites: they open with your dates, guests and up to {x} a night filled in.', { x: OT.money(stayCap()) }) : t('Compare on these sites: they open with your dates and guests filled in.'));
+    return placesHTML(travel.hotels) + compareHTML('hotels', stayLinks(), stayCap() ? t('Compare on these sites: they open with your dates, guests and up to {x} a night filled in.', { x: OT.money(stayCap()) }) : t('Compare on these sites: they open with your dates and guests filled in.'));
   }
 
   function flightsOut() {
@@ -681,7 +723,7 @@
         ${noDates || `<div class="tv-form">
           <div class="field"><span>${esc(t('Where'))}</span><div class="tv-fixed">${esc(A.destName(T.destination))} · ${esc(OT.pl(tripNights(), 'night'))} · ${esc(OT.pl(p.people, 'guest'))}</div></div>
           <label class="field"><span>${esc(t('Up to, per night'))}</span><input class="input" type="number" min="0" step="5" inputmode="numeric" data-hmax value="${cap || ''}" placeholder="${esc(t('No limit'))}"></label>
-          <div class="field"><span>${esc(t('Sort'))}</span><div class="seg seg-sm">${[['best', 'Best'], ['price', 'Cheapest'], ['rating', 'Top rated']].map(([k, l]) => `<button aria-pressed="${(prefs().hsort || 'best') === k}" data-hsort="${k}">${esc(t(l))}</button>`).join('')}</div></div>
+          ${live('stays') ? `<div class="field"><span>${esc(t('Sort'))}</span><div class="seg seg-sm">${[['best', 'Best'], ['price', 'Cheapest'], ['rating', 'Top rated']].map(([k, l]) => `<button aria-pressed="${(prefs().hsort || 'best') === k}" data-hsort="${k}">${esc(t(l))}</button>`).join('')}</div></div>` : ''}
           ${live('stays') ? `<button class="btn btn-ink" data-act="hotels">${I('search')}${esc(t('Search stays'))}</button>` : ''}
         </div>${p.total && !p.booked('stay') && prefs().hmax == null ? `<span class="tiny muted">${esc(t('The nightly limit comes from your stay budget. Change it here or in Budget.'))}</span>` : ''}`}
         <div data-hotel-out>${T.startDate ? staysOut() : ''}</div>
@@ -708,7 +750,7 @@
   }
   async function searchTravel(kind, { quiet = false } = {}) {
     if (!T.startDate) return;
-    if (kind === 'hotels' && !live('stays')) { paintTravel(kind); return; }
+    if (kind === 'hotels' && !live('stays') && travel.hotels && travel.hotels.status !== 'error') { paintTravel(kind); return; }
     const p = travelParams(kind), key = watchKey(kind, p);
     if (kind === 'flights' && !p.from) { travel.flights = { status: 'error', key, err: t('Add where you’re travelling from first.') }; paintTravel(kind); const f = root && $('[data-from]', root); if (f) f.focus(); return; }
     // Without live fares the comparison links stay on screen while the airport codes are looked up.
@@ -725,6 +767,7 @@
     if (readOnly || !T.startDate) return;
     // Without live fares, look up the airport codes once so the comparison links open the exact route.
     if (!live('flights') && T.departure && !travel.flights) searchTravel('flights');
+    if (!live('stays') && !travel.hotels) searchTravel('hotels');
     if (!T.watch) return;
     ['flights', 'hotels'].forEach(kind => {
       const w = T.watch[kind];
@@ -834,6 +877,8 @@
   async function onClick(e) {
     const hl = e.target.closest('[data-hl]');
     if (hl && !e.target.closest('button,a,input')) highlight(hl.dataset.hl);
+    const ht = e.target.closest('[data-htype]');
+    if (ht) { travel.htype = ht.dataset.htype; if (travel.hotels) travel.hotels.all = false; paintTravel('hotels'); return; }
     const seg = e.target.closest('[data-bstyle],[data-fsort],[data-hsort]');
     if (seg) {
       if (seg.dataset.bstyle) mutate(tr => { tr.style = seg.dataset.bstyle; }, { map: false });
@@ -902,6 +947,11 @@
         scheduleSave(); paintTravel(kind);
         if (price == null) searchTravel(kind);
         OT.toast(t('OTATAM checks this price again each time you open Bookings.'));
+        break;
+      }
+      case 'stay-here': {
+        const f = $('[data-found="hotels"]', root);
+        if (f) { f.title.value = el.dataset.name; f.scrollIntoView({ behavior: 'smooth', block: 'center' }); f.price.focus({ preventScroll: true }); }
         break;
       }
       case 'unwatch': if (T.watch) { delete T.watch[el.dataset.kind]; scheduleSave(); paintTravel(el.dataset.kind); } break;

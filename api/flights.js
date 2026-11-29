@@ -126,7 +126,6 @@ async function travelpayoutsFlights(b, origin, destination, originPlace) {
 }
 
 module.exports = async function handler(req, res) {
-  if (req.method === 'GET' && process.env.VERCEL_ENV === 'preview' && req.query && req.query.xbody) { req.body = JSON.parse(req.query.xbody); req.method = 'POST'; } // XDIAG preview only
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const b = req.body || {};
   if (!isDate(b.departureDate)) return res.status(400).json({ error: 'Pick the trip dates first.' });
@@ -137,7 +136,7 @@ module.exports = async function handler(req, res) {
   let originPlace, destinationPlace;
   try {
     [originPlace, destinationPlace] = await Promise.all([iata(b.from || 'Sofia'), iata(b.to || '', b.destination || {})]);
-  } catch (e) { console.error('[flights] airport:', e.message); return res.status(200).json({ configured: false, error: 'AIRPORT', ...(process.env.VERCEL_ENV === 'preview' ? { detail: e.message } : {}) }); }
+  } catch (e) { console.error('[flights] airport:', e.message); return res.status(200).json({ configured: false, error: 'AIRPORT' }); }
   const origin = originPlace.code, destination = destinationPlace.code;
   const meta = { origin, destination, originPlace, destinationPlace };
   if (origin === destination) return res.status(200).json({ ...meta, configured: false, error: 'SAME' });
