@@ -268,25 +268,33 @@ async function wikidataNearby(dest, radiusKm, limit) {
 }
 
 // Notable places near a point from Wikipedia itself: articles with coordinates, ranked by how often people read them.
-const WIKI_SKIP = /\b(uprising|battle|siege|war|riot|protest|massacre|attack|disaster|flood|election|festival|event|history of|treaty|agreement|cadastral|area of|part of|ward|district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
+const WIKI_SKIP = /\b(broadcaster|radio station|newspaper|uprising|battle|siege|war|riot|protest|massacre|attack|disaster|flood|election|festival|event|history of|treaty|agreement|cadastral|area of|part of|ward|district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
 const WIKI_KIND = [[/museum|gallery/i, 'museum'], [/church|cathedral|basilica|monastery|synagogue|mosque|temple|chapel|abbey/i, 'sight'], [/park|garden|forest|zoo/i, 'park'], [/castle|palace|fortress|tower|bridge|monument|memorial|gate|square|clock|ruins/i, 'sight'], [/viewpoint|lookout|hill/i, 'viewpoint'], [/market/i, 'food'], [/theatre|theater|opera|concert/i, 'experience'], [/beach/i, 'beach']];
 async function wikiNearby(dest, radiusKm = 6, limit = 60) {
-  const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${dest.lat}|${dest.lon}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|description|pageviews|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', pvipdays: '30', ppprop: 'wikibase_item', origin: '*' };
+  // Wikipedia returns the nearest articles first, so search from the centre and four points around it.
+  const off = Math.min(3, radiusKm * 0.5) / 111;
+  const lonOff = off / Math.max(0.2, Math.cos(dest.lat * Math.PI / 180));
+  const centres = [[0, 0], [off, 0], [-off, 0], [0, lonOff], [0, -lonOff]].map(([a, b]) => [dest.lat + a, dest.lon + b]);
   const byId = new Map();
-  let cont = {};
-  for (let i = 0; i < 4; i++) {
-    const d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ ...base, ...cont }), { timeout: 8000 });
-    for (const p of d.query?.pages || []) {
-      const prev = byId.get(p.pageid) || {};
-      byId.set(p.pageid, { ...prev, ...p, pageviews: { ...(prev.pageviews || {}), ...(p.pageviews || {}) }, coordinates: p.coordinates || prev.coordinates, thumbnail: p.thumbnail || prev.thumbnail, description: p.description || prev.description, pageprops: p.pageprops || prev.pageprops });
+  const add = p => {
+    const prev = byId.get(p.pageid) || {};
+    byId.set(p.pageid, { ...prev, ...p, pageviews: { ...(prev.pageviews || {}), ...(p.pageviews || {}) }, coordinates: p.coordinates || prev.coordinates, thumbnail: p.thumbnail || prev.thumbnail, description: p.description || prev.description, pageprops: p.pageprops || prev.pageprops });
+  };
+  await Promise.all(centres.map(async ([la, lo]) => {
+    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|description|pageviews|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', pvipdays: '30', ppprop: 'wikibase_item', origin: '*' };
+    let cont = {};
+    for (let i = 0; i < 4; i++) {
+      let d;
+      try { d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ ...base, ...cont }), { timeout: 8000 }); } catch { return; }
+      (d.query?.pages || []).forEach(add);
+      if (!d.continue) break;
+      cont = d.continue;
     }
-    if (!d.continue) break;
-    cont = d.continue;
-  }
+  }));
   const pages = [...byId.values()];
   const items = [];
   for (const p of pages) {
-    const c = p.coordinates?.[0]; if (!c) continue;
+    const c = p.coordinates?.[0]; if (!c || km(dest.lat, dest.lon, c.lat, c.lon) > radiusKm * 1.2) continue;
     const desc = p.description || '';
     if (WIKI_SKIP.test(desc) || WIKI_SKIP.test(p.title) || /^List of|\(disambiguation\)/.test(p.title)) continue;
     const views = Object.values(p.pageviews || {}).reduce((n, v) => n + (v || 0), 0);
