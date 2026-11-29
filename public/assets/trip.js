@@ -6,7 +6,7 @@
   const SLOT_TIME = { morning: [9, 30], lunch: [12, 30], afternoon: [14, 30], evening: [19, 0] };
 
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
-  let map = null, layer = null, mapFilter = 'all', markers = new Map();
+  let map = null, layer = null, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
   let saveTimer = null, saveState = 'saved', pendingSave = false;
   let undo = null, chat = [], gpsWatch = null, aiOpen = false;
 
@@ -91,7 +91,7 @@
   A.trip = async function (id, params) {
     const v = $('#view');
     v.innerHTML = A.loading(t('Opening your trip…'));
-    readOnly = false; TID = id; tab = params.get('tab') || 'plan'; mapFilter = 'all'; chat = []; undo = null;
+    readOnly = false; TID = id; tab = params.get('tab') || 'plan'; mapFilter = 'all'; mapAuto = true; chat = []; undo = null;
     try {
       const r = await A.Store.get(id);
       T = normalize(r.trip); SHARE = r.shareId || null; offline = !!r.offline;
@@ -164,7 +164,7 @@
     const need = allStops().map(x => x.s).filter(s => !s.image && !s.imgTried).slice(0, 24);
     if (!need.length) return;
     try {
-      const r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata })) }, timeout: 20000 });
+      const r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || (s.wiki ? '' : `${s.name}, ${T.destination.searchName || T.destination.name}`), kind: s.kind })) }, timeout: 20000 });
       if (run !== photoRun || trip !== T) return;
       need.forEach(s => { s.imgTried = true; const p = r.photos && r.photos[s.id]; if (p) { s.image = p.image; s.imageSource = p.imageSource; } });
       if (readOnly) renderMain(); else mutate(() => {}, { map: false });
@@ -203,7 +203,7 @@
   function renderMain() {
     const m = root && $('#tmain', root);
     if (!m) return;
-    if (tab === 'plan' || tab === 'map') m.innerHTML = planHTML();
+    if (tab === 'plan' || tab === 'map') { m.innerHTML = planHTML(); watchDays(); }
     else if (tab === 'today') m.innerHTML = todayHTML();
     else if (tab === 'budget') m.innerHTML = budgetHTML();
     else if (tab === 'bookings') m.innerHTML = bookingsHTML();
@@ -225,7 +225,7 @@
     return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
       <div class="rail"><i class="num">${n}</i></div>
       <article class="stop-card k-${kind}" data-hl="${esc(s.id)}">
-        ${OT.photo(s.image, kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px' })}
+        ${OT.photo(s.image, kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px', geo: [s.lat, s.lon] })}
         <div class="stop-main">
           <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
           <div class="stop-meta">${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(dur(s.minutes))}${s.book ? ` · <span class="book">${esc(t('Book ahead'))}</span>` : ''}</div>
@@ -308,7 +308,7 @@
       : `<h2 class="h3">${esc(t('Day {n} of {m}', { n: ti.idx + 1, m: T.days.length }))} — ${esc(d.title)}</h2>`;
     return `<div class="today">${head}
       ${wx ? `<div class="notice ${OT.isWet(wx.code) ? 'warn' : 'ok'}">${I(OT.wx(wx.code).icon)}<span>${esc(OT.wx(wx.code).label)}, ${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.pop != null ? ' · ' + esc(t('{p}% chance of rain', { p: wx.pop })) : ''}. ${OT.isWet(wx.code) ? esc(t('Consider swapping outdoor stops — ask OTATAM to rework this day for rain.')) : ''}</span></div>` : ''}
-      ${next ? `<div class="today-hero k-${A.KIND[next.kind] ? next.kind : 'sight'}">${OT.photo(next.image, A.KIND[next.kind] ? next.kind : 'sight', { cls: 'img', sizes: '760px' })}<div class="body"><span class="tag tag-ok" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
+      ${next ? `<div class="today-hero k-${A.KIND[next.kind] ? next.kind : 'sight'}">${OT.photo(next.image, A.KIND[next.kind] ? next.kind : 'sight', { cls: 'img', geo: [next.lat, next.lon], big: true, sizes: '760px' })}<div class="body"><span class="tag tag-ok" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
         <div class="row"><a class="btn btn-ink" href="${esc(gdir(next))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${next.lat},${next.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-act="gps" data-id="${esc(next.id)}">${I('target')}${esc(t('Distance from me'))}</button><button class="btn btn-line" data-act="done" data-id="${esc(next.id)}">${I('check')}${esc(t('Done'))}</button></div></div></div>`
       : `<div class="notice ok">${I('check')}<span>${esc(t('All stops for this day are done.'))}</span></div>`}
       ${bookings.length ? `<div class="stack"><h3 class="h3">${esc(t('Reservations today'))}</h3>${bookings.map(resHTML).join('')}</div>` : ''}
@@ -414,14 +414,20 @@
     layer.clearLayers(); markers.clear();
     const f = $('.map-filter', root);
     f.innerHTML = `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
-    $$('[data-filter]', f).forEach(b => b.onclick = () => { mapFilter = b.dataset.filter; drawMap(); });
+    $$('[data-filter]', f).forEach(b => b.onclick = () => { mapFilter = b.dataset.filter; mapAuto = false; drawMap(); });
+    const one = mapFilter !== 'all';
     T.days.forEach((d, di) => {
-      if (mapFilter !== 'all' && mapFilter !== String(di)) return;
+      if (one && mapFilter !== String(di)) return;
       const c = A.dayColor(di), pts = d.stops.map(s => [s.lat, s.lon]);
-      if (pts.length > 1) L.polyline(pts, { color: c, weight: 5, opacity: .85, lineCap: 'round' }).addTo(layer);
+      if (pts.length > 1) {
+        L.polyline(pts, { color: '#fff', weight: one ? 10 : 7, opacity: .9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(layer);
+        L.polyline(pts, { color: c, weight: one ? 5 : 3.5, opacity: one ? 1 : .8, lineCap: 'round', lineJoin: 'round', dashArray: one ? null : '1 7', interactive: false }).addTo(layer);
+      }
       d.stops.forEach((s, si) => {
-        const icon = L.divIcon({ className: '', html: `<div class="map-pin" style="--c:${c}">${si + 1}</div>`, iconSize: [30, 30], iconAnchor: [15, 15] });
-        const m = L.marker([s.lat, s.lon], { icon, title: s.name }).addTo(layer);
+        const size = one ? 30 : 24;
+        const icon = L.divIcon({ className: '', html: `<div class="map-pin${one ? '' : ' sm'}" style="--c:${c}">${si + 1}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
+        const m = L.marker([s.lat, s.lon], { icon, title: s.name, riseOnHover: true }).addTo(layer);
+        m.bindTooltip(esc(s.name), { permanent: one, direction: 'right', offset: [size / 2 + 2, 0], className: 'pin-label', opacity: 1 });
         m.bindPopup(`<b>${esc(s.name)}</b>${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.KIND[s.kind] || 'Sight'))}<div class="pop-actions"><button data-pop="${di}:${si}">${esc(t('Details'))}</button><a href="${esc(gdir(s))}" target="_blank" rel="noopener">${esc(t('Navigate'))}</a></div>`);
         m.on('popupopen', e => { const b = e.popup.getElement().querySelector('[data-pop]'); if (b) b.onclick = () => openPlace(di, si); highlight(s.id, false); });
         markers.set(s.id, m);
@@ -436,7 +442,22 @@
     if (pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 16 });
     else map.setView([T.destination.lat, T.destination.lon], 12);
   }
+  // While the plan scrolls, the map follows the day you're reading (until you pick a day yourself).
+  function watchDays() {
+    if (dayObserver) dayObserver.disconnect();
+    if (!root || !('IntersectionObserver' in window)) return;
+    dayObserver = new IntersectionObserver(entries => {
+      if (!mapAuto || tab !== 'plan' || innerWidth <= 980) return;
+      const vis = entries.filter(e => e.isIntersecting).map(e => Number(e.target.id.replace('day-', '')));
+      if (!vis.length) return;
+      const di = String(Math.min(...vis));
+      if (di !== mapFilter) { mapFilter = di; drawMap(); }
+    }, { rootMargin: '-30% 0px -60% 0px' });
+    $$('.day[id^="day-"]', root).forEach(s => dayObserver.observe(s));
+  }
   function highlight(id, pan = true) {
+    const f0 = findStop(id);
+    if (f0 && mapFilter !== 'all' && mapFilter !== String(f0.di)) { mapFilter = String(f0.di); drawMap(); }
     $$('.stop-card.hl', root).forEach(x => x.classList.remove('hl'));
     const card = root && $(`#stop-${CSS.escape(id)} .stop-card`, root);
     if (card) card.classList.add('hl');

@@ -1,6 +1,6 @@
 /* OTATAM service worker: keeps the app shell available offline. Trips themselves live in local storage. */
-const CACHE = 'otatam-shell-v32';
-const SHELL = ['/app', '/assets/otatam.css?v=32', '/assets/app.css?v=32', '/assets/i18n.js?v=32', '/assets/core.js?v=32', '/assets/destinations.js?v=32', '/assets/app.js?v=32', '/assets/trip.js?v=32', '/otatam-logo.webp', '/icon-192.png'];
+const CACHE = 'otatam-shell-v33';
+const SHELL = ['/app', '/assets/otatam.css?v=33', '/assets/app.css?v=33', '/assets/i18n.js?v=33', '/assets/core.js?v=33', '/assets/destinations.js?v=33', '/assets/app.js?v=33', '/assets/trip.js?v=33', '/otatam-logo.webp', '/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

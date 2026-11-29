@@ -425,21 +425,40 @@ async function wikidataImage(qid) {
   return hits[0] ? hits[0].info.thumburl : null;
 }
 
-/** Best real photo for a place: Wikidata image, then a Commons photo named after it nearby, then a photo taken right next to it. */
+/** Best real photo for a place: Wikidata image, then a Commons photo named after it (nearby, then anywhere in the city),
+ *  then — for sights, not restaurants — a photo taken right next to it. Names are tried in Latin script first. */
+const EATS = new Set(['food', 'cafe', 'nightlife']);
 async function photoFor(s) {
   try { if (s.wikidata) { const u = await wikidataImage(s.wikidata); if (u) return { image: u, imageSource: 'wikidata' }; } } catch {}
-  const toks = tokens(s.name);
-  try {
-    if (toks.length) {
-      const hits = await commons({ generator: 'search', gsrnamespace: '6', gsrlimit: '6', gsrsearch: `${s.name} nearcoord:1.5km,${s.lat},${s.lon} filetype:bitmap` });
-      const best = hits.find(h => { const t = norm(h.title); return toks.some(k => t.includes(k)); });
-      if (best) return { image: best.info.thumburl, imageSource: 'commons' };
+  const q = String(s.q || '');
+  const latin = [s.wiki, q.split(',')[0], s.name].map(x => String(x || '').replace(/\s*\(.*\)$/, '').trim()).filter(x => x && /[a-z]/i.test(x));
+  const names = [...new Set([...latin, s.name].filter(Boolean))];
+  const toks = [...new Set(names.flatMap(tokens))];
+  const matches = h => { const t = norm(h.title); return toks.some(k => t.includes(k)); };
+  if (toks.length) {
+    for (const n of names.slice(0, 2)) {
+      try {
+        const hits = await commons({ generator: 'search', gsrnamespace: '6', gsrlimit: '8', gsrsearch: `${n} nearcoord:2km,${s.lat},${s.lon} filetype:bitmap` });
+        const best = hits.find(matches);
+        if (best) return { image: best.info.thumburl, imageSource: 'commons' };
+      } catch {}
     }
-  } catch {}
-  try {
-    const near = await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '90', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' });
-    if (near[0]) return { image: near[0].info.thumburl, imageSource: 'nearby' };
-  } catch {}
+    try {
+      const city = q.split(',').slice(1).join(' ').trim();
+      if (latin[0] && city) {
+        const hits = await commons({ generator: 'search', gsrnamespace: '6', gsrlimit: '8', gsrsearch: `"${latin[0]}" ${city} filetype:bitmap` });
+        const best = hits.find(h => matches(h) && (!h.c || km(s.lat, s.lon, h.c.lat, h.c.lon) < 3));
+        if (best) return { image: best.info.thumburl, imageSource: 'commons' };
+      }
+    } catch {}
+  }
+  if (!EATS.has(s.kind)) {
+    try {
+      const near = await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' });
+      const best = near.find(matches) || near[0];
+      if (best) return { image: best.info.thumburl, imageSource: 'nearby' };
+    } catch {}
+  }
   return null;
 }
 

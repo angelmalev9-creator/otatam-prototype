@@ -26,6 +26,7 @@ function cleanStop(s, i, lang) {
     book: !!s.book,
     image: s.image || null,
     wiki: s.wiki || null,
+    q: s.q ? String(s.q).slice(0, 160) : null,
     wikidata: s.wikidata || null,
     summary: s.summary || '',
     address: s.address || null,

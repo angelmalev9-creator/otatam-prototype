@@ -138,10 +138,27 @@
     if (/upload\.wikimedia\.org|thumb\.wikimedia\.org/.test(url) && /\/\d+px-/.test(url)) return url.replace(/\/\d+px-/, `/${w}px-`);
     return url;
   };
-  OT.photo = (url, kind, { cls = '', attrs = '', sizes = '320px', big = false, icon } = {}) => {
+  // A small real map of the exact spot, for places without a photo (OpenStreetMap tiles, the point in the centre).
+  OT.mapTiles = (lat, lon, { grid = 3, z = 16, icon = 'pin' } = {}) => {
+    lat = Number(lat); lon = Number(lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
+    const n = 2 ** z, S = 200, r = lat * Math.PI / 180;
+    const fx = (lon + 180) / 360 * n, fy = (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * n;
+    const half = Math.floor(grid / 2), tx0 = Math.floor(fx) - half, ty0 = Math.floor(fy) - half;
+    let tiles = '';
+    for (let j = 0; j < grid; j++) for (let i = 0; i < grid; i++) tiles += `<img src="https://tile.openstreetmap.org/${z}/${((tx0 + i) % n + n) % n}/${ty0 + j}.png" alt="" loading="lazy" decoding="async" onerror="this.style.visibility='hidden'" style="left:${i * S}px;top:${j * S}px">`;
+    return `<div class="ph-map" aria-hidden="true"><div class="ph-tiles" style="width:${grid * S}px;height:${grid * S}px;left:calc(50% - ${((fx - tx0) * S).toFixed(1)}px);top:calc(50% - ${((fy - ty0) * S).toFixed(1)}px)">${tiles}</div><span class="ph-pin">${OT.icon(icon)}</span><small class="ph-osm">© OpenStreetMap</small></div>`;
+  };
+  OT.photoFail = img => {
+    const w = img.parentNode; img.remove();
+    if (w && w.dataset.geo && !w.querySelector('.ph-map')) { const [la, lo] = w.dataset.geo.split(','); w.insertAdjacentHTML('beforeend', OT.mapTiles(la, lo, { grid: w.dataset.big ? 5 : 3, icon: w.dataset.kind })); w.classList.add('has-map'); }
+  };
+  OT.photo = (url, kind, { cls = '', attrs = '', sizes = '320px', big = false, icon, geo } = {}) => {
     const k = kind || 'sight';
-    const img = url ? `<img src="${OT.esc(OT.thumb(url, big ? 960 : 500))}" srcset="${OT.esc(OT.thumb(url, 500))} 500w, ${OT.esc(OT.thumb(url, 960))} 960w" sizes="${sizes}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="this.remove()">` : '';
-    return `<div class="ph-wrap k-${k} ${cls}" ${attrs}>${OT.icon(icon || k)}${img}</div>`;
+    const g = geo && Number.isFinite(Number(geo[0])) && Number.isFinite(Number(geo[1])) ? `${Number(geo[0]).toFixed(6)},${Number(geo[1]).toFixed(6)}` : '';
+    const img = url ? `<img src="${OT.esc(OT.thumb(url, big ? 960 : 500))}" srcset="${OT.esc(OT.thumb(url, 500))} 500w, ${OT.esc(OT.thumb(url, 960))} 960w" sizes="${sizes}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="OT.photoFail(this)">` : '';
+    const mapHtml = !url && g ? OT.mapTiles(geo[0], geo[1], { grid: big ? 5 : 3, icon: icon || k }) : '';
+    return `<div class="ph-wrap k-${k} ${cls}${mapHtml ? ' has-map' : ''}" ${g ? `data-geo="${g}" data-kind="${OT.esc(icon || k)}"${big ? ' data-big="1"' : ''}` : ''} ${attrs}>${OT.icon(icon || k)}${img}${mapHtml}</div>`;
   };
 
   /* ---------- weather codes (WMO) ---------- */

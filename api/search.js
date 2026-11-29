@@ -21,7 +21,7 @@ module.exports = async function handler(req, res) {
     if (!memoryLimit(ipKey(req) + ':photos', 30, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 24)
-      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, image: null }))
+      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20) }))
       .filter(x => x.id && x.name && x.lat != null && x.lon != null);
     await geo.enrichImages(items, { budgetMs: 9000 });
     const photos = {};
@@ -53,6 +53,16 @@ module.exports = async function handler(req, res) {
       results.forEach(r => { const w = wiki.get(r.name); if (w && w.lat != null && geo.km(r.lat, r.lon, w.lat, w.lon) < 1.5) { r.image = w.image; r.wiki = w.title; r.wikidata = w.wikidata; r.summary = w.description; } });
       await geo.enrichImages(results, { budgetMs: 4000 });
       return send(res, 200, { results }, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' });
+    }
+    if (type === 'phdiag' && process.env.VERCEL_ENV !== 'production') {
+      const tests = [
+        { name: 'Музей на изкуството в Крайова', wiki: 'Craiova Art Museum', q: 'Craiova Art Museum, Craiova', lat: 44.3197, lon: 23.7969, kind: 'museum' },
+        { name: 'Casa Isvoranu', q: 'Casa Isvoranu, Craiova', lat: 44.3175, lon: 23.7985, kind: 'food' },
+        { name: 'Парк Николае Романеску', wiki: 'Nicolae Romanescu Park', q: 'Nicolae Romanescu Park, Craiova', lat: 44.3036, lon: 23.806, kind: 'park' },
+        { name: 'Карлов мост', q: 'Charles Bridge, Prague', lat: 50.0865, lon: 14.4114, kind: 'sight' }
+      ];
+      const out = await Promise.all(tests.map(async t => { const t0 = Date.now(); const r = await geo.photoFor(t).catch(e => ({ err: e.message })); return { name: t.name, ms: Date.now() - t0, r }; }));
+      return send(res, 200, out);
     }
     if (type === 'weather') {
       const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
