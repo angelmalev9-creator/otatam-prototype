@@ -268,7 +268,7 @@ async function wikidataNearby(dest, radiusKm, limit) {
 }
 
 // Notable places near a point from Wikipedia itself: articles with coordinates, ranked by how often people read them.
-const WIKI_SKIP = /\b(broadcaster|radio station|newspaper|uprising|battle|siege|war|riot|protest|massacre|attack|disaster|flood|election|festival|event|history of|treaty|agreement|cadastral|area of|part of|ward|district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
+const WIKI_SKIP = /\b(republic|sovereign|former country|country in|kingdom of|empire|organi[sz]ation|agency|institute|political party|broadcaster|radio station|newspaper|uprising|battle|siege|war|riot|protest|massacre|attack|disaster|flood|election|festival|event|history of|treaty|agreement|cadastral|area of|part of|ward|district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
 const WIKI_KIND = [[/museum|gallery/i, 'museum'], [/church|cathedral|basilica|monastery|synagogue|mosque|temple|chapel|abbey/i, 'sight'], [/park|garden|forest|zoo/i, 'park'], [/castle|palace|fortress|tower|bridge|monument|memorial|gate|square|clock|ruins/i, 'sight'], [/viewpoint|lookout|hill/i, 'viewpoint'], [/market/i, 'food'], [/theatre|theater|opera|concert/i, 'experience'], [/beach/i, 'beach']];
 async function wikiNearby(dest, radiusKm = 6, limit = 60) {
   // Wikipedia returns the nearest articles first, so search from the centre and four points around it.
@@ -291,6 +291,18 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
       cont = d.continue;
     }
   }));
+  // View counts arrive in pieces when there are many pages, so fetch any that are missing in batches.
+  const missing = [...byId.values()].filter(p => p.coordinates && !Object.keys(p.pageviews || {}).length).map(p => p.title);
+  for (let i = 0; i < missing.length && i < 300; i += 50) {
+    let cont = {};
+    for (let k = 0; k < 4; k++) {
+      let d;
+      try { d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', prop: 'pageviews', pvipdays: '30', titles: missing.slice(i, i + 50).join('|'), origin: '*', ...cont }), { timeout: 6000 }); } catch { break; }
+      (d.query?.pages || []).forEach(p => { const e = [...byId.values()].find(x => x.title === p.title); if (e) e.pageviews = { ...(e.pageviews || {}), ...(p.pageviews || {}) }; });
+      if (!d.continue) break;
+      cont = d.continue;
+    }
+  }
   const pages = [...byId.values()];
   const items = [];
   for (const p of pages) {
