@@ -4,6 +4,15 @@
   "functions": {
     "api/ai.js": {
       "maxDuration": 90
+    },
+    "api/search.js": {
+      "maxDuration": 30
+    },
+    "api/flights.js": {
+      "maxDuration": 60
+    },
+    "api/hotels.js": {
+      "maxDuration": 60
     }
   },
   "rewrites": [
