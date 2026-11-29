@@ -417,53 +417,28 @@ async function commons(params) {
     .filter(x => /image\/(jpeg|png|webp)/.test(x.info.mime || '') && x.info.thumburl && !BAD_IMAGE.test(x.title) && (x.info.width || 0) >= 400);
 }
 
-async function wikidataImage(qid) {
-  const d = await getJSON(`https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&property=P18&entity=${encodeURIComponent(qid)}`, { timeout: 4000 });
-  const file = d.claims?.P18?.[0]?.mainsnak?.datavalue?.value;
-  if (!file || BAD_IMAGE.test(file)) return null;
-  const hits = await commons({ titles: 'File:' + file });
-  return hits[0] ? hits[0].info.thumburl : null;
-}
-
-/** Best real photo for a place: Wikidata image, then a Commons photo named after it (nearby, then anywhere in the city),
- *  then — for sights, not restaurants — a photo taken right next to it. Names are tried in Latin script first. */
+/** Best real photo for a place — see photos.js: every candidate from Wikidata, Wikipedia and Commons is scored
+ *  and the most beautiful one wins. Falls back to a photo taken right next to a sight. */
 const EATS = new Set(['food', 'cafe', 'nightlife']);
 async function photoFor(s) {
-  try { if (s.wikidata) { const u = await wikidataImage(s.wikidata); if (u) return { image: u, imageSource: 'wikidata' }; } } catch {}
-  const q = String(s.q || '');
-  const latin = [s.wiki, q.split(',')[0], s.name].map(x => String(x || '').replace(/\s*\(.*\)$/, '').trim()).filter(x => x && /[a-z]/i.test(x));
-  const names = [...new Set([...latin, s.name].filter(Boolean))];
-  const toks = [...new Set(names.flatMap(tokens))];
-  const matches = h => { const t = norm(h.title); return toks.some(k => t.includes(k)); };
-  if (toks.length) {
-    for (const n of names.slice(0, 2)) {
-      try {
-        const hits = await commons({ generator: 'search', gsrnamespace: '6', gsrlimit: '8', gsrsearch: `${n} nearcoord:2km,${s.lat},${s.lon} filetype:bitmap` });
-        const best = hits.find(matches);
-        if (best) return { image: best.info.thumburl, imageSource: 'commons' };
-      } catch {}
-    }
-    try {
-      const city = q.split(',').slice(1).join(' ').trim();
-      if (latin[0] && city) {
-        const hits = await commons({ generator: 'search', gsrnamespace: '6', gsrlimit: '8', gsrsearch: `"${latin[0]}" ${city} filetype:bitmap` });
-        const best = hits.find(h => matches(h) && (!h.c || km(s.lat, s.lon, h.c.lat, h.c.lon) < 3));
-        if (best) return { image: best.info.thumburl, imageSource: 'commons' };
-      }
-    } catch {}
-  }
+  let p = null;
+  try { p = await require('./photos').bestPhoto(s); } catch {}
+  if (p) return p;
+  if (s.image) return { imgV: 3 };
   if (!EATS.has(s.kind)) {
     try {
+      const toks = [...new Set([s.wiki, s.name, String(s.q || '').split(',')[0]].filter(Boolean).flatMap(tokens))];
       const near = await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' });
-      const best = near.find(matches) || near[0];
-      if (best) return { image: best.info.thumburl, imageSource: 'nearby' };
+      const best = near.find(h => { const t = norm(h.title); return toks.some(k => t.includes(k)); }) || near.find(h => (h.info.width || 0) > (h.info.height || 0)) || near[0];
+      if (best) return { image: best.info.thumburl, imageSource: 'nearby', imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(best.title.replace(/ /g, '_')), imgV: 3 };
     } catch {}
   }
-  return null;
+  return { imgV: 3 };
 }
 
+/** Finds or upgrades photos. Stops already checked with the current method (imgV 3) are skipped. */
 async function enrichImages(stops, { budgetMs = 7000 } = {}) {
-  const todo = stops.filter(s => s && !s.image && Number.isFinite(Number(s.lat)));
+  const todo = stops.filter(s => s && s.imgV !== 3 && Number.isFinite(Number(s.lat)));
   if (!todo.length) return stops;
   const work = pool(todo, 6, async s => { const p = await photoFor(s); if (p) Object.assign(s, p); });
   await Promise.race([work, new Promise(r => setTimeout(r, budgetMs))]);

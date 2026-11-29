@@ -1,0 +1,193 @@
+// Picks the most beautiful real photo of a place from Wikimedia Commons, Wikidata and Wikipedia.
+//
+// Candidates: the Wikidata image (P18), the Wikipedia lead image, files in the place's own Commons
+// category (P373), a Commons search for "<name> <city>" and the same search limited to pictures the
+// Commons community has rated (Featured, Quality and Valued images).
+// Each candidate is scored on those community ratings, landscape framing, resolution, whether it shows
+// the place itself (not a plaque, statue detail, interior shot, map or drawing) and whether it is a
+// modern colour photo. Nothing is generated or retouched: every photo is a real file with its author.
+const { getJSON } = require('./http');
+
+const API = 'https://commons.wikimedia.org/w/api.php?';
+const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9а-яё]+/gi, ' ').trim();
+function km(a, b, c, d) {
+  const R = 6371, to = x => x * Math.PI / 180, dl = to(c - a), dn = to(d - b);
+  const q = Math.sin(dl / 2) ** 2 + Math.cos(to(a)) * Math.cos(to(c)) * Math.sin(dn / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(q));
+}
+
+const GENERIC = new Set(['the', 'and', 'bar', 'cafe', 'caffe', 'restaurant', 'ristorante', 'restaurante', 'taberna', 'tavern', 'pub', 'museum', 'museo', 'muzeul', 'park', 'parc', 'parcul', 'parque', 'church', 'chiesa', 'iglesia', 'igreja', 'eglise', 'kirche', 'biserica', 'market', 'mercado', 'mercato', 'marche', 'del', 'della', 'des', 'der', 'die', 'das', 'los', 'las', 'les', 'city', 'old', 'new', 'square', 'place', 'plaza', 'piazza', 'praca', 'street', 'via', 'rua', 'calle', 'house', 'casa', 'palace', 'palazzo', 'palacio', 'garden', 'gardens', 'national', 'art', 'gallery', 'tower', 'castle', 'bridge', 'cathedral', 'with', 'from', 'view', 'centre', 'center', 'district', 'quarter', 'town']);
+const tokens = name => norm(name).split(' ').filter(t => t.length >= 4 && !GENERIC.has(t));
+
+const QUALITY = [[/featured pictures/i, 9, 'featured'], [/pictures? of the (day|year)/i, 5, 'potd'], [/quality images/i, 6, 'quality'], [/valued images?/i, 4, 'valued']];
+const NOT_PHOTO = /\b(map|maps|karte|plan|plans|diagram|logo|seal|coat of arms|wappen|flag|emblem|drawing|drawings|engraving|engravings|lithograph|lithographs|painting|paintings|watercolou?r|illustration|illustrations|postcard|postcards|stamp|stamps|coin|coins|banknote|poster|posters|document|documents|manuscript|screenshot|rendering|render|3d model|sketch|chart|locator|svg)\b/;
+const DETAIL = /\b(detail|details|plaque|plaques|sign|signs|signboard|inscription|inscriptions|tablet|label|ticket|tickets|close up|closeup|macro|door handle|keyhole|graffiti|manhole)\b/;
+const STATUE = /\b(statue|statues|sculpture|sculptures|bust|busts|relief|reliefs|figure|figures|figurine)\b/;
+const INTERIOR = /\b(interior|interiors|inside|innen|nave|altar|altars|organ|ceiling|ceilings|fresco|frescoes|vault|crypt|choir stalls|stained glass|exhibition|exhibits|exhibit|showcase|vitrine|staircase|corridor)\b/;
+const EVENT = /\b(people|crowd|crowds|protest|protests|demonstration|concert|festival|parade|wedding|portrait|selfie|tourists|marathon|ceremony|meeting|visit of|rally|police)\b/;
+const WORKS = /\b(construction|under construction|scaffold|scaffolding|renovation|restoration works|demolition|repair works|roadworks)\b/;
+const OLD = /\b(black and white photographs?|monochrome photographs?|photochrom|historical images|old photographs|sepia)\b/;
+const SCENIC = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|sunset|sunrise|golden hour|blue hour|exterior|facade|facades|overview|general view|cityscape|landscape|seen from)\b/;
+const EATS = new Set(['food', 'cafe', 'nightlife']);
+
+const strip = html => String(html || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+
+async function files(params, timeout = 6000) {
+  const p = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', prop: 'imageinfo|coordinates', iiprop: 'url|size|mime|extmetadata', iiextmetadatafilter: 'Categories|DateTimeOriginal|Artist|LicenseShortName', iiurlwidth: '960', colimit: 'max', origin: '*', ...params });
+  const d = await getJSON(API + p, { timeout });
+  return (d.query?.pages || []).map(x => {
+    const ii = x.imageinfo?.[0] || {}, m = ii.extmetadata || {};
+    return {
+      title: x.title || '', url: ii.thumburl || '', mime: ii.mime || '', w: ii.width || 0, h: ii.height || 0,
+      cats: String(m.Categories?.value || ''), date: String(m.DateTimeOriginal?.value || ''),
+      by: strip(m.Artist?.value).slice(0, 80), license: strip(m.LicenseShortName?.value).slice(0, 40),
+      c: x.coordinates?.[0] || null
+    };
+  }).filter(x => x.url && /image\/(jpeg|png|webp)/.test(x.mime));
+}
+const search = (q, limit = 20) => files({ generator: 'search', gsrnamespace: '6', gsrlimit: String(limit), gsrsearch: q });
+
+async function claim(qid, prop) {
+  const d = await getJSON(`https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&property=${prop}&entity=${encodeURIComponent(qid)}`, { timeout: 4000 });
+  return d.claims?.[prop]?.[0]?.mainsnak?.datavalue?.value || null;
+}
+
+/** File name of a Commons upload URL (thumbnail or original), or null for local/non-Commons files. */
+function commonsFile(url) {
+  const m = String(url || '').match(/upload\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/i);
+  if (!m) return null;
+  try { return decodeURIComponent(m[1]).replace(/_/g, ' '); } catch { return null; }
+}
+
+function score(f, ctx) {
+  if (f.w < 640 || f.h < 400) return -99;
+  const title = norm(f.title.replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, ''));
+  const cats = norm(f.cats.replace(/\|/g, ' / '));
+  const text = title + ' ' + cats;
+  const why = [];
+  let s = ctx.prior[f.source] || 0;
+
+  for (const [re, pts, tag] of QUALITY) if (re.test(f.cats)) { s += pts; why.push(tag); }
+
+  const r = f.w / f.h;
+  if (r >= 1.3 && r <= 1.85) s += 2; else if (r >= 1.1 && r <= 2.3) s += 1; else if (r < 0.9) s -= 2.5; else if (r > 2.6) s -= 2;
+  if (f.w >= 3000) s += 1.5; else if (f.w >= 2000) s += 1; else if (f.w < 1000) s -= 2;
+
+  if (NOT_PHOTO.test(title) || /\b(maps|drawings|paintings|engravings|lithographs|postcards|coats of arms)\b/.test(cats)) s -= 12;
+  if (DETAIL.test(title)) s -= 5;
+  if (STATUE.test(title) && !ctx.isStatue) s -= 4;
+  if (INTERIOR.test(title) || /\binteriors? of\b/.test(cats)) s -= ctx.indoorOk ? 1 : 4;
+  if (EVENT.test(title)) s -= 3;
+  if (WORKS.test(text)) s -= 4;
+  if (OLD.test(cats)) s -= 5;
+  const year = Number((f.date.match(/\b(1[89]\d\d|20\d\d)\b/) || [])[1]);
+  if (year && year < 1990) s -= 5; else if (year >= 2012) s += 0.5;
+  if (SCENIC.test(title)) s += 1.5;
+
+  const tHit = ctx.toks.some(k => title.includes(k)), cHit = ctx.toks.some(k => cats.includes(k));
+  const inCat = ctx.cat && f.cats.split('|').some(c => norm(c) === norm(ctx.cat));
+  if (tHit) s += 3; else if (inCat) s += 2.5; else if (cHit) s += 1.5;
+  if (f.source === 'search' && !tHit && !cHit && !inCat) return -99;
+
+  if (f.c && Number.isFinite(ctx.lat)) {
+    const d = km(ctx.lat, ctx.lon, f.c.lat, f.c.lon);
+    if (d > ctx.maxKm) return -99;
+    if (d > ctx.maxKm * 0.4) s -= 1;
+  }
+  f.why = why;
+  return s;
+}
+
+function best(cands, ctx) {
+  const seen = new Set(), ranked = [];
+  for (const f of cands) {
+    if (!f || seen.has(f.title)) continue;
+    seen.add(f.title);
+    const sc = score(f, ctx);
+    if (sc > -50) ranked.push({ ...f, score: Math.round(sc * 10) / 10 });
+  }
+  ranked.sort((a, b) => b.score - a.score);
+  return ranked;
+}
+
+const out = f => ({
+  image: f.url, imageSource: f.source, imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(f.title.replace(/ /g, '_')),
+  imageBy: [f.by, f.license].filter(Boolean).join(' · ').slice(0, 120), imageScore: f.score, imgV: 3
+});
+
+/**
+ * Best photo for a stop. s: { name, wiki, q, lat, lon, wikidata, kind, image }.
+ * Returns { image, imageSource, imagePage, imageBy, imageScore, imgV } or null.
+ */
+async function bestPhoto(s, { debug = false } = {}) {
+  const q = String(s.q || '');
+  const city = q.split(',').slice(1).join(' ').replace(/\s+/g, ' ').trim();
+  const latin = [...new Set([s.wiki, q.split(',')[0], s.name].map(x => String(x || '').replace(/\s*\(.*\)$/, '').trim()).filter(x => x && /[a-z]/i.test(x)))];
+  const toks = [...new Set([...latin, s.name].flatMap(tokens))];
+  const lat = Number(s.lat), lon = Number(s.lon);
+  const eats = EATS.has(s.kind);
+  const ctx = {
+    toks, lat, lon, maxKm: s.wide ? 25 : 3,
+    isStatue: /\b(statue|monument|memorial|sculpture|fountain)\b/i.test(latin.join(' ')),
+    indoorOk: eats || /museum|church|cathedral|gallery|library|basilica|mosque|synagogue|theatre|theater|hall|market/i.test(latin.join(' ') + ' ' + (s.kind || '')),
+    prior: { p18: 2.5, lead: 2, cat: 1, search: 0 }, cat: null
+  };
+  const name = latin[0] || s.name;
+  const term = `${name}${city && !norm(name).includes(norm(city)) ? ' ' + city : ''}`.replace(/["]/g, '');
+
+  const [p18, cat, hits, rated] = await Promise.all([
+    s.wikidata ? claim(s.wikidata, 'P18').catch(() => null) : null,
+    s.wikidata ? claim(s.wikidata, 'P373').catch(() => null) : null,
+    toks.length ? search(`${term} filetype:bitmap`, 20).catch(() => []) : [],
+    toks.length && !eats ? search(`${term} filetype:bitmap incategory:Quality_images|Featured_pictures_on_Wikimedia_Commons`, 12).catch(() => []) : []
+  ]);
+  ctx.cat = cat;
+  const lead = commonsFile(s.image);
+  const named = [p18 && 'File:' + p18, lead && 'File:' + lead].filter(Boolean);
+  const [fixed, inCat] = await Promise.all([
+    named.length ? files({ titles: [...new Set(named)].join('|') }).catch(() => []) : [],
+    cat ? search(`incategory:"${cat.replace(/"/g, '')}" filetype:bitmap`, 30).catch(() => []) : []
+  ]);
+  const p18Title = p18 && norm('File:' + p18), leadTitle = lead && norm('File:' + lead);
+  const cands = [
+    ...fixed.map(f => ({ ...f, source: norm(f.title) === p18Title ? 'p18' : norm(f.title) === leadTitle ? 'lead' : 'p18' })),
+    ...inCat.map(f => ({ ...f, source: 'cat' })),
+    ...rated.map(f => ({ ...f, source: 'search' })),
+    ...hits.map(f => ({ ...f, source: 'search' }))
+  ];
+  const ranked = best(cands, ctx);
+  if (debug) return { term, cat, p18, lead, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
+  const top = ranked[0];
+  if (!top || top.score < (top.source === 'search' ? 1 : -3)) return null;
+  return out(top);
+}
+
+/** Most beautiful wide photo of a whole city or region, for trip covers. d: { name, country, lat, lon, wikidata } */
+async function destPhoto(d, { debug = false } = {}) {
+  const name = String(d.name || '').trim();
+  if (!name || !/[a-z]/i.test(name)) return null;
+  const lat = Number(d.lat), lon = Number(d.lon);
+  const ctx = { toks: tokens(name).length ? tokens(name) : [norm(name)], lat, lon, maxKm: 30, isStatue: false, indoorOk: false, prior: { p18: 2, lead: 1, cat: 0, search: 0 }, cat: null };
+  const country = String(d.country || '').trim();
+  if (!d.wikidata) {
+    try {
+      const w = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'pageprops', ppprop: 'wikibase_item', titles: name, origin: '*' }), { timeout: 4000 });
+      d = { ...d, wikidata: w.query?.pages?.[0]?.pageprops?.wikibase_item || null };
+    } catch {}
+  }
+  const [p18, rated, views] = await Promise.all([
+    d.wikidata ? claim(d.wikidata, 'P18').catch(() => null) : null,
+    search(`${name} ${country} filetype:bitmap incategory:Quality_images|Featured_pictures_on_Wikimedia_Commons`, 30).catch(() => []),
+    search(`${name} (panorama OR skyline OR view OR aerial) filetype:bitmap`, 20).catch(() => [])
+  ]);
+  const fixed = p18 ? await files({ titles: 'File:' + p18 }).catch(() => []) : [];
+  const cands = [...fixed.map(f => ({ ...f, source: 'p18' })), ...rated.map(f => ({ ...f, source: 'search' })), ...views.map(f => ({ ...f, source: 'search' }))];
+  // A city cover should show the city: favour wide views, drop single buildings' interiors and close-ups.
+  const ranked = best(cands, ctx).map(f => ({ ...f, score: f.score + (SCENIC.test(norm(f.title)) ? 2 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) })).sort((a, b) => b.score - a.score);
+  if (debug) return { p18, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why })) };
+  const top = ranked[0];
+  if (!top || top.score < 2) return null;
+  return out(top);
+}
+
+module.exports = { bestPhoto, destPhoto, commonsFile };

@@ -21,17 +21,29 @@ module.exports = async function handler(req, res) {
     if (!memoryLimit(ipKey(req) + ':photos', 30, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 24)
-      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20) }))
+      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20), image: /^https:\/\/upload\.wikimedia\.org\//.test(x.image || '') ? String(x.image).slice(0, 400) : null }))
       .filter(x => x.id && x.name && x.lat != null && x.lon != null);
     await geo.enrichImages(items, { budgetMs: 9000 });
     const photos = {};
-    items.forEach(x => { if (x.image) photos[x.id] = { image: x.image, imageSource: x.imageSource }; });
+    items.forEach(x => { if (x.imgV === 3) photos[x.id] = { image: x.image || null, imageSource: x.imageSource || null, imagePage: x.imagePage || null, imageBy: x.imageBy || null, imgV: 3 }; });
     return send(res, 200, { photos });
   }
   if (req.method !== 'GET') return fail(res, 405, 'METHOD', 'GET only');
   if (!memoryLimit(ipKey(req) + ':search', 120, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
   const type = q(req, 'type');
   try {
+    if (type === 'destphoto') {
+      const name = String(q(req, 'name') || '').trim().slice(0, 80);
+      if (name.length < 2) return send(res, 200, { photo: null });
+      const photo = await require('./_lib/photos').destPhoto({ name, country: String(q(req, 'country') || '').slice(0, 60), lat: geo.num(q(req, 'lat')), lon: geo.num(q(req, 'lon')), wikidata: /^Q\d+$/.test(q(req, 'wikidata') || '') ? q(req, 'wikidata') : null }).catch(() => null);
+      return send(res, 200, { photo }, { 'cache-control': 's-maxage=604800, stale-while-revalidate=2592000' });
+    }
+    if (type === 'xdiag' && process.env.VERCEL_ENV !== 'production') {
+      const P = require('./_lib/photos');
+      const list = JSON.parse(q(req, 'items') || '[]');
+      const outp = await Promise.all(list.map(x => (x.dest ? P.destPhoto(x, { debug: true }) : P.bestPhoto(x, { debug: true })).then(r => ({ n: x.name, r })).catch(e => ({ n: x.name, e: String(e) }))));
+      return send(res, 200, { outp });
+    }
     if (type === 'city') {
       const term = String(q(req, 'q') || '').trim().slice(0, 60);
       if (term.length < 2) return send(res, 200, { results: [] });
