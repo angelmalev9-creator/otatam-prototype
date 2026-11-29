@@ -271,17 +271,18 @@ async function wikidataNearby(dest, radiusKm, limit) {
 const WIKI_SKIP = /\b(sovereign state|historical state|former state|country in|organi[sz]ation|news outlet|media outlet|agency|institute|political party|broadcaster|radio station|newspaper|uprising|battle of|siege|riot|protests?|massacre|terrorist attack|disaster|flood|election|festival|history of|treaty|cadastral|administrative|district|neighbou?rhood|municipality|borough|street in|avenue|metro station|railway station|tram stop|bus station|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office building|residential|stadium|arena|constituency|village|town in|city in|capital of|airport|road|highway|motorway)\b/i;
 const WIKI_KIND = [[/museum|gallery/i, 'museum'], [/church|cathedral|basilica|monastery|synagogue|mosque|temple|chapel|abbey/i, 'sight'], [/park|garden|forest|zoo/i, 'park'], [/castle|palace|fortress|tower|bridge|monument|memorial|gate|square|clock|ruins/i, 'sight'], [/viewpoint|lookout|hill/i, 'viewpoint'], [/market/i, 'food'], [/theatre|theater|opera|concert/i, 'experience'], [/beach/i, 'beach']];
 async function wikiNearby(dest, radiusKm = 6, limit = 60) {
-  // Wikipedia returns the nearest articles first, so search from the centre and four points around it.
-  const off = Math.min(3, radiusKm * 0.5) / 111;
+  // Wikipedia returns the nearest articles first, so search a 3×3 grid around the centre.
+  const off = Math.min(1.6, radiusKm / 3) / 111;
   const lonOff = off / Math.max(0.2, Math.cos(dest.lat * Math.PI / 180));
-  const centres = [[0, 0], [off, 0], [-off, 0], [0, lonOff], [0, -lonOff]].map(([a, b]) => [dest.lat + a, dest.lon + b]);
+  const centres = [];
+  for (const a of [-1, 0, 1]) for (const b of [-1, 0, 1]) centres.push([dest.lat + a * off, dest.lon + b * lonOff]);
   const byId = new Map();
   const add = p => {
     const prev = byId.get(p.pageid) || {};
     byId.set(p.pageid, { ...prev, ...p, pageviews: { ...(prev.pageviews || {}), ...(p.pageviews || {}) }, coordinates: p.coordinates || prev.coordinates, thumbnail: p.thumbnail || prev.thumbnail, description: p.description || prev.description, pageprops: p.pageprops || prev.pageprops });
   };
   await Promise.all(centres.map(async ([la, lo]) => {
-    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|description|info|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', origin: '*' };
+    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.round(Math.min(10000, radiusKm * 1000))), ggslimit: '80', prop: 'coordinates|pageimages|description|info|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', origin: '*' };
     let cont = {};
     for (let i = 0; i < 4; i++) {
       let d;
