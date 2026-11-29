@@ -302,7 +302,7 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
     if (!desc || !p.thumbnail || views < 6000) continue;
     const kind = (WIKI_KIND.find(([re]) => re.test(desc) || re.test(p.title)) || [, 'sight'])[1];
     const img = p.thumbnail?.source && !BAD_IMAGE.test(p.thumbnail.source) ? p.thumbnail.source : null;
-    items.push({ name: p.title.replace(/\s*\(.*\)$/, ''), lat: c.lat, lon: c.lon, kind, wiki: p.title, wikidata: p.pageprops?.wikibase_item || null, image: img, summary: desc, popularity: Math.round(views / 2000), views });
+    items.push({ name: p.title.replace(/\s*\(.*\)$/, ''), lat: c.lat, lon: c.lon, kind, wiki: p.title, wikidata: p.pageprops?.wikibase_item || null, image: img, summary: desc, popularity: 0, views });
   }
   items.sort((a, b) => b.views - a.views);
   return items.slice(0, limit);
