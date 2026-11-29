@@ -445,4 +445,4 @@ async function enrichImages(stops, { budgetMs = 7000 } = {}) {
   return stops;
 }
 
-module.exports = { CAPITALS, wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };
+module.exports = { overpass, CAPITALS, wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };

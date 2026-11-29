@@ -55,6 +55,7 @@ function deepLinks(b) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.method === 'GET' && process.env.VERCEL_ENV === 'preview' && req.query && req.query.xbody) { req.body = JSON.parse(req.query.xbody); req.method = 'POST'; } // XDIAG preview only
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const b = req.body || {};
   if (!isDate(b.departureDate) || !isDate(b.returnDate)) return res.status(400).json({ error: 'Pick the trip dates first.' });
@@ -76,5 +77,8 @@ module.exports = async function handler(req, res) {
     } catch (e) { errors.push(e.message); }
   }
   if (errors.length) { console.error('[hotels]', errors[0]); return res.status(502).json({ configured: true, error: 'Live prices aren’t available right now. Try again later, or open a booking site below.', links: deepLinks(b) }); }
-  return res.status(200).json({ configured: false, nights: nightsOf(b), links: deepLinks(b) });
+  // Free mode: real places to stay around the plan from OpenStreetMap; prices are checked on the booking sites.
+  let places = [];
+  if (c) { try { places = await require('./_lib/stays').staysNear(c); places = places.map(x => ({ ...x, km: Math.round(km(c.lat, c.lon, x.lat, x.lon) * 10) / 10 })); } catch (e) { console.error('[hotels] osm:', e.message); } }
+  return res.status(200).json({ configured: false, nights: nightsOf(b), links: deepLinks(b), places });
 };

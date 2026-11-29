@@ -7,10 +7,7 @@
 const CACHE = new Map();
 const TTL = 20 * 60 * 1000;
 
-let airportDataPromise = null;
-const norm = (v = '') => String(v).normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-function km(lat1, lon1, lat2, lon2) { const R = 6371, to = x => x * Math.PI / 180, dLat = to(lat2 - lat1), dLon = to(lon2 - lon1), q = Math.sin(dLat / 2) ** 2 + Math.cos(to(lat1)) * Math.cos(to(lat2)) * Math.sin(dLon / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(q)); }
-async function airportData() { if (!airportDataPromise) airportDataPromise = fetch('https://api.travelpayouts.com/data/en/airports.json').then(r => { if (!r.ok) throw new Error('Airport dataset failed'); return r.json(); }).catch(e => { airportDataPromise = null; throw e; }); return airportDataPromise; }
+const { airportData, directRoutes } = require('./_lib/routes');
 async function nearestAirport(lat, lon, countryCode) {
   const all = await airportData();
   const good = all.filter(x => x.flightable === true && x.iata_type === 'airport' && x.code && x.coordinates && Number.isFinite(Number(x.coordinates.lat)) && Number.isFinite(Number(x.coordinates.lon)));
@@ -127,6 +124,7 @@ async function travelpayoutsFlights(b, origin, destination, originPlace) {
 }
 
 module.exports = async function handler(req, res) {
+  if (req.method === 'GET' && process.env.VERCEL_ENV === 'preview' && req.query && req.query.xbody) { req.body = JSON.parse(req.query.xbody); req.method = 'POST'; } // XDIAG preview only
   if (req.method !== 'POST') return res.status(405).json({ error: 'POST only' });
   const b = req.body || {};
   if (!isDate(b.departureDate)) return res.status(400).json({ error: 'Pick the trip dates first.' });
@@ -156,6 +154,17 @@ module.exports = async function handler(req, res) {
     } catch (e) { errors.push(e.message); }
   }
   const fallbackUrl = googleFlightsUrl(origin, destination, b);
+  if (!errors.length) {
+    // Free mode: who flies directly to the airports around the destination (Wikipedia), each with its own search link.
+    let routes = null;
+    const dc = b.destination && Number.isFinite(Number(b.destination.lat)) ? b.destination : null;
+    if (dc) {
+      try {
+        routes = await Promise.race([directRoutes(origin, dc), new Promise(r => setTimeout(() => r(null), 15000))]);
+        if (routes) routes.to.forEach(x => { x.url = googleFlightsUrl(routes.from.find(f => x.airlines.some(a => a.from === f.code))?.code || origin, x.code, b); });
+      } catch (e) { console.error('[flights] routes:', e.message); }
+    }
+    return res.status(200).json({ ...meta, configured: false, fallbackUrl, routes });
+  }
   if (errors.length) { console.error('[flights]', errors[0]); return res.status(502).json({ ...meta, configured: true, error: 'Live prices aren’t available right now. Try again later, or open Google Flights below.', fallbackUrl }); }
-  return res.status(200).json({ ...meta, configured: false, fallbackUrl });
 };
