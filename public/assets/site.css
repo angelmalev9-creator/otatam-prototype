@@ -269,7 +269,6 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
   .how-vis{height:288px}
   .checks b{font-size:14px}
   .pricing-cards{grid-template-columns:1fr}
-  .compare th,.compare td{padding:12px 10px;font-size:14.5px}
   .nav .hide-sm{display:none}
 }
 
@@ -282,4 +281,11 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
   .hv-slides img{transition:opacity 1.6s ease!important}
   .checks li.drop{display:none}
   .checks .wait{display:none}
+}
+
+@media(max-width:360px){
+  .plan-form{grid-template-columns:1fr}
+  .plan-form .select{border-top:1px solid var(--line)}
+  .plan-form .btn{width:100%}
+  .final-in{padding:24px 14px}
 }

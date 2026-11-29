@@ -395,6 +395,7 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .wiz h1{font-size:27px}
   .wiz-nav{position:sticky;bottom:0;z-index:20;margin:0 -16px;padding:14px 16px calc(14px + env(safe-area-inset-bottom));background:linear-gradient(180deg,rgba(245,247,243,0),var(--paper) 26%);flex-wrap:nowrap;align-self:end}
   .wiz-nav .spacer{display:none}
+  .wiz>[data-body]{align-content:start}
   .wiz-nav [data-back]{width:52px;padding:0;flex:none}
   .wiz-nav [data-back] .lbl{display:none}
   .wiz-nav [data-next],.wiz-nav [data-gen]{flex:1}
