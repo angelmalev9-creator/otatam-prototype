@@ -653,5 +653,10 @@ window.OT.BG = {
 "Jerónimos Monastery": "Манастирът Жеронимуш",
 "Belém Tower": "Кулата Белем",
 "Pena Palace": "Дворецът Пена",
-"Pick a destination": "Изберете дестинация"
+"Pick a destination": "Изберете дестинация",
+"Previous month": "Предишен месец",
+"Next month": "Следващ месец",
+"Choose a date": "Изберете дата",
+"Pick a date": "Изберете дата",
+"Your trip": "Вашето пътуване"
 };

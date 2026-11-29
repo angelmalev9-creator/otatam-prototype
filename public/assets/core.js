@@ -218,6 +218,121 @@
   };
 
   /* ---------- modal ---------- */
+  /* ---------- Calendar in the OTATAM style (replaces the browser's date picker) ---------- */
+  const esc = (...a) => OT.esc(...a), t = (...a) => OT.t(...a);
+  const isoOf = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const dateOf = s => { const [y, m, d] = String(s).split('-').map(Number); return new Date(y, (m || 1) - 1, d || 1); };
+  // Renders an inline month calendar. o: { value, min, max, span, months, onPick }
+  OT.calendar = (el, o = {}) => {
+    o = Object.assign({ span: 1, months: 1 }, o);
+    let view = dateOf(o.value || o.min || OT.today()); view.setDate(1);
+    let focusIso = o.value || OT.today();
+    const fmt = (opts, d) => new Intl.DateTimeFormat(OT.locale(), opts).format(d);
+    const monthTitle = d => { const s = fmt({ month: 'long', year: 'numeric' }, d).replace(/\s*г\.?$/, ''); return s.charAt(0).toUpperCase() + s.slice(1); };
+    const draw = () => {
+      const wd = Array.from({ length: 7 }, (_, i) => fmt({ weekday: 'short' }, new Date(2024, 0, 1 + i)));
+      const start = o.value ? dateOf(o.value) : null;
+      const end = start ? new Date(start.getFullYear(), start.getMonth(), start.getDate() + Math.max(1, o.span) - 1) : null;
+      const min = o.min ? dateOf(o.min) : null, max = o.max ? dateOf(o.max) : null;
+      const today = OT.today();
+      const canPrev = !min || new Date(view.getFullYear(), view.getMonth(), 0) >= min;
+      let html = `<div class="cal-nav"><button type="button" class="cal-arrow" data-cal-nav="-1" aria-label="${esc(t('Previous month'))}"${canPrev ? '' : ' disabled'}>${OT.icon('left')}</button><button type="button" class="cal-arrow" data-cal-nav="1" aria-label="${esc(t('Next month'))}">${OT.icon('right')}</button></div><div class="cal-months">`;
+      for (let k = 0; k < o.months; k++) {
+        const m0 = new Date(view.getFullYear(), view.getMonth() + k, 1);
+        const y = m0.getFullYear(), mo = m0.getMonth(), dim = new Date(y, mo + 1, 0).getDate(), lead = (m0.getDay() + 6) % 7;
+        html += `<div class="cal-month"><div class="cal-title" aria-live="polite">${esc(monthTitle(m0))}</div><div class="cal-grid" role="grid" aria-label="${esc(monthTitle(m0))}">${wd.map(w => `<span class="cal-wd" aria-hidden="true">${esc(w)}</span>`).join('')}${'<span class="cal-c"></span>'.repeat(lead)}`;
+        for (let d = 1; d <= dim; d++) {
+          const day = new Date(y, mo, d), iso = isoOf(day), dow = (day.getDay() + 6) % 7;
+          const dis = (min && day < min) || (max && day > max);
+          const inR = start && day >= start && day <= end, isS = start && +day === +start, isE = end && +day === +end;
+          const cls = ['cal-c', inR && 'in', isS && 's', isE && 'e', inR && (dow === 0 || d === 1) && 'rs', inR && (dow === 6 || d === dim) && 're', iso === today && 'today', dis && 'dis'].filter(Boolean).join(' ');
+          html += `<span class="${cls}" role="gridcell"><button type="button" class="cal-d" data-iso="${iso}" tabindex="${iso === focusIso ? 0 : -1}" aria-label="${esc(fmt({ weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }, day))}" aria-pressed="${!!inR}"${dis ? ' disabled' : ''}>${d}</button></span>`;
+        }
+        html += '</div></div>';
+      }
+      el.innerHTML = html + '</div>';
+      el.classList.add('cal');
+      el.style.setProperty('--months', o.months);
+    };
+    const showFocus = () => {
+      const f = dateOf(focusIso), first = new Date(view.getFullYear(), view.getMonth(), 1), last = new Date(view.getFullYear(), view.getMonth() + o.months, 0);
+      if (f < first || f > last) { view = new Date(f.getFullYear(), f.getMonth() - (f > last ? o.months - 1 : 0), 1); }
+      draw();
+      const b = el.querySelector(`[data-iso="${focusIso}"]`); if (b) b.focus();
+    };
+    el.onclick = e => {
+      const nav = e.target.closest('[data-cal-nav]');
+      if (nav) { view = new Date(view.getFullYear(), view.getMonth() + Number(nav.dataset.calNav), 1); draw(); return; }
+      const b = e.target.closest('[data-iso]');
+      if (b && !b.disabled) { o.value = focusIso = b.dataset.iso; draw(); const nb = el.querySelector(`[data-iso="${focusIso}"]`); if (nb) nb.focus(); if (o.onPick) o.onPick(o.value); }
+    };
+    el.onkeydown = e => {
+      const b = e.target.closest('[data-iso]'); if (!b) return;
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
+      const f = dateOf(focusIso);
+      if (step) { e.preventDefault(); f.setDate(f.getDate() + step); }
+      else if (e.key === 'PageUp' || e.key === 'PageDown') { e.preventDefault(); f.setMonth(f.getMonth() + (e.key === 'PageUp' ? -1 : 1)); }
+      else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); f.setDate(f.getDate() + (e.key === 'Home' ? -((f.getDay() + 6) % 7) : 6 - (f.getDay() + 6) % 7)); }
+      else return;
+      if (o.min && f < dateOf(o.min)) return;
+      focusIso = isoOf(f); showFocus();
+    };
+    draw();
+    return {
+      set(v) { o.value = focusIso = v; view = dateOf(v); view.setDate(1); draw(); },
+      span(n) { o.span = n; draw(); },
+      months(n) { if (n !== o.months) { o.months = n; draw(); } },
+      focus() { showFocus(); }
+    };
+  };
+  // Opens the calendar next to a field (a bottom sheet on phones).
+  OT.pickDate = (anchor, { value, min, onPick }) => {
+    document.querySelectorAll('.cal-pop').forEach(p => p.remove());
+    const sheet = matchMedia('(max-width: 640px)').matches;
+    const pop = document.createElement('div');
+    pop.className = 'cal-pop' + (sheet ? ' sheet' : '');
+    pop.innerHTML = `<div class="cal-pop-in" role="dialog" aria-modal="${sheet}" aria-label="${esc(t('Choose a date'))}"><div class="cal-host"></div><div class="cal-foot"><button type="button" class="btn btn-line btn-sm" data-today>${esc(t('Today'))}</button><button type="button" class="btn btn-sm" data-close>${esc(t('Close'))}</button></div></div>`;
+    document.body.appendChild(pop);
+    const box = pop.firstElementChild;
+    const close = () => { pop.remove(); removeEventListener('resize', close); document.removeEventListener('keydown', onKey, true); document.removeEventListener('pointerdown', onDown, true); anchor.focus(); };
+    const place = () => {
+      if (sheet) return;
+      const r = anchor.getBoundingClientRect(), h = box.offsetHeight, w = box.offsetWidth;
+      const below = innerHeight - r.bottom > h + 12 || r.top < h + 12;
+      box.style.top = Math.round(below ? r.bottom + 8 : r.top - h - 8) + 'px';
+      box.style.left = Math.round(Math.max(12, Math.min(r.left, innerWidth - w - 12))) + 'px';
+    };
+    const cal = OT.calendar(pop.querySelector('.cal-host'), { value, min, onPick: v => { onPick(v); close(); } });
+    pop.querySelector('[data-today]').onclick = () => { onPick(OT.today()); close(); };
+    pop.querySelector('[data-close]').onclick = close;
+    const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    const onDown = e => { if (!box.contains(e.target) && e.target !== anchor && !anchor.contains(e.target)) close(); };
+    document.addEventListener('keydown', onKey, true);
+    document.addEventListener('pointerdown', onDown, true);
+    addEventListener('resize', close);
+    place(); cal.focus();
+    return close;
+  };
+  // Every <input type="date"> becomes a field that opens the OTATAM calendar.
+  OT.enhanceDate = inp => {
+    if (inp.dataset.cal) return;
+    inp.dataset.cal = '1';
+    const min = inp.getAttribute('min');
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'input date-btn';
+    btn.style.cssText = inp.style.cssText;
+    btn.setAttribute('aria-haspopup', 'dialog');
+    const show = () => { btn.innerHTML = `${OT.icon('calendar')}<span>${inp.value ? esc(OT.date(inp.value, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })) : `<em>${esc(t('Pick a date'))}</em>`}</span>${OT.icon('down', 'chev')}`; };
+    inp.type = 'hidden';
+    inp.after(btn);
+    show();
+    btn.onclick = () => OT.pickDate(btn, { value: inp.value, min, onPick: v => { inp.value = v; show(); inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); } });
+  };
+  const enhanceAll = root => root.querySelectorAll && root.querySelectorAll('input[type="date"]:not([data-cal])').forEach(OT.enhanceDate);
+  new MutationObserver(list => list.forEach(m => m.addedNodes.forEach(n => n.nodeType === 1 && (n.matches('input[type="date"]') ? OT.enhanceDate(n) : enhanceAll(n))))).observe(document.documentElement, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', () => enhanceAll(document));
+
   OT.modal = function (html, { wide = false, onClose, label = '' } = {}) {
     const back = document.createElement('div');
     back.className = 'modal-back';

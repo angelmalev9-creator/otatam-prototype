@@ -312,19 +312,30 @@
 
     function stepWhen(body) {
       body.innerHTML = `<h1>${esc(t('When, and for how long?'))}</h1><p class="sub">${esc(t('Dates let OTATAM check the weather for each day of your trip.'))}</p>
-        <div class="row" style="gap:18px;align-items:flex-end">
-          <label class="field"><span>${esc(t('First day'))}</span><input class="input" type="date" id="wStart" value="${esc(W.startDate)}" min="${OT.today()}" style="min-height:54px"></label>
-          <div class="field"><span>${esc(t('Length'))}</span><div class="stepper"><button type="button" data-d="-1" aria-label="${esc(t('Fewer days'))}">−</button><output>${esc(OT.pl(W.days, 'day'))}</output><button type="button" data-d="1" aria-label="${esc(t('More days'))}">+</button></div></div>
+        <div class="when">
+          <div class="when-cal" data-cal></div>
+          <div class="when-side">
+            <div class="field"><span>${esc(t('Length'))}</span><div class="stepper"><button type="button" data-d="-1" aria-label="${esc(t('Fewer days'))}">−</button><output>${esc(OT.pl(W.days, 'day'))}</output><button type="button" data-d="1" aria-label="${esc(t('More days'))}">+</button></div></div>
+            <div class="when-sum" aria-live="polite"></div>
+          </div>
         </div>
         <p class="hint" data-limit></p>`;
+      const wide = () => matchMedia('(min-width: 760px)').matches;
+      const cal = OT.calendar($('[data-cal]', body), { value: W.startDate, min: OT.today(), span: W.days, months: wide() ? 2 : 1, onPick: v => { W.startDate = v; upd(); } });
+      const onResize = () => { if (!body.isConnected) return removeEventListener('resize', onResize); cal.months(wide() ? 2 : 1); };
+      addEventListener('resize', onResize);
       const upd = () => {
         $('output', body).textContent = OT.pl(W.days, 'day');
+        cal.span(W.days);
+        const end = new Date(W.startDate + 'T12:00:00'); end.setDate(end.getDate() + W.days - 1);
+        const endIso = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+        const f = iso => OT.date(iso, { weekday: 'short', day: 'numeric', month: 'short' });
+        $('.when-sum', body).innerHTML = `<small>${esc(t('Your trip'))}</small><b>${esc(f(W.startDate))}${W.days > 1 ? ` <i>→</i> ${esc(f(endIso))}` : ''}</b><span>${esc(OT.pl(W.days, 'day'))}</span>`;
         const h = $('[data-limit]', body);
         if (W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays }) : t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }))}`;
         else h.textContent = '';
       };
       $$('[data-d]', body).forEach(b => b.onclick = () => { W.days = Math.max(1, Math.min(14, W.days + Number(b.dataset.d))); upd(); });
-      $('#wStart', body).onchange = e => { W.startDate = e.target.value || W.startDate; };
       upd();
     }
 
