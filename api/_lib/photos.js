@@ -196,6 +196,9 @@ async function destPhoto(d, { debug = false } = {}) {
   // titled views qualify, and wide landscape frames win.
   const ranked = best(cands, ctx)
     .filter(f => f.source === 'p18' || f.why.length || CITY_VIEW.test(norm(f.title)))
+    // Same-named places elsewhere (Varna in Bulgaria and in Italy): a photo must be located near the city,
+    // or name the country when it carries no location.
+    .filter(f => f.source === 'p18' || f.c || (country && norm(f.title + ' ' + f.cats).includes(norm(country))))
     .map(f => {
       const tt = norm(f.title), far = f.c && Number.isFinite(lat) && km(lat, lon, f.c.lat, f.c.lon) > (d.wide ? 40 : 7);
       return { ...f, score: f.score + (CITY_VIEW.test(tt) ? 4 : 0) - (ONE_BUILDING.test(tt) && !CITY_VIEW.test(tt) ? 4 : 0) - (REGION.test(tt) ? 4 : 0) - (far ? 5 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) };

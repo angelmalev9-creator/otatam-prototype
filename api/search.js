@@ -34,8 +34,15 @@ module.exports = async function handler(req, res) {
   try {
     if (type === 'destphoto') {
       let name = String(q(req, 'name') || '').trim().slice(0, 80), country = String(q(req, 'country') || '').slice(0, 60);
-      const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
+      let lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
       if (name.length < 2) return send(res, 200, { photo: null });
+      if (lat == null || lon == null) {
+        // Without a position, photos of a same-named town elsewhere could slip in, so locate the city first.
+        const top = (await geo.citySuggest(name, /[a-z]/i.test(name) ? 'en' : 'bg').catch(() => []))[0];
+        if (!top) return send(res, 200, { photo: null });
+        lat = top.lat; lon = top.lon;
+        if (!country && /[a-z]/i.test(top.country || '')) country = top.country;
+      }
       if (!/[a-z]/i.test(name)) {
         // Commons is searched in English: "Прага" → "Prague" through the Wikipedia article's English link.
         let en = null;
