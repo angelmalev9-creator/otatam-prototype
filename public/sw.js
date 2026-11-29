@@ -9,7 +9,7 @@ self.addEventListener('fetch', e => {
   const url = new URL(req.url);
   if (url.origin !== location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/_vercel/')) return;
   if (req.mode === 'navigate') {
-    e.respondWith(fetch(req).then(r => { if (url.pathname === '/app' || url.pathname.startsWith('/app/') || url.pathname.startsWith('/t/')) { const copy = r.clone(); caches.open(CACHE).then(c => c.put('/app', copy)); } return r; })
+    e.respondWith(fetch(req).then(r => { if (r.ok && r.headers.get('content-type')?.includes('text/html') && (url.pathname === '/app' || url.pathname.startsWith('/app/') || url.pathname.startsWith('/t/'))) { const copy = r.clone(); caches.open(CACHE).then(c => c.put('/app', copy)); } return r; })
       .catch(() => caches.match(url.pathname.startsWith('/t/') || url.pathname.startsWith('/app') ? '/app' : req).then(r => r || caches.match('/app'))));
     return;
   }
