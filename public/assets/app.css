@@ -84,7 +84,32 @@
 .gen-steps li.done{color:var(--ink-2)}
 .gen-steps li.done i{background:var(--brand);border-color:var(--brand);color:#fff;animation:none}
 .gen-steps li.done i svg{width:13px;height:13px}
-.gen .line-map .tline-track:before{animation-duration:6s}
+/* Destination photo tiles (wizard + empty dashboard) */
+.dest-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;width:100%}
+.dest-tile{position:relative;height:124px;border:0;padding:0;border-radius:20px;overflow:hidden;background:var(--paper-2);color:#fff;text-align:left;isolation:isolate}
+.dest-tile img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .6s var(--ease)}
+.dest-tile:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,24,19,0) 40%,rgba(10,24,19,.66))}
+.dest-tile span{position:absolute;left:13px;right:10px;bottom:10px;z-index:1;line-height:1.2}
+.dest-tile b{display:block;font-size:16px;font-weight:700;letter-spacing:-.01em}
+.dest-tile small{display:block;font-size:12.5px;opacity:.9}
+.dest-tile:hover img,.dest-tile:focus-visible img{transform:scale(1.06)}
+.picked-photo{margin:0;position:relative;height:220px;border-radius:24px;overflow:hidden;background:var(--paper-2);animation:fade .5s}
+.picked-photo img{width:100%;height:100%;object-fit:cover;animation:slowzoom 18s linear both}
+.picked-photo figcaption{position:absolute;right:12px;bottom:10px;font-size:11.5px}
+.picked-photo figcaption a{color:#fff;text-shadow:0 1px 6px rgba(0,0,0,.6);text-decoration:none}
+@keyframes slowzoom{from{transform:scale(1)}to{transform:scale(1.1)}}
+
+/* Generating screen */
+.gen-hero{position:relative;min-height:200px;border-radius:28px;overflow:hidden;display:grid;align-items:end;padding:26px;background:linear-gradient(135deg,var(--brand-soft),#f3f7e6);isolation:isolate}
+.gen-img{position:absolute;inset:0;z-index:-2}
+.gen-img img{width:100%;height:100%;object-fit:cover;animation:slowzoom 30s linear both,fade 1s}
+.gen-hero.has-photo{min-height:300px}
+.gen-hero.has-photo:before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(180deg,rgba(10,24,19,0) 35%,rgba(10,24,19,.6))}
+.gen-hero.has-photo h1{color:#fff;text-shadow:0 2px 18px rgba(0,0,0,.35)}
+.gen-hero h1{margin:0 0 6px}
+.gen-bar{position:absolute;left:0;bottom:0;height:4px;width:100%;background:var(--lime);transform-origin:left;animation:genbar 30s cubic-bezier(.1,.6,.3,1) both}
+@keyframes genbar{from{transform:scaleX(.02)}to{transform:scaleX(.92)}}
+.gen-credit{position:absolute;right:16px;top:12px;font-size:11.5px;color:#fff;text-decoration:none;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 
 /* ---------- trip workspace ---------- */
 .trip{display:grid;grid-template-rows:auto auto 1fr;min-height:calc(100vh - 68px)}
@@ -326,6 +351,13 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .upcoming .cover{min-height:180px}
 }
 @media(max-width:640px){
+  .dest-tiles{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:44%;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px;margin-right:-16px;padding-right:16px;scrollbar-width:none}
+  .dest-tiles::-webkit-scrollbar{display:none}
+  .dest-tile{height:132px;scroll-snap-align:start}
+  .picked-photo{height:180px}
+  .gen-hero{padding:20px;border-radius:24px}
+  .gen-hero.has-photo{min-height:260px}
+
   .page{padding:24px 0 90px}
   .trip-head{padding:12px 12px 10px 8px;gap:6px;flex-wrap:nowrap}
   .trip-head>div:nth-child(2){min-width:0!important}

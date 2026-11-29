@@ -19,18 +19,22 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=8">
+<link rel="icon" type="image/png" href="/favicon.png?v=9">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="preconnect" href="https://thumb.wikimedia.org">
+<link rel="preload" as="image" imagesrcset="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Positano_Sunset.JPG/960px-Positano_Sunset.JPG 960w, https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Positano_Sunset.JPG/1280px-Positano_Sunset.JPG 1280w" imagesizes="(max-width: 980px) 100vw, 560px" referrerpolicy="no-referrer">
+<script>document.documentElement.classList.add('js')</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
-<link rel="stylesheet" href="/assets/otatam.css?v=8">
-<link rel="stylesheet" href="/assets/app.css?v=8">
-<link rel="stylesheet" href="/assets/site.css?v=8">
-<script src="/assets/i18n.js?v=8"></script>
-<script src="/assets/core.js?v=8"></script>
-<script defer src="/assets/landing.js?v=8"></script>
+<link rel="stylesheet" href="/assets/otatam.css?v=9">
+<link rel="stylesheet" href="/assets/app.css?v=9">
+<link rel="stylesheet" href="/assets/site.css?v=9">
+<script src="/assets/i18n.js?v=9"></script>
+<script src="/assets/core.js?v=9"></script>
+<script src="/assets/destinations.js?v=9"></script>
+<script defer src="/assets/landing.js?v=9"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"OTATAM","applicationCategory":"TravelApplication","operatingSystem":"Web","url":"https://otatam-prod.vercel.app/","description":"AI trip planner that builds day-by-day itineraries from real, verified places, with maps, weather for your dates, budget tracking and sharing.","inLanguage":["en","bg"],"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"EUR"},{"@type":"Offer","name":"Pro monthly","price":"5.99","priceCurrency":"EUR"},{"@type":"Offer","name":"Pro yearly","price":"39","priceCurrency":"EUR"}]}
@@ -72,32 +76,71 @@
       <p class="under-form" data-t>Free. No account needed for your first plans.</p>
     </div>
 
-    <figure class="example" aria-label="Example plan: 3 days in Lisbon" data-t-aria>
-      <div class="ex-photos" aria-hidden="true">
-        <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/0/0e/1502_legte_K%C3%B6nig_Manuel_I._den_Grundstein_f%C3%BCr_das_Hieronymus_Kloster_in_Lissabon._06.jpg/500px-1502_legte_K%C3%B6nig_Manuel_I._den_Grundstein_f%C3%BCr_das_Hieronymus_Kloster_in_Lissabon._06.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" style="--c:var(--d1)">
-        <img src="https://upload.wikimedia.org/wikipedia/commons/3/37/Castelo_Sao_Jorge_Lisboa_1.JPG" alt="" loading="lazy" referrerpolicy="no-referrer" style="--c:var(--d2)">
-        <img src="https://thumb.wikimedia.org/wikipedia/commons/thumb/3/3e/Sintra_-_Palacio_da_Pena_%2820332995770%29.jpg/500px-Sintra_-_Palacio_da_Pena_%2820332995770%29.jpg" alt="" loading="lazy" referrerpolicy="no-referrer" style="--c:var(--d3)">
+    <div class="hero-visual" data-hero aria-roledescription="carousel" aria-label="Example trips" data-t-aria>
+      <div class="hv-frame">
+        <div class="hv-slides" aria-hidden="true"></div>
+        <div class="hv-shade" aria-hidden="true"></div>
+        <div class="hv-bars" role="group" aria-label="Choose an example" data-t-aria></div>
+        <div class="hv-place" aria-live="polite"></div>
       </div>
-      <header><b data-t>3 days in Lisbon</b><span data-t>What a plan looks like</span></header>
-      <div class="line-map">
-        <div class="tline" style="--c:var(--d1);--delay:.1s"><div class="tline-label" data-t>Day 1</div><div class="tline-track"><div class="station"><i></i><span>Jerónimos Monastery</span></div><div class="station"><i></i><span>Belém Tower</span></div><div class="station"><i></i><span>MAAT</span></div><div class="station"><i></i><span>Pastéis de Belém</span></div></div></div>
-        <div class="tline" style="--c:var(--d2);--delay:.45s"><div class="tline-label" data-t>Day 2</div><div class="tline-track"><div class="station"><i></i><span>São Jorge Castle</span></div><div class="station"><i></i><span>Lisbon Cathedral</span></div><div class="station"><i></i><span>Miradouro da Senhora do Monte</span></div><div class="station"><i></i><span>Time Out Market</span></div></div></div>
-        <div class="tline" style="--c:var(--d3);--delay:.8s"><div class="tline-label" data-t>Day 3</div><div class="tline-track"><div class="station"><i></i><span>Pena Palace</span></div><div class="station"><i></i><span>Quinta da Regaleira</span></div><div class="station"><i></i><span>Castle of the Moors</span></div></div></div>
-      </div>
-      <p class="ex-credit" data-t>Photos: Wikimedia Commons</p>
-    </figure>
+      <div class="hv-card"></div>
+      <p class="hv-credit"></p>
+    </div>
   </div>
+</section>
+
+<section class="dest-strip" aria-labelledby="destTitle">
+  <div class="wrap section-head">
+    <h2 class="h2" id="destTitle" data-t>Pick a place and start planning</h2>
+    <p class="lead" data-t>Tap a destination and the planner opens with it already picked.</p>
+  </div>
+  <div class="marquee" data-marquee></div>
 </section>
 
 <section class="section alt" id="how">
   <div class="wrap">
     <div class="section-head"><h2 class="h2" data-t>From a wish to a walkable plan</h2><p class="lead" data-t>OTATAM pairs an AI planner with a strict real-world check, so the plan you get is one you can actually follow.</p></div>
-    <ol class="steps">
-      <li data-n="1"><h3 data-t>You describe the trip</h3><p data-t>Destination, dates, who’s coming and what you love — in a few taps, or in your own words.</p></li>
-      <li data-n="2"><h3 data-t>AI drafts the route</h3><p data-t>Stops grouped by neighbourhood, paced for your group, each with a reason it made the cut and a local tip.</p></li>
-      <li data-n="3"><h3 data-t>We check every place</h3><p data-t>Each stop must match Wikipedia or OpenStreetMap coordinates. Anything we can’t verify is dropped before you see it.</p></li>
-      <li data-n="4"><h3 data-t>You make it yours</h3><p data-t>Drag stops between days, add your own finds, or just ask: “make day 2 rain-proof”.</p></li>
-    </ol>
+    <div class="how">
+      <article class="how-card" data-how>
+        <div class="how-vis v-ask" aria-hidden="true">
+          <img data-photo="kyoto" data-w="960" alt="" loading="lazy" referrerpolicy="no-referrer">
+          <div class="ask">
+            <div class="ask-input"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><span class="typed" data-type="Kyoto, 4 days in April"></span><i class="caret"></i></div>
+            <div class="ask-chips"><span style="--i:0" data-t>Temples</span><span style="--i:1" class="on" data-t>Food</span><span style="--i:2" class="on" data-t>Gardens</span><span style="--i:3" data-t>Slow mornings</span></div>
+          </div>
+        </div>
+        <h3 data-t>You describe the trip</h3>
+        <p data-t>Destination, dates, who’s coming and what you love — in a few taps, or in your own words.</p>
+      </article>
+      <article class="how-card" data-how>
+        <div class="how-vis v-check" aria-hidden="true">
+          <ul class="checks">
+            <li style="--i:0"><img data-spot="jeronimos" alt="" loading="lazy" referrerpolicy="no-referrer"><b>Jerónimos Monastery</b><span class="st"><em class="wait" data-t>Checking</em><em class="ok" data-t>On the map</em></span></li>
+            <li style="--i:1"><img data-spot="belem" alt="" loading="lazy" referrerpolicy="no-referrer"><b>Belém Tower</b><span class="st"><em class="wait" data-t>Checking</em><em class="ok" data-t>On the map</em></span></li>
+            <li style="--i:2" class="drop"><i class="q">?</i><b data-t>Unverified suggestion</b><span class="st"><em class="wait" data-t>Checking</em><em class="no" data-t>Removed</em></span></li>
+            <li style="--i:3"><img data-spot="pena" alt="" loading="lazy" referrerpolicy="no-referrer"><b>Pena Palace</b><span class="st"><em class="wait" data-t>Checking</em><em class="ok" data-t>On the map</em></span></li>
+          </ul>
+        </div>
+        <h3 data-t>We check every place</h3>
+        <p data-t>Each stop must match Wikipedia or OpenStreetMap coordinates. Anything we can’t verify is dropped before you see it.</p>
+      </article>
+      <article class="how-card" data-how>
+        <div class="how-vis v-map" aria-hidden="true">
+          <svg viewBox="0 0 360 250" preserveAspectRatio="xMidYMid slice">
+            <rect width="360" height="250" fill="#eaf0e8"/>
+            <path d="M-10 214 C 70 190 120 236 200 212 S 320 176 370 196 L370 260 L-10 260 Z" fill="#cfe2ea"/>
+            <path d="M232 40 c 34 -10 70 8 74 38 c 4 28 -30 40 -58 34 c -28 -6 -42 -62 -16 -72z" fill="#dbe8d2"/>
+            <g stroke="#fff" stroke-width="7" stroke-linecap="round" fill="none"><path d="M-10 70 L 370 96"/><path d="M60 -10 L 96 260"/><path d="M-10 150 L 370 132"/><path d="M196 -10 L 176 260"/><path d="M290 -10 L 300 260"/></g>
+            <path class="route" d="M58 178 C 80 150 96 112 128 104 S 190 108 214 82 S 270 66 300 120" fill="none" stroke="var(--d2)" stroke-width="5" stroke-linecap="round" pathLength="100"/>
+            <g class="pins"><circle style="--i:0" cx="58" cy="178" r="9"/><circle style="--i:1" cx="128" cy="104" r="9"/><circle style="--i:2" cx="214" cy="82" r="9"/><circle style="--i:3" cx="300" cy="120" r="9"/></g>
+            <circle class="walker" r="7" fill="var(--brand)" stroke="#fff" stroke-width="3"><animateMotion dur="7s" repeatCount="indefinite" begin="indefinite" path="M58 178 C 80 150 96 112 128 104 S 190 108 214 82 S 270 66 300 120"/></circle>
+          </svg>
+          <div class="bubbles"><p class="me" data-t>Make day 2 rain-proof</p><p class="ai" data-t>Done: two indoor stops swapped in.</p></div>
+        </div>
+        <h3 data-t>You make it yours</h3>
+        <p data-t>Drag stops between days, add your own finds, or just ask: “make day 2 rain-proof”.</p>
+      </article>
+    </div>
   </div>
 </section>
 
@@ -111,17 +154,19 @@
         <li><span class="ic-box"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h13v4M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z"/><circle cx="16" cy="14.5" r="1.2"/></svg></span><div><h3 data-t>A budget that stays honest</h3><p data-t>Set your own targets, log what you spend, and see the split per traveller. OTATAM never invents prices.</p></div></li>
       </ul>
     </div>
-    <div>
-      <div class="today-demo" aria-label="Illustration of Today mode" data-t-aria>
-        <div class="bar"><span data-t>Today · Day 2 of 3</span><span>18° / 12°</span></div>
-        <span class="tag" style="justify-self:start" data-t>Next stop</span>
-        <h3>São Jorge Castle</h3>
-        <p data-t>Go early: the ramparts are quiet before 10 and the light over the river is at its best.</p>
-        <div class="row"><span class="pill go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8z"/></svg><span data-t>Navigate</span></span><span class="pill" data-t>~9 min walk</span></div>
-        <div class="mini"><div class="done"><i></i><span>Lisbon Cathedral</span></div><div><i></i><span>São Jorge Castle</span></div><div><i></i><span>Miradouro da Senhora do Monte</span></div><div><i></i><span>Time Out Market</span></div></div>
+    <figure class="phone-wrap">
+      <div class="phone" aria-label="Illustration of Today mode" data-t-aria role="img">
+        <div class="phone-photo"><img data-spot="belem" data-w="960" alt="" loading="lazy" referrerpolicy="no-referrer"><span data-t>Next stop</span></div>
+        <div class="phone-body">
+          <small data-t>Today, day 2 of 3</small>
+          <b class="phone-title">Belém Tower</b>
+          <p data-t>Arrive at opening time: the queue for the tower grows quickly by late morning.</p>
+          <span class="phone-go"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11l18-8-8 18-2-8z"/></svg><span data-t>Navigate</span></span>
+          <ol class="phone-list"><li class="done">Jerónimos Monastery</li><li class="now">Belém Tower</li><li>MAAT</li><li>Pastéis de Belém</li></ol>
+        </div>
       </div>
-      <p class="demo-note" data-t>Illustration of Today mode in the app.</p>
-    </div>
+      <figcaption class="demo-note" data-t>Illustration of Today mode in the app.</figcaption>
+    </figure>
   </div>
 </section>
 
@@ -156,13 +201,18 @@
 
 <section class="final">
   <div class="wrap">
-    <h2 class="h2" data-t>Where are you going next?</h2>
-    <form class="plan-form" data-plan autocomplete="off">
-      <div class="where"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="input" name="dest" placeholder="Where to? e.g. Lisbon" data-t-ph aria-label="Destination" data-t-aria required><div class="suggest" hidden role="listbox"></div></div>
-      <select class="select" name="days" aria-label="Trip length" data-t-aria><option value="2" data-t>2 days</option><option value="3" selected data-t>3 days</option><option value="4" data-t>4 days</option><option value="5" data-t>5 days</option><option value="7" data-t>7 days</option></select>
-      <button class="btn btn-go btn-lg" type="submit" data-t>Plan my trip</button>
-    </form>
-    <p class="under-form" data-t>Free. No account needed for your first plans.</p>
+    <div class="final-card">
+      <img data-photo="santorini" data-w="1280" alt="" loading="lazy" referrerpolicy="no-referrer">
+      <div class="final-in">
+        <h2 class="h2" data-t>Where are you going next?</h2>
+        <form class="plan-form" data-plan autocomplete="off">
+          <div class="where"><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg><input class="input" name="dest" placeholder="Where to? e.g. Lisbon" data-t-ph aria-label="Destination" data-t-aria required><div class="suggest" hidden role="listbox"></div></div>
+          <select class="select" name="days" aria-label="Trip length" data-t-aria><option value="2" data-t>2 days</option><option value="3" selected data-t>3 days</option><option value="4" data-t>4 days</option><option value="5" data-t>5 days</option><option value="7" data-t>7 days</option></select>
+          <button class="btn btn-go btn-lg" type="submit" data-t>Plan my trip</button>
+        </form>
+        <p class="under-form" data-t>Free. No account needed for your first plans.</p>
+      </div>
+    </div>
   </div>
 </section>
 </main>
@@ -171,6 +221,7 @@
   <div class="wrap">
     <span>© 2026 OTATAM</span>
     <nav aria-label="Footer"><a href="/app#/new" data-t>Plan a trip</a><a href="/pricing" data-t>Pricing</a><a href="/privacy" data-t>Privacy</a><a href="/terms" data-t>Terms</a></nav>
+    <details class="credits"><summary data-t>Photo credits</summary><p data-t>All photos are from Wikimedia Commons and used under their licences.</p><ul data-credits></ul></details>
   </div>
 </footer>
 </body>

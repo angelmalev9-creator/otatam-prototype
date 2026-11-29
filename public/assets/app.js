@@ -165,12 +165,52 @@
   }
 
   const POPULAR = ['Lisbon', 'Rome', 'Barcelona', 'Paris', 'Istanbul', 'Vienna', 'Athens', 'Prague'];
+  const DESTS = () => POPULAR.map(n => OT.findDest && OT.findDest(n)).filter(Boolean);
+  // Destination photo tiles (falls back to plain chips if the photo list is missing).
+  A.destTiles = attr => {
+    const ds = DESTS();
+    if (!ds.length) return `<div class="chips">${POPULAR.map(c => `<button class="chip" ${attr}="${esc(c)}">${esc(t(c))}</button>`).join('')}</div>`;
+    return `<div class="dest-tiles">${ds.map(d => `<button type="button" class="dest-tile" ${attr}="${esc(d.name)}"><img src="${esc(d.src(500))}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer"><span><b>${esc(t(d.name))}</b><small>${esc(t(d.country))}</small></span></button>`).join('')}</div>`;
+  };
+  A.placeOf = d => ({ name: t(d.name), country: t(d.country), countryCode: d.cc, lat: d.lat, lon: d.lon, timezone: 'auto' });
+  // A photo of the destination: our curated set first, otherwise the Wikipedia article's lead image (Commons only).
+  const photoCache = {};
+  A.placePhoto = async place => {
+    if (!place || !place.name) return null;
+    const d = OT.findDest && OT.findDest(place.name);
+    if (d) return { src: d.src(960), page: d.credit.page, by: d.credit.author + ', ' + d.credit.license };
+    const key = OT.lang + ':' + place.name + ':' + (place.countryCode || '');
+    if (key in photoCache) return photoCache[key];
+    photoCache[key] = null;
+    for (const lang of [...new Set([OT.lang, 'en'])]) {
+      try {
+        const r = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(place.name.replace(/ /g, '_'))}`);
+        if (!r.ok) continue;
+        const j = await r.json();
+        const img = j.originalimage || j.thumbnail;
+        const c = j.coordinates;
+        if (!img || !/\/wikipedia\/commons\//.test(img.source)) continue;
+        if (c && place.lat != null && Math.hypot(c.lat - place.lat, c.lon - place.lon) > 1.5) continue; // a different place with the same name
+        const m = img.source.match(/\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/]+)/);
+        const th = j.thumbnail;
+        const src = j.originalimage && j.originalimage.width > 960 && th && /\/\d+px-/.test(th.source) ? th.source.replace(/\/\d+px-/, '/960px-') : img.source;
+        photoCache[key] = { src, page: m ? 'https://commons.wikimedia.org/wiki/File:' + m[1] : (j.content_urls && j.content_urls.desktop.page), by: 'Wikimedia Commons' };
+        return photoCache[key];
+      } catch {}
+    }
+    return null;
+  };
   function emptyState() {
     return `<div class="empty-state"><h2 class="h2">${esc(t('Plan your first trip'))}</h2><p class="lead">${esc(t('Tell OTATAM where you’re going. You’ll get a day-by-day route of real, verified places on a map — editable, shareable and ready to navigate.'))}</p>
-      <div class="chips">${POPULAR.map(c => `<button class="chip" data-quick="${esc(c)}">${esc(t(c))}</button>`).join('')}</div>
+      ${A.destTiles('data-quick')}
       <a class="btn btn-go btn-lg" href="#/new">${esc(t('Start planning'))}</a></div>`;
   }
-  function bindQuickStart(v) { $$('[data-quick]', v).forEach(b => b.onclick = () => { location.hash = '#/new?dest=' + encodeURIComponent(b.dataset.quick); }); }
+  function bindQuickStart(v) {
+    $$('[data-quick]', v).forEach(b => b.onclick = () => {
+      const d = OT.findDest && OT.findDest(b.dataset.quick);
+      location.hash = d ? OT.planHref(d).slice(OT.planHref(d).indexOf('#')) : '#/new?dest=' + encodeURIComponent(b.dataset.quick);
+    });
+  }
 
   /* ---------------- Wizard ---------------- */
   const INTERESTS = [['culture', 'Culture', 'museum'], ['history', 'History', 'sight'], ['food', 'Food', 'food'], ['nature', 'Nature', 'nature'], ['architecture', 'Architecture', 'neighbourhood'], ['art', 'Art', 'experience'], ['photo', 'Photo spots', 'viewpoint'], ['nightlife', 'Nightlife', 'nightlife'], ['shopping', 'Shopping', 'shopping'], ['beaches', 'Beaches', 'beach'], ['hidden', 'Hidden gems', 'star'], ['family', 'Kid-friendly', 'users'], ['romance', 'Romantic', 'cafe'], ['wellness', 'Wellness', 'park'], ['adventure', 'Adventure', 'route']];
@@ -223,8 +263,14 @@
       body.innerHTML = `<h1>${esc(t('Where are you going?'))}</h1><p class="sub">${esc(t('A city, an island, a region — wherever you’re dreaming of.'))}</p>
         <div class="big-input">${I('search')}<input class="input" id="wDest" autocomplete="off" placeholder="${esc(t('e.g. Lisbon'))}" value="${esc(W.place ? W.place.name : W.query)}" aria-label="${esc(t('Destination'))}"><div class="suggest" hidden role="listbox"></div></div>
         <p class="err" hidden></p>
-        ${W.place ? `<div class="picked">${I('check')}${esc(W.place.name)}${W.place.country ? ', ' + esc(W.place.country) : ''}</div>` : ''}
-        <div><p class="small muted" style="margin:0 0 8px">${esc(t('Or start with one of these:'))}</p><div class="chips">${POPULAR.map(c => `<button class="chip" data-pop="${esc(c)}">${esc(t(c))}</button>`).join('')}</div></div>`;
+        ${W.place ? `<div class="picked">${I('check')}${esc(W.place.name)}${W.place.country ? ', ' + esc(W.place.country) : ''}</div><figure class="picked-photo" hidden></figure>` : ''}
+        <div><p class="small muted" style="margin:0 0 10px">${esc(t('Or start with one of these:'))}</p>${A.destTiles('data-pop')}</div>`;
+      if (W.place) A.placePhoto(W.place).then(ph => {
+        const f = $('.picked-photo', body);
+        if (!ph || !f || !W.place) return;
+        f.innerHTML = `<img src="${esc(ph.src)}" alt="" referrerpolicy="no-referrer"><figcaption><a href="${esc(ph.page)}" target="_blank" rel="noopener">${esc(t('Photo'))}: ${esc(ph.by)}</a></figcaption>`;
+        const im = $('img', f); im.onload = () => { f.hidden = false; }; im.onerror = () => f.remove();
+      });
       const inp = $('#wDest', body), box = $('.suggest', body);
       let act = -1, results = [];
       const pick = r => { W.place = r; W.query = r.name; box.hidden = true; render(); };
@@ -247,6 +293,8 @@
         else if (e.key === 'Escape') box.hidden = true;
       };
       $$('[data-pop]', body).forEach(b => b.onclick = async () => {
+        const d = OT.findDest && OT.findDest(b.dataset.pop);
+        if (d) { W.place = A.placeOf(d); W.query = W.place.name; W.step = 1; render(); scrollTo(0, 0); return; }
         W.query = b.dataset.pop; W.place = null;
         try { const r = await OT.api('/api/search?type=city&lang=' + OT.lang + '&q=' + encodeURIComponent(b.dataset.pop)); if (r.results[0]) { W.place = r.results[0]; W.step = 1; render(); return; } } catch {}
         render();
@@ -314,10 +362,15 @@
         t('Drawing your route day by day')
       ];
       v.innerHTML = `<div class="wiz"><div class="gen">
-        <h1>${esc(t('Planning {d} in {city}…', { d: OT.pl(W.days, 'day'), city: W.place ? W.place.name : W.query }))}</h1>
-        <div class="line-map" aria-hidden="true">${Array.from({ length: Math.min(W.days, 4) }, (_, i) => `<div class="tline" style="--c:${A.dayColor(i)};--delay:${i * 1.2}s"><div class="tline-label">${esc(t('Day {n}', { n: i + 1 }))}</div><div class="tline-track">${'<div class="station"><i></i></div>'.repeat({ relaxed: 3, balanced: 4, fast: 5 }[W.pace])}</div></div>`).join('')}</div>
+        <div class="gen-hero"><div class="gen-img" aria-hidden="true"></div><h1>${esc(t('Planning {d} in {city}…', { d: OT.pl(W.days, 'day'), city: W.place ? W.place.name : W.query }))}</h1><span class="gen-bar" aria-hidden="true"></span></div>
         <ol class="gen-steps">${stages.map((s, i) => `<li data-i="${i}"><i></i>${esc(s)}</li>`).join('')}</ol>
         <p class="small muted" style="margin:0">${esc(t('Usually 10–30 seconds. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
+      A.placePhoto(W.place || { name: W.query }).then(ph => {
+        const box = $('.gen-img', v); if (!ph || !box) return;
+        const im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer';
+        im.onload = () => { box.appendChild(im); const h = box.closest('.gen-hero'); h.classList.add('has-photo'); h.insertAdjacentHTML('beforeend', `<a class="gen-credit" href="${esc(ph.page)}" target="_blank" rel="noopener">${esc(t('Photo'))}: ${esc(ph.by)}</a>`); };
+        im.src = ph.src;
+      });
       const lis = $$('.gen-steps li', v);
       let k = 0;
       const tick = () => { lis.forEach((li, i) => { li.className = i < k ? 'done' : i === k ? 'on' : ''; if (i < k) li.querySelector('i').innerHTML = I('check'); }); };
