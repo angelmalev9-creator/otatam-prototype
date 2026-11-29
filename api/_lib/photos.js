@@ -21,11 +21,12 @@ const tokens = name => norm(name).split(' ').filter(t => t.length >= 4 && !GENER
 
 const QUALITY = [[/featured pictures/i, 9, 'featured'], [/pictures? of the (day|year)/i, 5, 'potd'], [/quality images/i, 6, 'quality'], [/valued images?/i, 4, 'valued']];
 const NOT_PHOTO = /\b(map|maps|karte|plan|plans|diagram|logo|seal|coat of arms|wappen|flag|emblem|drawing|drawings|engraving|engravings|lithograph|lithographs|painting|paintings|watercolou?r|illustration|illustrations|postcard|postcards|stamp|stamps|coin|coins|banknote|poster|posters|document|documents|manuscript|screenshot|rendering|render|3d model|sketch|chart|locator|svg)\b/;
-const DETAIL = /\b(detail|details|plaque|plaques|sign|signs|signboard|inscription|inscriptions|tablet|label|ticket|tickets|close up|closeup|macro|door handle|keyhole|graffiti|manhole)\b/;
-const STATUE = /\b(statue|statues|sculpture|sculptures|bust|busts|relief|reliefs|figure|figures|figurine)\b/;
-const INTERIOR = /\b(interior|interiors|inside|innen|nave|altar|altars|organ|ceiling|ceilings|fresco|frescoes|vault|crypt|choir stalls|stained glass|exhibition|exhibits|exhibit|showcase|vitrine|staircase|corridor)\b/;
-const EVENT = /\b(people|crowd|crowds|protest|protests|demonstration|concert|festival|parade|wedding|portrait|selfie|tourists|marathon|ceremony|meeting|visit of|rally|police)\b/;
+const DETAIL = /\b(detail|details|detaliu|detalii|dettaglio|detalle|detalhe|detal|plaque|plaques|sign|signs|signboard|inscription|inscriptions|tablet|label|ticket|tickets|close up|closeup|macro|door handle|keyhole|graffiti|manhole)\b/;
+const STATUE = /\b(statue|statues|statuia|statua|estatua|socha|sochy|pomnik|sculpture|sculptures|bust|busts|bustul|busto|relief|reliefs|figure|figures|figurine)\b/;
+const INTERIOR = /\b(interior|interiors|interieur|interiorul|interno|innenraum|innenansicht|wnetrze|inside|innen|nave|altar|altars|organ|ceiling|ceilings|fresco|frescoes|vault|crypt|choir stalls|stained glass|exhibition|exhibits|exhibit|showcase|vitrine|staircase|corridor)\b/;
+const EVENT = /\b(people|crowd|crowds|protest|protests|demonstration|concert|festival|parade|wedding|portrait|selfie|tourists|marathon|ceremony|meeting|visit of|rally|police|guard|guards|soldier|soldiers|changing of the guard)\b/;
 const WORKS = /\b(construction|under construction|scaffold|scaffolding|renovation|restoration works|demolition|repair works|roadworks)\b/;
+const COLLAGE = /\b(collage|colaj|montage|montaje|montagem|kolaz|composite|mosaic of|collection of)\b/;
 const OLD = /\b(black and white photographs?|monochrome photographs?|photochrom|historical images|old photographs|sepia)\b/;
 const SCENIC = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|sunset|sunrise|golden hour|blue hour|exterior|facade|facades|overview|general view|cityscape|landscape|seen from)\b/;
 const EATS = new Set(['food', 'cafe', 'nightlife']);
@@ -78,6 +79,7 @@ function score(f, ctx) {
   if (STATUE.test(title) && !ctx.isStatue) s -= 4;
   if (INTERIOR.test(title) || /\binteriors? of\b/.test(cats)) s -= ctx.indoorOk ? 1 : 4;
   if (EVENT.test(title)) s -= 3;
+  if (COLLAGE.test(title)) s -= 9;
   if (WORKS.test(text)) s -= 4;
   if (OLD.test(cats)) s -= 5;
   const year = Number((f.date.match(/\b(1[89]\d\d|20\d\d)\b/) || [])[1]);
@@ -123,7 +125,10 @@ async function bestPhoto(s, { debug = false } = {}) {
   const q = String(s.q || '');
   const city = q.split(',').slice(1).join(' ').replace(/\s+/g, ' ').trim();
   const latin = [...new Set([s.wiki, q.split(',')[0], s.name].map(x => String(x || '').replace(/\s*\(.*\)$/, '').trim()).filter(x => x && /[a-z]/i.test(x)))];
-  const toks = [...new Set([...latin, s.name].flatMap(tokens))];
+  const cityToks = new Set(tokens(city));
+  let toks = [...new Set([...latin, s.name].flatMap(tokens))].filter(t => !cityToks.has(t));
+  // "Craiova Art Museum": once the city is removed only generic words are left, so match the phrase instead.
+  if (!toks.length) toks = [...new Set(latin.map(n => norm(n).split(' ').filter(w => !cityToks.has(w)).join(' ')).filter(p => p.length >= 6))];
   const lat = Number(s.lat), lon = Number(s.lon);
   const eats = EATS.has(s.kind);
   const ctx = {
@@ -141,12 +146,13 @@ async function bestPhoto(s, { debug = false } = {}) {
     toks.length ? search(`${term} filetype:bitmap`, 20).catch(() => []) : [],
     toks.length && !eats ? search(`${term} filetype:bitmap incategory:Quality_images|Featured_pictures_on_Wikimedia_Commons`, 12).catch(() => []) : []
   ]);
-  ctx.cat = cat;
+  // A Commons category is only trusted when it is plainly about this place.
+  ctx.cat = cat && (toks.some(k => norm(cat).includes(k)) || latin.some(n => norm(cat).includes(norm(n)) || norm(n).includes(norm(cat)))) ? cat : null;
   const lead = commonsFile(s.image);
   const named = [p18 && 'File:' + p18, lead && 'File:' + lead].filter(Boolean);
   const [fixed, inCat] = await Promise.all([
     named.length ? files({ titles: [...new Set(named)].join('|') }).catch(() => []) : [],
-    cat ? search(`incategory:"${cat.replace(/"/g, '')}" filetype:bitmap`, 30).catch(() => []) : []
+    ctx.cat ? search(`incategory:"${ctx.cat.replace(/"/g, '')}" filetype:bitmap`, 30).catch(() => []) : []
   ]);
   const p18Title = p18 && norm('File:' + p18), leadTitle = lead && norm('File:' + lead);
   const cands = [
@@ -156,7 +162,7 @@ async function bestPhoto(s, { debug = false } = {}) {
     ...hits.map(f => ({ ...f, source: 'search' }))
   ];
   const ranked = best(cands, ctx);
-  if (debug) return { term, cat, p18, lead, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
+  if (debug) return { term, toks, cat: ctx.cat, p18, lead, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
   const top = ranked[0];
   if (!top || top.score < (top.source === 'search' ? 1 : -3)) return null;
   return out(top);
@@ -175,16 +181,17 @@ async function destPhoto(d, { debug = false } = {}) {
       d = { ...d, wikidata: w.query?.pages?.[0]?.pageprops?.wikibase_item || null };
     } catch {}
   }
-  const [p18, rated, views] = await Promise.all([
+  const [p18, rated, views, general] = await Promise.all([
     d.wikidata ? claim(d.wikidata, 'P18').catch(() => null) : null,
     search(`${name} ${country} filetype:bitmap incategory:Quality_images|Featured_pictures_on_Wikimedia_Commons`, 30).catch(() => []),
-    search(`${name} (panorama OR skyline OR view OR aerial) filetype:bitmap`, 20).catch(() => [])
+    search(`${name} panorama OR skyline OR view OR aerial filetype:bitmap`, 25).catch(() => []),
+    search(`${name} ${country} filetype:bitmap`, 25).catch(() => [])
   ]);
   const fixed = p18 ? await files({ titles: 'File:' + p18 }).catch(() => []) : [];
-  const cands = [...fixed.map(f => ({ ...f, source: 'p18' })), ...rated.map(f => ({ ...f, source: 'search' })), ...views.map(f => ({ ...f, source: 'search' }))];
+  const cands = [...fixed.map(f => ({ ...f, source: 'p18' })), ...rated.map(f => ({ ...f, source: 'search' })), ...views.map(f => ({ ...f, source: 'search' })), ...general.map(f => ({ ...f, source: 'search' }))];
   // A city cover should show the city: favour wide views, drop single buildings' interiors and close-ups.
   const ranked = best(cands, ctx).map(f => ({ ...f, score: f.score + (SCENIC.test(norm(f.title)) ? 2 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) })).sort((a, b) => b.score - a.score);
-  if (debug) return { p18, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why })) };
+  if (debug) return { p18, n: [rated.length, views.length, general.length], ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why })) };
   const top = ranked[0];
   if (!top || top.score < 2) return null;
   return out(top);
