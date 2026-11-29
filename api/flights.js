@@ -135,7 +135,7 @@ module.exports = async function handler(req, res) {
   let originPlace, destinationPlace;
   try {
     [originPlace, destinationPlace] = await Promise.all([iata(b.from || 'Sofia'), iata(b.to || '', b.destination || {})]);
-  } catch { return res.status(200).json({ configured: false, error: 'AIRPORT' }); }
+  } catch (e) { console.error('[flights] airport:', e.message); return res.status(200).json({ configured: false, error: 'AIRPORT', ...(process.env.VERCEL_ENV === 'preview' ? { detail: e.message } : {}) }); }
   const origin = originPlace.code, destination = destinationPlace.code;
   const meta = { origin, destination, originPlace, destinationPlace };
   if (origin === destination) return res.status(200).json({ ...meta, configured: false, error: 'SAME' });
