@@ -660,5 +660,7 @@ window.OT.BG = {
 "Pick a date": "Изберете дата",
 "Your trip": "Вашето пътуване",
 "You’ve made today’s free plans on this device. You can plan again tomorrow.": "Направихте безплатните планове за днес на това устройство. Можете да планирате отново утре.",
-"You’ve made today’s free edits on this device. You can ask again tomorrow.": "Направихте безплатните промени за днес на това устройство. Можете да поискате отново утре."
+"You’ve made today’s free edits on this device. You can ask again tomorrow.": "Направихте безплатните промени за днес на това устройство. Можете да поискате отново утре.",
+"This page went off the map": "Тази страница излезе от картата",
+"The link may be old or mistyped. Start a new trip or open the ones you’ve saved.": "Връзката може да е стара или сгрешена. Започнете ново пътуване или отворете запазените."
 };
