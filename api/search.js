@@ -56,7 +56,6 @@ module.exports = async function handler(req, res) {
     }
     if (type === 'diag' && process.env.VERCEL_ENV !== 'production') {
       const t0 = Date.now();
-      if (q(req, 'dbg')) { geo.wikiNearby.debug = true; const r = await geo.wikiNearby({ lat: 50.0755, lon: 14.4378 }, 6, 60); geo.wikiNearby.debug = false; return send(res, 200, r); }
       try { const r = await geo.discover({ name: 'Prague', lat: 50.0755, lon: 14.4378 }, { radiusKm: 6, limit: 20 }); return send(res, 200, { ms: Date.now() - t0, n: r.length, top: r.slice(0, 15).map(x => `${x.name} [${x.kind}]${x.image ? ' img' : ''}`) }); }
       catch (e) { return send(res, 200, { ms: Date.now() - t0, err: e.message }); }
     }

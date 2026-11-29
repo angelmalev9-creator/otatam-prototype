@@ -282,7 +282,7 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
     byId.set(p.pageid, { ...prev, ...p, pageviews: { ...(prev.pageviews || {}), ...(p.pageviews || {}) }, coordinates: p.coordinates || prev.coordinates, thumbnail: p.thumbnail || prev.thumbnail, description: p.description || prev.description, pageprops: p.pageprops || prev.pageprops });
   };
   await Promise.all(centres.map(async ([la, lo]) => {
-    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.round(Math.min(10000, radiusKm * 1000))), ggslimit: '80', prop: 'coordinates|pageimages|description|info|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', origin: '*' };
+    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.round(Math.min(10000, radiusKm * 1000))), ggslimit: '80', prop: 'coordinates|pageimages|description|info|pageprops', coprop: 'type', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', origin: '*' };
     let cont = {};
     for (let i = 0; i < 4; i++) {
       let d;
@@ -293,10 +293,10 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
     }
   }));
   const pages = [...byId.values()];
-  if (wikiNearby.debug) return pages.filter(p => /Charles Bridge|Prague Castle|Old Town Square|Astronomical/.test(p.title)).map(p => ({ t: p.title, d: p.description, c: !!p.coordinates, th: !!p.thumbnail, len: p.length, skip: WIKI_SKIP.test(p.description || '') || WIKI_SKIP.test(p.title) })).concat([{ total: pages.length }]);
   const items = [];
   for (const p of pages) {
     const c = p.coordinates?.[0]; if (!c || km(dest.lat, dest.lon, c.lat, c.lon) > radiusKm * 1.2) continue;
+    if (c.type && !/^(landmark|mountain|waterbody|forest|isle|glacier)$/.test(c.type)) continue;
     const desc = p.description || '';
     if (WIKI_SKIP.test(desc) || WIKI_SKIP.test(p.title) || /^List of|\(disambiguation\)/.test(p.title)) continue;
     // Well-known landmarks have long articles and a photo; rank by article length.
