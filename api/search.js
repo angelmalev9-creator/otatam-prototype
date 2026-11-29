@@ -54,11 +54,6 @@ module.exports = async function handler(req, res) {
       await geo.enrichImages(results, { budgetMs: 4000 });
       return send(res, 200, { results }, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' });
     }
-    if (type === 'diag' && process.env.VERCEL_ENV !== 'production') {
-      const t0 = Date.now();
-      try { const r = await geo.discover({ name: 'Prague', lat: 50.0755, lon: 14.4378 }, { radiusKm: 6, limit: 20 }); return send(res, 200, { ms: Date.now() - t0, n: r.length, top: r.slice(0, 15).map(x => `${x.name} [${x.kind}]${x.image ? ' img' : ''}`) }); }
-      catch (e) { return send(res, 200, { ms: Date.now() - t0, err: e.message }); }
-    }
     if (type === 'weather') {
       const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
       if (lat == null || lon == null) return fail(res, 400, 'BAD_INPUT', 'Missing coordinates');
