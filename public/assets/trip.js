@@ -113,6 +113,7 @@
     readOnly = true; TID = null; tab = 'plan'; mapFilter = 'all';
     try {
       const d = await OT.api('/api/public?action=shared&id=' + encodeURIComponent(shareId));
+      if (!d || !d.trip) throw new Error('not shared');
       T = normalize(d.trip);
       if (d.ref && !OT.ref()) OT.LS.set('otatam_ref', { code: d.ref, at: Date.now() });
       document.title = `${T.title} — OTATAM`;

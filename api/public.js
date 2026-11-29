@@ -33,9 +33,9 @@ module.exports = async function handler(req, res) {
 
     if (action === 'shared') {
       const id = String(q(req, 'id') || '');
-      if (!db.hasDb() || !/^[A-Za-z0-9_-]{6,20}$/.test(id)) return fail(res, 404, 'NOT_FOUND', 'Trip not found');
+      if (!db.hasDb() || !/^[A-Za-z0-9_-]{6,20}$/.test(id)) return send(res, 200, { trip: null });
       const r = await db.one(`select t.data, t.updated_at, u.name, u.ref_code from trips t join users u on u.id=t.user_id where t.share_id=$1`, [id]);
-      if (!r) return fail(res, 404, 'NOT_FOUND', 'This trip is no longer shared.');
+      if (!r) return send(res, 200, { trip: null }); // an expected state, not an error
       track('shared_view', { props: { id } });
       return send(res, 200, { trip: strip(r.data), author: (r.name || '').split(' ')[0] || null, ref: r.ref_code || null, updatedAt: r.updated_at }, { 'cache-control': 's-maxage=30, stale-while-revalidate=120' });
     }
