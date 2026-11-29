@@ -142,19 +142,26 @@
     const upcoming = trips.filter(x => x.startDate && x.startDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
     const daysTo = upcoming ? Math.round((new Date(upcoming.startDate + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000) : null;
     const u = OT.usage;
+    const rest = trips.filter(x => !upcoming || x.id !== upcoming.id);
     const meter = OT.user && u && u.limits ? `<div class="meter"><span class="small muted">${esc(t('AI plans this month'))}: <b>${u.plan} / ${u.limits.plan}</b></span><div class="meter-bar ${u.plan >= u.limits.plan ? 'full' : ''}"><i style="width:${Math.min(100, (u.plan / u.limits.plan) * 100)}%"></i></div></div>` : '';
     v.innerHTML = `<div class="page">
       <div class="dash-head"><h1>${esc(OT.user ? (OT.user.name ? t('Hi {name}, where next?', { name: OT.user.name.split(' ')[0] }) : t('Your trips')) : t('Your trips'))}</h1><span class="spacer"></span>${meter}<a class="btn btn-go" href="#/new">${I('plus')}${esc(t('Plan a new trip'))}</a></div>
       ${!OT.user && trips.length && cfg.accounts ? `<div class="banner"><p>${esc(t('These trips are saved in this browser only. Create a free account to keep them safe and open them on your phone.'))}</p><button class="btn btn-ink btn-sm" data-signup>${esc(t('Create free account'))}</button></div>` : ''}
-      ${upcoming ? `<a class="upcoming" href="#/trip/${esc(upcoming.id)}">${OT.photo(upcoming.cover, 'neighbourhood', { cls: 'cover', sizes: '640px', icon: 'route' })}<div class="body"><span class="count">${daysTo === 0 ? esc(t('Today')) : esc(t('In {n}', { n: OT.pl(daysTo, 'day') }))}</span><h2>${esc(upcoming.title)}</h2><p>${esc(OT.date(upcoming.startDate, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(OT.pl(upcoming.days, 'day'))}</p></div></a>` : ''}
-      ${trips.length ? `<div class="trip-grid">
+      ${upcoming ? `<a class="upcoming" href="#/trip/${esc(upcoming.id)}">${OT.photo(upcoming.cover, 'neighbourhood', { cls: 'cover', sizes: '640px', icon: 'route', attrs: upcoming.cover ? '' : `data-dest-photo="${esc(upcoming.destination || '')}"` })}<div class="body"><span class="count">${daysTo === 0 ? esc(t('Today')) : esc(t('In {n}', { n: OT.pl(daysTo, 'day') }))}</span><h2>${esc(upcoming.title)}</h2><p>${esc(OT.date(upcoming.startDate, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(OT.pl(upcoming.days, 'day'))}</p></div></a>` : ''}
+      ${trips.length ? `<div class="trip-grid${rest.length ? '' : ' only-new'}">
         <a class="new-card" href="#/new"><span class="plus">${I('plus')}</span>${esc(t('Plan a new trip'))}</a>
-        ${trips.map(x => `<a class="trip-card" href="#/trip/${esc(x.id)}">
-          ${OT.photo(x.cover, 'sight', { cls: 'cover', sizes: '400px', icon: 'route' })}
+        ${rest.map(x => `<a class="trip-card" href="#/trip/${esc(x.id)}">
+          ${OT.photo(x.cover, 'sight', { cls: 'cover', sizes: '400px', icon: 'route', attrs: x.cover ? '' : `data-dest-photo="${esc(x.destination || '')}"` })}
           <div class="body"><h3>${esc(x.title)}</h3><div class="meta">${esc([x.destination, x.startDate ? OT.date(x.startDate, { day: 'numeric', month: 'short', year: 'numeric' }) : '', OT.pl(x.days || 0, 'day')].filter(Boolean).join(' · '))}</div></div>
           <button class="icon-btn del" data-del="${esc(x.id)}" aria-label="${esc(t('Delete trip'))}">${I('trash')}</button></a>`).join('')}
       </div>` : emptyState()}
     </div>`;
+    $$('[data-dest-photo]', v).forEach(async box => {
+      const ph = await A.placePhoto({ name: box.dataset.destPhoto });
+      if (!ph) return;
+      const im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer'; im.decoding = 'async';
+      im.onload = () => im.classList.add('ok'); im.src = ph.src; box.appendChild(im);
+    });
     const su = $('[data-signup]', v); if (su) su.onclick = async () => { if (await OT.authModal({ mode: 'signup' })) afterAuth(); };
     $$('[data-del]', v).forEach(b => b.onclick = async e => {
       e.preventDefault(); e.stopPropagation();
@@ -237,7 +244,7 @@
       const s = steps[W.step];
       const v = view();
       v.innerHTML = `<div class="wiz"><div class="wiz-progress" aria-hidden="true">${steps.map((_, i) => `<i class="${i <= W.step ? 'on' : ''}"></i>`).join('')}</div><div class="stack" style="gap:22px" data-body></div>
-        <div class="wiz-nav">${W.step > 0 ? `<button class="btn btn-line btn-lg" data-back>${I('left')}${esc(t('Back'))}</button>` : ''}<span class="spacer"></span>
+        <div class="wiz-nav">${W.step > 0 ? `<button class="btn btn-line btn-lg" data-back aria-label="${esc(t('Back'))}">${I('left')}<span class="lbl">${esc(t('Back'))}</span></button>` : ''}<span class="spacer"></span>
         ${W.step < steps.length - 1 ? `${W.step >= 1 ? `<button class="btn btn-quiet" data-gonow>${esc(t('Skip and plan now'))}</button>` : ''}<button class="btn btn-ink btn-lg" data-next>${esc(t('Continue'))}</button>` : `<button class="btn btn-go btn-lg" data-gen>${I('spark')}${esc(t('Plan my trip'))}</button>`}</div></div>`;
       const body = $('[data-body]', v);
       if (s === 'where') stepWhere(body);

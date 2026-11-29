@@ -148,6 +148,10 @@
   } else cards.forEach(play);
   document.addEventListener('ot:lang', () => document.querySelectorAll('.typed').forEach(el => { if (el.closest('.play')) el.textContent = t(el.dataset.type); }));
 
+  // Column label used when the plan table turns into cards on phones.
+  const labelCompare = () => document.querySelectorAll('.compare td[data-label]').forEach(td => { td.dataset.label = t('Free'); });
+  labelCompare(); document.addEventListener('ot:lang', labelCompare);
+
   /* ---------- Photo credits ---------- */
   const creditsEl = document.querySelector('[data-credits]');
   const renderCredits = () => {

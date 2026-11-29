@@ -129,7 +129,7 @@
     const end = T.startDate ? OT.addDays(T.startDate, Math.max(0, T.days.length - 1)) : null;
     const dates = T.startDate ? `${OT.date(T.startDate, { day: 'numeric', month: 'short' })} – ${OT.date(end, { day: 'numeric', month: 'short' })}` : '';
     const tabs = readOnly ? [['plan', 'Itinerary', 'route']] : TABS;
-    v.innerHTML = `<div class="trip${tab === 'map' ? ' show-map' : ''}">
+    v.innerHTML = `<div class="trip${tab === 'map' ? ' show-map' : ''}" data-on="${tab}">
       <div class="trip-head">
         ${readOnly ? '' : `<a class="icon-btn" href="#/" aria-label="${esc(t('My trips'))}">${I('left')}</a>`}
         <div style="flex:1;min-width:220px">
@@ -138,7 +138,7 @@
         </div>
         <div class="row">${readOnly ? '' : `<span class="save-state"></span>${A.cfg && A.cfg.accounts === false ? '' : `<button class="btn btn-line btn-sm" data-act="share" aria-label="${esc(t('Share'))}">${I('share')}<span class="lbl">${esc(t('Share'))}</span></button>`}<button class="btn btn-line btn-sm" data-act="export" aria-label="${esc(t('Export'))}">${I('download')}<span class="lbl">${esc(t('Export'))}</span></button>`}</div>
       </div>
-      <nav class="trip-tabs" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${I(ic)}${esc(t(l))}</button>` + (k === 'plan' ? `<button role="tab" class="map-tab" aria-selected="${tab === 'map'}" data-tab="map">${I('map')}${esc(t('Map'))}</button>` : '')).join('')}</nav>
+      <nav class="trip-tabs${readOnly ? ' solo' : ''}" role="tablist">${tabs.map(([k, l, ic]) => `<button role="tab" class="tab-${k}" aria-selected="${tab === k}" data-tab="${k}">${I(ic)}<span>${esc(t(l))}</span></button>` + (k === 'plan' ? `<button role="tab" class="map-tab" aria-selected="${tab === 'map'}" data-tab="map">${I('map')}<span>${esc(t('Map'))}</span></button>` : '')).join('')}${readOnly ? '' : `<button class="more-tab" data-act="more-tabs" aria-haspopup="dialog" aria-selected="${tab === 'bookings' || tab === 'checklist'}">${I('dots')}<span>${esc(t('More'))}</span></button>`}</nav>
       <div class="trip-body"><section class="trip-main" id="tmain"></section><aside class="trip-map" aria-label="${esc(t('Map'))}"><div class="map-filter"></div><div class="map" id="tmap"></div></aside></div>
       ${readOnly ? '' : `<button class="ai-fab" data-act="ai" aria-label="${esc(t('Ask OTATAM'))}">${I('spark')}<span class="lbl">${esc(t('Ask OTATAM'))}</span></button>`}
     </div>
@@ -151,6 +151,7 @@
     setSave(offline ? 'offline' : 'saved');
     renderMain();
     drawMap();
+    if (tab === 'map') requestAnimationFrame(() => { setMapTop(); if (map) map.invalidateSize(); });
     if (aiOpen) openAI();
     backfillPhotos();
   }
@@ -179,11 +180,21 @@
   function switchTab(k) {
     tab = k;
     $$('[data-tab]', root).forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === k)));
+    const more = $('.more-tab', root); if (more) more.setAttribute('aria-selected', String(k === 'bookings' || k === 'checklist'));
+    root.dataset.on = k;
+    // On phones every tab starts at the top, and the map fills the space between the header and the tab bar.
+    if (innerWidth <= 980) { scrollTo(0, 0); setMapTop(); }
     root.classList.toggle('show-map', k === 'map');
     if (k !== 'map') renderMain();
     if (map) setTimeout(() => { map.invalidateSize(); fitMap(); }, 60);
     if (k !== 'today') stopGps();
   }
+
+  function setMapTop() {
+    const head = root && $('.trip-head', root);
+    if (head) root.style.setProperty('--map-top', Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px');
+  }
+  addEventListener('resize', () => { if (root && root.isConnected && tab === 'map') { setMapTop(); if (map) map.invalidateSize(); } });
 
   function renderMain() {
     const m = root && $('#tmain', root);
@@ -459,6 +470,12 @@
       case 'edit-trip': editTrip(); break;
       case 'share': share(); break;
       case 'export': exportMenu(); break;
+      case 'more-tabs': sheet(t('More'), [
+        { icon: 'ticket', label: t('Bookings'), run: () => switchTab('bookings') },
+        { icon: 'list', label: t('Checklist'), run: () => switchTab('checklist') },
+        A.cfg && A.cfg.accounts === false ? null : { icon: 'share', label: t('Share'), run: () => share() },
+        { icon: 'download', label: t('Export'), run: () => exportMenu() }
+      ]); break;
       case 'ai': aiOpen ? closeAI() : openAI(); break;
       case 'save-account': saveToAccount(); break;
       case 'copy-shared': copyShared(); break;

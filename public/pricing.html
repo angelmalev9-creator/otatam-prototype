@@ -9,16 +9,16 @@
 <meta property="og:title" content="OTATAM pricing — free to plan, Pro when you travel more">
 <meta property="og:image" content="https://otatam-prod.vercel.app/og.png">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=12">
+<link rel="icon" type="image/png" href="/favicon.png?v=13">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
-<link rel="stylesheet" href="/assets/otatam.css?v=12">
-<link rel="stylesheet" href="/assets/app.css?v=12">
-<link rel="stylesheet" href="/assets/site.css?v=12">
-<script src="/assets/i18n.js?v=12"></script>
-<script src="/assets/core.js?v=12"></script>
+<link rel="stylesheet" href="/assets/otatam.css?v=13">
+<link rel="stylesheet" href="/assets/app.css?v=13">
+<link rel="stylesheet" href="/assets/site.css?v=13">
+<script src="/assets/i18n.js?v=13"></script>
+<script src="/assets/core.js?v=13"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
@@ -37,9 +37,9 @@
   <section class="pricing-hero">
     <h1 class="h1" style="font-size:clamp(34px,5vw,60px);margin-bottom:16px" data-t>Free to plan. Pro when you travel more.</h1>
     <p class="lead" data-t>Start without an account. Upgrade when you want longer trips, more AI help and exports. Cancel any time.</p>
-    <div class="notice warn" data-cancelled hidden style="margin-top:18px;max-width:620px"><span data-t>Checkout was cancelled. You haven’t been charged.</span></div>
+    <div class="notice warn" data-cancelled hidden style="margin:18px auto 0;max-width:620px"><span data-t>Checkout was cancelled. You haven’t been charged.</span></div>
   </section>
-  <div class="seg" role="group" aria-label="Billing period" data-t-aria style="margin-bottom:18px"><button aria-pressed="true" data-int="year"><span data-t>Yearly</span> · <span data-save></span></button><button aria-pressed="false" data-int="month" data-t>Monthly</button></div>
+  <div class="pricing-toggle"><div class="seg" role="group" aria-label="Billing period" data-t-aria><button aria-pressed="true" data-int="year"><span data-t>Yearly</span> · <span data-save></span></button><button aria-pressed="false" data-int="month" data-t>Monthly</button></div></div>
   <div class="pricing-cards">
     <section class="p-card">
       <h2 data-t>Free</h2>
@@ -67,7 +67,8 @@
     </section>
   </div>
 
-  <section class="section tight">
+  <section class="section tight pricing-faq">
+    <h2 class="h2" data-t>Questions</h2>
     <div class="faq">
       <details><summary data-t>What happens after the free trial?</summary><p data-t>Your card is charged at the end of the trial unless you cancel before then in Account → Manage subscription. We show the exact date in your account.</p></details>
       <details><summary data-t>Can I cancel any time?</summary><p data-t>Yes. You keep Pro until the end of the period you paid for. Your trips stay in your account on the Free plan.</p></details>
