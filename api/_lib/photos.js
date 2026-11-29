@@ -23,8 +23,8 @@ const QUALITY = [[/featured pictures/i, 9, 'featured'], [/pictures? of the (day|
 const NOT_PHOTO = /\b(map|maps|karte|plan|plans|diagram|logo|seal|coat of arms|wappen|flag|emblem|drawing|drawings|engraving|engravings|lithograph|lithographs|painting|paintings|watercolou?r|illustration|illustrations|postcard|postcards|stamp|stamps|coin|coins|banknote|poster|posters|document|documents|manuscript|screenshot|rendering|render|3d model|sketch|chart|locator|svg)\b/;
 const DETAIL = /\b(detail|details|detaliu|detalii|dettaglio|detalle|detalhe|detal|plaque|plaques|sign|signs|signboard|inscription|inscriptions|tablet|label|ticket|tickets|close up|closeup|macro|door handle|keyhole|graffiti|manhole)\b/;
 const STATUE = /\b(statue|statues|statuia|statua|estatua|socha|sochy|pomnik|sculpture|sculptures|bust|busts|bustul|busto|relief|reliefs|figure|figures|figurine)\b/;
-const INTERIOR = /\b(interior|interiors|interieur|interiorul|interno|innenraum|innenansicht|wnetrze|inside|innen|nave|altar|altars|organ|ceiling|ceilings|fresco|frescoes|vault|crypt|choir stalls|stained glass|exhibition|exhibits|exhibit|showcase|vitrine|staircase|corridor)\b/;
-const EVENT = /\b(people|crowd|crowds|protest|protests|demonstration|concert|festival|parade|wedding|portrait|selfie|tourists|marathon|ceremony|meeting|visit of|rally|police|guard|guards|soldier|soldiers|changing of the guard)\b/;
+const INTERIOR = /\b(interior|interiors|interier|interieur|interiorul|interno|innenraum|innenansicht|wnetrze|inside|innen|nave|altar|altars|organ|ceiling|ceilings|fresco|frescoes|vault|crypt|choir stalls|stained glass|exhibition|exhibits|exhibit|showcase|vitrine|staircase|corridor)\b/;
+const EVENT = /\b(people|crowd|crowds|protest|protests|demonstration|concert|festival|parade|wedding|portrait|selfie|tourists|marathon|ceremony|meeting|visit of|rally|police|football|stadium|versus|match|fc|guard|guards|soldier|soldiers|changing of the guard)\b/;
 const WORKS = /\b(construction|under construction|scaffold|scaffolding|renovation|restoration works|demolition|repair works|roadworks)\b/;
 const COLLAGE = /\b(collage|colaj|montage|montaje|montagem|kolaz|composite|mosaic of|collection of)\b/;
 const OLD = /\b(black and white photographs?|monochrome photographs?|photochrom|historical images|old photographs|sepia)\b/;
@@ -173,7 +173,7 @@ async function destPhoto(d, { debug = false } = {}) {
   const name = String(d.name || '').trim();
   if (!name || !/[a-z]/i.test(name)) return null;
   const lat = Number(d.lat), lon = Number(d.lon);
-  const ctx = { toks: tokens(name).length ? tokens(name) : [norm(name)], lat, lon, maxKm: 30, isStatue: false, indoorOk: false, prior: { p18: 2, lead: 1, cat: 0, search: 0 }, cat: null };
+  const ctx = { toks: tokens(name).length ? tokens(name) : [norm(name)], lat, lon, maxKm: d.wide ? 90 : 30, isStatue: false, indoorOk: false, prior: { p18: 2, lead: 1, cat: 0, search: 0 }, cat: null };
   const country = String(d.country || '').trim();
   if (!d.wikidata) {
     try {
@@ -189,8 +189,12 @@ async function destPhoto(d, { debug = false } = {}) {
   ]);
   const fixed = p18 ? await files({ titles: 'File:' + p18 }).catch(() => []) : [];
   const cands = [...fixed.map(f => ({ ...f, source: 'p18' })), ...rated.map(f => ({ ...f, source: 'search' })), ...views.map(f => ({ ...f, source: 'search' })), ...general.map(f => ({ ...f, source: 'search' }))];
-  // A city cover should show the city: favour wide views, drop single buildings' interiors and close-ups.
-  const ranked = best(cands, ctx).map(f => ({ ...f, score: f.score + (SCENIC.test(norm(f.title)) ? 2 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) })).sort((a, b) => b.score - a.score);
+  // A city cover has to show the city: only the curated Wikidata image, community-rated pictures and
+  // titled views qualify, and wide landscape frames win.
+  const ranked = best(cands, ctx)
+    .filter(f => f.source === 'p18' || f.why.length || SCENIC.test(norm(f.title)))
+    .map(f => ({ ...f, score: f.score + (SCENIC.test(norm(f.title)) ? 2 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) }))
+    .sort((a, b) => b.score - a.score);
   if (debug) return { p18, n: [rated.length, views.length, general.length], ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why })) };
   const top = ranked[0];
   if (!top || top.score < 2) return null;

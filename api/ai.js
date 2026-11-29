@@ -92,6 +92,7 @@ async function generate(req, res, user) {
   const per = PACE[pace];
   const t0 = Date.now();
   const weatherP = geo.weather(dest.lat, dest.lon, startDate, wantDays).catch(() => ({ mode: 'none', daily: [] }));
+  const coverP = Promise.race([require('./_lib/photos').destPhoto({ name: dest.searchName || dest.name, country: dest.country, lat: dest.lat, lon: dest.lon, wide: !!dest.wide }).catch(() => null), new Promise(r => setTimeout(() => r(null), 12000))]);
 
   let plan = null, aiError = null;
   try {
@@ -153,6 +154,8 @@ async function generate(req, res, user) {
   const weather = await weatherP;
   await plans.commit(quota, 'plan');
   const destOut = { name: dest.name, localName: dest.localName || null, country: dest.localCountry || dest.country, countryCode: dest.countryCode, lat: dest.lat, lon: dest.lon, timezone: dest.timezone };
+  const cover = await coverP;
+  if (cover) Object.assign(destOut, { image: cover.image, imagePage: cover.imagePage, imageBy: cover.imageBy });
   const now = new Date().toISOString();
   const trip = {
     v: 2,

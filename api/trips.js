@@ -9,7 +9,9 @@ const uuid = s => /^[0-9a-f-]{36}$/i.test(String(s || ''));
 
 function meta(trip) {
   const days = Array.isArray(trip.days) ? trip.days : [];
-  const cover = days.flatMap(d => d.stops || []).find(s => s.image)?.image || null;
+  const withImg = days.flatMap(d => d.stops || []).filter(s => s && s.image);
+  const best = withImg.slice().sort((a, b) => (Number(b.imageScore) || 0) - (Number(a.imageScore) || 0))[0];
+  const cover = (trip.destination && typeof trip.destination.image === 'string' && trip.destination.image) || (best && best.image) || null;
   return {
     title: String(trip.title || 'Trip').slice(0, 120),
     destination: String(trip.destination?.name || '').slice(0, 80),

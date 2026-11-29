@@ -33,9 +33,17 @@ module.exports = async function handler(req, res) {
   const type = q(req, 'type');
   try {
     if (type === 'destphoto') {
-      const name = String(q(req, 'name') || '').trim().slice(0, 80);
+      let name = String(q(req, 'name') || '').trim().slice(0, 80), country = String(q(req, 'country') || '').slice(0, 60);
+      const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
       if (name.length < 2) return send(res, 200, { photo: null });
-      const photo = await require('./_lib/photos').destPhoto({ name, country: String(q(req, 'country') || '').slice(0, 60), lat: geo.num(q(req, 'lat')), lon: geo.num(q(req, 'lon')), wikidata: /^Q\d+$/.test(q(req, 'wikidata') || '') ? q(req, 'wikidata') : null }).catch(() => null);
+      if (!/[a-z]/i.test(name)) {
+        // Commons is searched in English: "Прага" → "Prague", matched by position when we have it.
+        const rows = await geo.citySuggest(name, 'en').catch(() => []);
+        const hit = rows.find(r => lat == null || geo.km(lat, lon, r.lat, r.lon) < 40) || null;
+        if (!hit) return send(res, 200, { photo: null });
+        name = hit.name; country = hit.country || country;
+      }
+      const photo = await require('./_lib/photos').destPhoto({ name, country, lat, lon, wikidata: /^Q\d+$/.test(q(req, 'wikidata') || '') ? q(req, 'wikidata') : null }).catch(() => null);
       return send(res, 200, { photo }, { 'cache-control': 's-maxage=604800, stale-while-revalidate=2592000' });
     }
     if (type === 'xdiag' && process.env.VERCEL_ENV !== 'production') {

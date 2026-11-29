@@ -15,6 +15,8 @@
     tr.days = (tr.days || []).map((d, i) => ({ id: d.id || OT.uid('d'), title: d.title || t('Day {n}', { n: i + 1 }), area: d.area || '', notes: d.notes || '', stops: (d.stops || []).map(s => ({ ...s, id: s.id || OT.uid('s') })) }));
     tr.budget = tr.budget || { total: 0, currency: 'EUR' };
     tr.budget.expenses = tr.budget.expenses || [];
+    migrateBudget(tr.budget);
+    if (tr.watch && typeof tr.watch !== 'object') tr.watch = null;
     tr.bookings = tr.bookings || [];
     if (!Array.isArray(tr.checklist)) tr.checklist = readOnly ? [] : seedChecklist(tr);
     tr.weather = tr.weather || { mode: 'none', daily: [] };
@@ -91,7 +93,7 @@
   A.trip = async function (id, params) {
     const v = $('#view');
     v.innerHTML = A.loading(t('Opening your trip…'));
-    readOnly = false; TID = id; tab = params.get('tab') || 'plan'; mapFilter = 'all'; mapAuto = true; chat = []; undo = null;
+    readOnly = false; TID = id; travel = {}; tab = params.get('tab') || 'plan'; mapFilter = 'all'; mapAuto = true; chat = []; undo = null;
     try {
       const r = await A.Store.get(id);
       T = normalize(r.trip); SHARE = r.shareId || null; offline = !!r.offline;
@@ -159,16 +161,30 @@
 
   // Trips made before photo search existed (or whose photo failed) get real photos fetched once.
   let photoRun = 0;
+  // Finds photos for stops that have none, and upgrades stops picked before the photo ranking existed
+  // (imgV < 3) to the most beautiful photo of that place. Each stop is asked about once per visit.
+  const photoAsked = new Set();
   async function backfillPhotos() {
     const run = ++photoRun, trip = T;
-    const need = allStops().map(x => x.s).filter(s => !s.image && s.imgTried !== 2).slice(0, 24);
-    if (!need.length) return;
-    try {
-      const r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || (s.wiki ? '' : `${s.name}, ${T.destination.searchName || T.destination.name}`), kind: s.kind })) }, timeout: 20000 });
+    for (let round = 0; round < 3; round++) {
+      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== 3 && s.imgTried !== 3))).slice(0, 24);
+      if (!need.length) return;
+      need.forEach(s => photoAsked.add(s.id));
+      let r;
+      try {
+        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, image: s.image || null })) }, timeout: 25000 });
+      } catch { return; }
       if (run !== photoRun || trip !== T) return;
-      need.forEach(s => { s.imgTried = 2; const p = r.photos && r.photos[s.id]; if (p) { s.image = p.image; s.imageSource = p.imageSource; } });
-      if (readOnly) renderMain(); else mutate(() => {}, { map: false });
-    } catch {}
+      let changed = false;
+      need.forEach(s => {
+        const p = r.photos && r.photos[s.id];
+        if (!p) { if (!s.image) { s.imgTried = 2; changed = true; } return; }
+        if (p.image && p.image !== s.image) { Object.assign(s, { image: p.image, imageSource: p.imageSource, imagePage: p.imagePage, imageBy: p.imageBy }); changed = true; }
+        if (s.imgV !== 3) { s.imgV = 3; changed = true; }
+        if (!s.image) s.imgTried = 2;
+      });
+      if (changed) { if (readOnly) renderMain(); else mutate(() => {}, { map: false }); }
+    }
   }
   document.addEventListener('error', e => {
     const img = e.target;
@@ -200,13 +216,25 @@
   }
   addEventListener('resize', () => { if (root && root.isConnected && tab === 'map') { setMapTop(); if (map) map.invalidateSize(); } });
 
+  // A field edited right before a click commits on blur; re-rendering then would swallow the click,
+  // so while a pointer is down the redraw waits until the click has been handled.
+  let rendering = false, pointerIsDown = false, renderLater = false;
+  addEventListener('pointerdown', () => { pointerIsDown = true; }, true);
+  addEventListener('pointerup', () => { pointerIsDown = false; setTimeout(() => { if (renderLater) { renderLater = false; renderMain(); } }, 0); }, true);
+  addEventListener('pointercancel', () => { pointerIsDown = false; }, true);
   function renderMain() {
+    if (pointerIsDown) { renderLater = true; return; }
+    if (rendering) return;
+    rendering = true;
+    try { renderMainNow(); } finally { rendering = false; }
+  }
+  function renderMainNow() {
     const m = root && $('#tmain', root);
     if (!m) return;
     if (tab === 'plan' || tab === 'map') { m.innerHTML = planHTML(); watchDays(); }
     else if (tab === 'today') m.innerHTML = todayHTML();
     else if (tab === 'budget') m.innerHTML = budgetHTML();
-    else if (tab === 'bookings') m.innerHTML = bookingsHTML();
+    else if (tab === 'bookings') { m.innerHTML = bookingsHTML(); autoCheck(); }
     else if (tab === 'checklist') m.innerHTML = checklistHTML();
   }
 
@@ -327,65 +355,327 @@
   }
 
   /* ---------------- BUDGET ---------------- */
-  const CATS = [['flights', 'Flights', .25], ['stay', 'Stay', .35], ['food', 'Food & drinks', .2], ['activities', 'Tickets & activities', .1], ['transport', 'Local transport', .06], ['other', 'Other', .04]];
-  function targets() {
-    const b = T.budget;
-    if (!b.targets && b.total > 0) b.targets = Object.fromEntries(CATS.map(([k, , r]) => [k, Math.round(b.total * r)]));
-    return b.targets || {};
+  // The plan splits the traveller's own budget by their spending style. It is arithmetic on their number,
+  // not a price estimate: as soon as a real flight or stay is chosen, its price replaces the planned amount
+  // and whatever is left is split again across the rest.
+  const CATS = [['flights', 'Flights', 'plane'], ['stay', 'Stay', 'bed'], ['food', 'Food & drinks', 'food'], ['activities', 'Tickets & activities', 'ticket'], ['transport', 'Local transport', 'bus'], ['other', 'Buffer & other', 'note']];
+  const SPLIT = {
+    save: { flights: .28, stay: .28, food: .22, activities: .10, transport: .07, other: .05 },
+    value: { flights: .25, stay: .34, food: .21, activities: .10, transport: .06, other: .04 },
+    comfort: { flights: .22, stay: .40, food: .20, activities: .10, transport: .05, other: .03 }
+  };
+  const OLD_SPLIT = { flights: .25, stay: .35, food: .2, activities: .1, transport: .06, other: .04 };
+  const catName = k => t((CATS.find(c => c[0] === k) || [, 'Other'])[1]);
+  const r0 = n => Math.round(Number(n) || 0);
+  function migrateBudget(b) {
+    // Earlier versions froze a rounded split in b.targets; keep only the numbers the traveller changed.
+    if (b.targets) {
+      const manual = {};
+      Object.entries(b.targets).forEach(([k, v]) => { if (OLD_SPLIT[k] != null && r0(v) !== r0((b.total || 0) * OLD_SPLIT[k])) manual[k] = r0(v); });
+      b.manual = { ...manual, ...(b.manual || {}) };
+      delete b.targets;
+    }
+    b.manual = b.manual || {};
+  }
+  const tripNights = () => Math.max(1, T.days.length);
+  function budgetPlan() {
+    const b = T.budget, total = Number(b.total) || 0;
+    const people = Math.max(1, Number(T.travellers) || 1), days = Math.max(1, T.days.length), nights = tripNights();
+    const spent = Object.fromEntries(CATS.map(([k]) => [k, 0]));
+    b.expenses.forEach(e => { const k = e.category in spent ? e.category : 'other'; spent[k] += Number(e.amount) || 0; });
+    const fixed = {};
+    CATS.forEach(([k]) => {
+      if (b.manual[k] != null) fixed[k] = Math.max(0, Number(b.manual[k]) || 0);
+      else if ((k === 'flights' || k === 'stay') && spent[k] > 0) fixed[k] = spent[k];
+    });
+    const share = SPLIT[T.style] || SPLIT.value;
+    const autos = CATS.map(c => c[0]).filter(k => !(k in fixed));
+    const wsum = autos.reduce((a, k) => a + share[k], 0) || 1;
+    const rest = total - Object.values(fixed).reduce((a, x) => a + x, 0);
+    const target = Object.fromEntries(CATS.map(([k]) => [k, k in fixed ? fixed[k] : Math.max(0, rest) * share[k] / wsum]));
+    const spentAll = Object.values(spent).reduce((a, x) => a + x, 0);
+    const ground = ['food', 'activities', 'transport'];
+    const groundTarget = ground.reduce((a, k) => a + target[k], 0), groundSpent = ground.reduce((a, k) => a + spent[k], 0);
+    let daysLeft = days;
+    if (T.startDate) { const i = Math.round((Date.parse(OT.today()) - Date.parse(T.startDate)) / 86400000); if (i >= 0 && i < days) daysLeft = days - i; }
+    return { total, people, days, nights, spent, target, fixed, rest, spentAll, left: total - spentAll, booked: k => b.manual[k] == null && (k === 'flights' || k === 'stay') && spent[k] > 0, perDay: groundTarget / (people * days), perDayLeft: Math.max(0, groundTarget - groundSpent) / (people * daysLeft), daysLeft, groundSpent };
+  }
+  function unitLine(k, p) {
+    const tv = p.target[k];
+    if (!p.total && !p.fixed[k]) return '';
+    switch (k) {
+      case 'flights': return p.booked(k) ? t('Chosen: {x}', { x: OT.money(p.spent[k]) }) : t('Up to {x} per person, return', { x: OT.money(tv / p.people) });
+      case 'stay': return p.booked(k) ? t('Chosen: {x} · {n}', { x: OT.money(p.spent[k]), n: OT.pl(p.nights, 'night') }) : t('Up to {x} a night · {n}', { x: OT.money(tv / p.nights), n: OT.pl(p.nights, 'night') });
+      case 'food': case 'activities': case 'transport': return t('{x} per person a day', { x: OT.money(tv / (p.people * p.days)) });
+      default: return t('Kept aside for surprises');
+    }
   }
   function budgetHTML() {
-    const b = T.budget, tg = targets();
-    const spent = Object.fromEntries(CATS.map(([k]) => [k, 0]));
-    b.expenses.forEach(e => { spent[e.category] = (spent[e.category] || 0) + Number(e.amount || 0); });
-    const total = Object.values(spent).reduce((a, x) => a + x, 0);
-    const left = (b.total || 0) - total;
-    const per = T.travellers > 1 ? total / T.travellers : null;
+    const b = T.budget, p = budgetPlan();
+    const colors = { flights: '#235f4b', stay: '#4f9a78', food: '#d99a2b', activities: '#7b6fd0', transport: '#3d8cc4', other: '#a7b1ab' };
+    const style = SPLIT[T.style] ? T.style : 'value';
+    const plan = p.total ? `<section class="panel bplan">
+        <div class="bp-head"><h3 class="h3">${esc(t('Where your money goes'))}</h3>
+          <div class="seg seg-sm" role="group" aria-label="${esc(t('Spending style'))}">${[['save', 'Save money'], ['value', 'Best value'], ['comfort', 'Comfort']].map(([k, l]) => `<button aria-pressed="${style === k}" data-bstyle="${k}">${esc(t(l))}</button>`).join('')}</div></div>
+        <div class="bp-bar" role="img" aria-label="${esc(CATS.map(([k]) => `${catName(k)} ${OT.money(p.target[k])}`).join(', '))}">${CATS.map(([k]) => p.target[k] > 0 ? `<i style="flex:${p.target[k].toFixed(2)};background:${colors[k]}" title="${esc(catName(k) + ' · ' + OT.money(p.target[k]))}"></i>` : '').join('')}</div>
+        ${p.rest < 0 ? `<p class="bp-warn">${esc(t('Your fixed amounts already add up to {x} more than the budget. Raise the budget or lower one of them.', { x: OT.money(-p.rest) }))}</p>` : ''}
+        <div class="bp-day"><b>${esc(OT.money(p.daysLeft < p.days && p.groundSpent ? p.perDayLeft : p.perDay))}</b><span>${esc(p.daysLeft < p.days && p.groundSpent ? t('per person a day for the {n} left — food, tickets and getting around', { n: OT.pl(p.daysLeft, 'day') }) : t('per person a day on the ground — food, tickets and getting around'))}</span></div>
+        <div class="bp-rows">${CATS.map(([k, , ic]) => {
+          const tv = p.target[k], sv = p.spent[k], pct = tv ? Math.min(100, sv / tv * 100) : (sv ? 100 : 0), manual = b.manual[k] != null;
+          const action = k === 'flights' && !p.booked(k) ? `<button class="link-btn" data-act="go-flights">${esc(t('Find flights'))}</button>` : k === 'stay' && !p.booked(k) ? `<button class="link-btn" data-act="go-stays">${esc(t('Find stays up to {x} a night', { x: OT.money(tv / p.nights) }))}</button>` : '';
+          return `<div class="bp-row"><span class="bp-ic" style="--c:${colors[k]}">${I(ic)}</span>
+            <div class="bp-main"><div class="bp-name"><b>${esc(catName(k))}</b>${p.booked(k) ? `<span class="chip-ok">${esc(t('real price'))}</span>` : ''}</div><span class="small muted">${esc(unitLine(k, p))}</span>${action}
+              <div class="bar"><i class="${tv && sv > tv + 0.5 ? 'over' : ''}" style="width:${pct}%;background:${colors[k]}"></i></div>
+              <span class="tiny muted">${esc(t('{x} spent', { x: OT.money(sv) }))}${tv && sv > tv + 0.5 ? ' · ' + esc(t('{x} over', { x: OT.money(sv - tv) })) : ''}</span></div>
+            <div class="bp-amt"><input type="number" min="0" step="10" inputmode="numeric" data-target="${k}" value="${r0(tv) || ''}" aria-label="${esc(t('Amount for {c}', { c: catName(k) }))}">${manual ? `<button class="link-btn tiny" data-act="reset-target" data-k="${k}">${esc(t('Back to auto'))}</button>` : `<span class="tiny muted">${esc(p.booked(k) ? t('from your choice') : t('auto'))}</span>`}</div></div>`;
+        }).join('')}</div>
+        <p class="tiny muted" style="margin:6px 0 0">${esc(t('This is your budget split by your spending style, not a price estimate. Type any amount to fix it; choosing a real flight or stay uses its price, and the rest is split again.'))}</p>
+      </section>` : `<section class="panel bp-empty"><h3 class="h3">${esc(t('Set a budget to see where it goes'))}</h3><p class="small muted" style="margin:6px 0 0">${esc(t('OTATAM splits it into flights, stay, food, tickets and getting around for {p} and {d}, then finds flights and stays that fit.', { p: OT.pl(p.people, 'traveller'), d: OT.pl(p.days, 'day') }))}</p></section>`;
     return `<div class="budget">
       <div class="budget-top">
-        <label class="stat"><span>${esc(t('Trip budget'))}</span><input class="input" type="number" min="0" step="10" data-budget-total value="${esc(b.total || '')}" placeholder="${esc(t('Set a budget'))}" style="margin-top:6px;font-size:20px;font-weight:600"></label>
-        <div class="stat"><b>${esc(OT.money(total))}</b><span>${esc(t('Spent so far'))}${per ? ' · ' + esc(t('{x} per person', { x: OT.money(per) })) : ''}</span></div>
-        <div class="stat ${left < 0 ? 'over' : ''}"><b>${b.total ? esc(OT.money(Math.abs(left))) : '—'}</b><span>${b.total ? esc(left < 0 ? t('Over budget') : t('Left to spend')) : esc(t('Set a budget to track this'))}</span></div>
+        <label class="stat"><span>${esc(t('Trip budget'))}</span><input class="input" type="number" min="0" step="10" inputmode="numeric" data-budget-total value="${esc(b.total || '')}" placeholder="${esc(t('Set a budget'))}" style="margin-top:6px;font-size:20px;font-weight:600"><small class="tiny muted">${esc(t('for {p} · {d}', { p: OT.pl(p.people, 'traveller'), d: OT.pl(p.days, 'day') }))}</small></label>
+        <div class="stat"><b>${esc(OT.money(p.spentAll))}</b><span>${esc(t('Chosen and spent'))}${p.people > 1 && p.spentAll ? ' · ' + esc(t('{x} per person', { x: OT.money(p.spentAll / p.people) })) : ''}</span></div>
+        <div class="stat ${p.left < 0 ? 'over' : ''}"><b>${p.total ? esc(OT.money(Math.abs(p.left))) : '—'}</b><span>${p.total ? esc(p.left < 0 ? t('Over budget') : t('Left to spend')) : esc(t('Set a budget to track this'))}</span></div>
       </div>
-      <section class="panel"><h3 class="h3" style="margin-bottom:6px">${esc(t('Plan vs. spent'))}</h3>
-        <p class="small muted" style="margin:0 0 8px">${esc(t('Targets are your own planning numbers — edit any of them. OTATAM never invents prices.'))}</p>
-        ${CATS.map(([k, l]) => { const tv = Number(tg[k] || 0), sv = spent[k] || 0, pct = tv ? Math.min(100, sv / tv * 100) : (sv ? 100 : 0); return `<div class="cat-row"><span class="small"><b>${esc(t(l))}</b><br><span class="muted">${esc(OT.money(sv))} ${esc(t('spent'))}</span></span><div class="bar"><i class="${tv && sv > tv ? 'over' : ''}" style="width:${pct}%"></i></div><div class="amt"><input type="number" min="0" step="10" data-target="${k}" value="${tv || ''}" aria-label="${esc(t('Target for {c}', { c: t(l) }))}" placeholder="${esc(t('Target'))}"></div></div>`; }).join('')}
-      </section>
+      ${plan}
       <section class="panel"><h3 class="h3" style="margin-bottom:12px">${esc(t('Expenses'))}</h3>
         <form class="exp-form" data-exp>
           <label class="field"><span>${esc(t('What'))}</span><input class="input" name="title" required maxlength="80" placeholder="${esc(t('e.g. Dinner at the market'))}"></label>
-          <label class="field"><span>${esc(t('Amount €'))}</span><input class="input" name="amount" type="number" min="0" step="0.01" required></label>
+          <label class="field"><span>${esc(t('Amount €'))}</span><input class="input" name="amount" type="number" min="0" step="0.01" inputmode="decimal" required></label>
           <label class="field"><span>${esc(t('Category'))}</span><select class="select" name="category">${CATS.map(([k, l]) => `<option value="${k}" ${k === 'food' ? 'selected' : ''}>${esc(t(l))}</option>`).join('')}</select></label>
           <label class="field"><span>${esc(t('Date'))}</span><input class="input" name="date" type="date" value="${esc(OT.today())}"></label>
           <button class="btn btn-ink" type="submit">${I('plus')}${esc(t('Add'))}</button>
         </form>
-        <div class="exp-list" style="margin-top:14px">${b.expenses.length ? b.expenses.slice().reverse().map(e => `<div class="exp"><div><b>${esc(e.title)}</b><br><small>${esc(t((CATS.find(c => c[0] === e.category) || [, 'Other'])[1]))} · ${esc(OT.date(e.date, { day: 'numeric', month: 'short' }))}${e.source ? ' · ' + esc(e.source) : ''}</small></div><b>${esc(OT.money(e.amount, 'EUR', 2))}</b><button class="icon-btn" data-act="del-exp" data-id="${esc(e.id)}" aria-label="${esc(t('Delete expense'))}">${I('trash')}</button></div>`).join('') : `<p class="muted small" style="margin:0">${esc(t('No expenses yet. Add them as you go — OTATAM splits the total per traveller.'))}</p>`}</div>
+        <div class="exp-list" style="margin-top:14px">${b.expenses.length ? b.expenses.slice().reverse().map(e => `<div class="exp"><div><b>${esc(e.title)}</b><br><small>${esc(catName(e.category))} · ${esc(OT.date(e.date, { day: 'numeric', month: 'short' }))}${e.source ? ' · ' + esc(e.source) : ''}${e.pick ? ' · ' + esc(t('chosen, not paid yet')) : ''}</small></div><b>${esc(OT.money(e.amount, 'EUR', 2))}</b><button class="icon-btn" data-act="del-exp" data-id="${esc(e.id)}" aria-label="${esc(t('Delete expense'))}">${I('trash')}</button></div>`).join('') : `<p class="muted small" style="margin:0">${esc(t('No expenses yet. Add them as you go — OTATAM splits the total per traveller.'))}</p>`}</div>
       </section></div>`;
   }
 
-  /* ---------------- BOOKINGS ---------------- */
+  /* ---------------- RESERVATIONS ---------------- */
   function resHTML(b) {
     const ic = { flight: 'plane', stay: 'bed', train: 'bus', activity: 'ticket', other: 'note' }[b.type] || 'note';
     return `<div class="res-item">${I(ic)}<div><b>${esc(b.title)}</b><br><span class="small muted">${esc([b.date ? OT.date(b.date) : '', b.time].filter(Boolean).join(' · '))}${b.ref ? ` · ${esc(t('Ref'))} <code>${esc(b.ref)}</code>` : ''}</span>${b.notes ? `<br><span class="small">${esc(b.notes)}</span>` : ''}</div>${readOnly ? '' : `<button class="icon-btn" data-act="del-res" data-id="${esc(b.id)}" aria-label="${esc(t('Delete reservation'))}">${I('trash')}</button>`}</div>`;
   }
+  /* ---------------- BOOKINGS: flights and stays inside OTATAM ---------------- */
+  // Search results live here for the session; a watched search is kept with the trip and re-checked when
+  // Bookings is opened (at most every 3 hours). Every price shown comes from the provider response.
+  let travel = {};
+  const prefs = () => (T.travelPrefs = T.travelPrefs || {});
+  const tripEnd = () => OT.addDays(T.startDate || OT.today(), T.days.length);
+  function planCenter() {
+    const pts = allStops().map(x => x.s).filter(s => Number.isFinite(Number(s.lat)));
+    if (!pts.length) return { lat: T.destination.lat, lon: T.destination.lon };
+    return { lat: pts.reduce((a, s) => a + Number(s.lat), 0) / pts.length, lon: pts.reduce((a, s) => a + Number(s.lon), 0) / pts.length };
+  }
+  function stayCap() {
+    const v = Number(prefs().hmax);
+    if (v > 0) return v;
+    if (prefs().hmax === 0) return 0;
+    const p = budgetPlan();
+    return p.total && !p.booked('stay') ? Math.max(10, Math.round(p.target.stay / p.nights / 5) * 5) : 0;
+  }
+  function travelParams(kind) {
+    const p = { from: T.departure || '', to: T.destination.name, destination: { lat: T.destination.lat, lon: T.destination.lon, countryCode: T.destination.countryCode }, departureDate: T.startDate, returnDate: tripEnd(), adults: T.travellers || 1, lang: OT.lang };
+    if (kind === 'flights') p.direct = !!prefs().direct;
+    else { p.maxNight = stayCap(); p.sort = prefs().hsort || 'best'; p.center = planCenter(); }
+    return p;
+  }
+  const watchKey = (kind, p) => (kind === 'flights' ? [String(p.from).trim().toLowerCase(), p.to, p.departureDate, p.returnDate, p.adults, p.direct ? 1 : 0] : [p.to, p.departureDate, p.returnDate, p.adults, p.maxNight]).join('|');
+  const people = () => Math.max(1, Number(T.travellers) || 1);
+  const flTotal = x => (x.pricePer === 'person' ? x.price * people() : x.price);
+  const cheapest = (kind, d) => { const v = (d.results || []).map(x => (kind === 'flights' ? flTotal(x) : x.total)).filter(n => n > 0); return v.length ? Math.min(...v) : null; };
+  const hm = s => (String(s || '').match(/\b(\d{1,2}:\d{2})\b/) || [])[1] || '';
+  const dpart = s => String(s || '').slice(0, 10);
+  const linkOut = (href, label, cls = 'btn btn-line btn-sm') => href ? `<a class="${cls}" href="${esc(href)}" target="_blank" rel="noopener">${esc(label)} ${I('ext')}</a>` : '';
+
+  function spark(points, { w = 140, h = 34, mark = true } = {}) {
+    const pts = (points || []).filter(p => Number.isFinite(p[1]));
+    if (pts.length < 2) return '';
+    const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1, y0 = Math.min(...ys), y1 = Math.max(...ys);
+    const X = x => 2 + (x - x0) / ((x1 - x0) || 1) * (w - 4), Y = y => h - 3 - (y - y0) / ((y1 - y0) || 1) * (h - 6);
+    const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p[0]).toFixed(1)} ${Y(p[1]).toFixed(1)}`).join(' ');
+    const last = pts[pts.length - 1];
+    return `<svg class="spark" viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" aria-hidden="true"><path d="${d}" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>${mark ? `<circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="3" fill="currentColor"/>` : ''}</svg>`;
+  }
+
+  function recordWatch(kind, key, d) {
+    const w = T.watch && T.watch[kind];
+    if (!w || w.key !== key || !d.configured) return;
+    const price = cheapest(kind, d);
+    if (price == null) return;
+    const now = Date.now(), last = w.history[w.history.length - 1];
+    if (last && Math.abs(last.price - price) < 0.5 && now - last.at < 3 * 3600e3) { last.checked = now; }
+    else w.history.push({ at: now, price: Math.round(price * 100) / 100 });
+    w.history = w.history.slice(-40);
+    w.checked = now;
+    scheduleSave();
+  }
+  function watchHTML(kind) {
+    const st = travel[kind], w = T.watch && T.watch[kind], key = watchKey(kind, travelParams(kind));
+    if (readOnly) return '';
+    if (w && w.key === key && w.history.length) {
+      const first = w.history[0], last = w.history[w.history.length - 1], diff = Math.round(last.price - first.price);
+      return `<div class="tv-watch"><span class="tv-watch-ic">${I('bell')}</span>
+        <div class="tv-watch-txt"><b>${esc(t('Watching the cheapest price'))}</b><span class="tiny muted">${esc(t('Since {d} · {n}', { d: OT.date(new Date(first.at).toISOString().slice(0, 10), { day: 'numeric', month: 'short' }), n: OT.pl(w.history.length, 'check') }))}</span></div>
+        <div class="tv-watch-now"><b>${esc(OT.money(last.price))}</b>${diff ? `<span class="${diff < 0 ? 'down' : 'up'}">${diff < 0 ? '↓' : '↑'} ${esc(OT.money(Math.abs(diff)))} ${esc(t('since you started'))}</span>` : `<span class="tiny muted">${esc(t('no change yet'))}</span>`}</div>
+        ${spark(w.history.map(h => [h.at, h.price]), { w: 96, h: 30 })}
+        <button class="link-btn tiny" data-act="unwatch" data-kind="${kind}">${esc(t('Stop'))}</button></div>`;
+    }
+    if (w && w.key !== key) return `<div class="tv-watch muted small">${I('bell')}<span>${esc(t('You were watching a different search. Watch this one instead?'))}</span><button class="link-btn" data-act="watch" data-kind="${kind}">${esc(t('Watch this'))}</button></div>`;
+    if (st && st.status === 'done' && st.data.configured && (st.data.results || []).length) return `<button class="btn btn-line btn-sm tv-watch-btn" data-act="watch" data-kind="${kind}">${I('bell')}${esc(t('Watch this price'))}</button>`;
+    return '';
+  }
+  function chosenHTML(kind) {
+    const cat = kind === 'flights' ? 'flights' : 'stay';
+    const e = T.budget.expenses.slice().reverse().find(x => x.pick && x.category === cat);
+    if (!e) return '';
+    return `<div class="tv-chosen">${I('check')}<div><b>${esc(kind === 'flights' ? t('Your flight') : t('Your stay'))}: ${esc(e.title)}</b><span class="small muted">${esc(OT.money(e.amount))} · ${esc(t('in your budget, not paid yet'))}${e.source ? ' · ' + esc(e.source) : ''}</span></div>
+      <div class="row" style="gap:6px">${linkOut(e.link, kind === 'flights' ? t('Book') : t('Book'), 'btn btn-go btn-sm')}<button class="btn btn-quiet btn-sm" data-act="del-exp" data-id="${esc(e.id)}">${esc(t('Remove'))}</button></div></div>`;
+  }
+  const loadingRows = n => `<div class="tv-loading" aria-live="polite"><span class="small muted">${esc(t('Checking prices for your dates…'))}</span>${'<i></i>'.repeat(n)}</div>`;
+
+  function flightsOut() {
+    const st = travel.flights;
+    if (!st) return `<p class="small muted" style="margin:0">${esc(t('Search to compare flights for your exact dates right here. Prices are checked against your flight budget.'))}</p>`;
+    if (st.status === 'loading') return loadingRows(3);
+    if (st.status === 'error') return `<p class="err">${esc(st.err)}</p>${st.data && st.data.fallbackUrl ? linkOut(st.data.fallbackUrl, t('Try Google Flights')) : ''}`;
+    const d = st.data, p = budgetPlan();
+    if (d.error === 'AIRPORT') return `<p class="err">${esc(t('We couldn’t match an airport for that city. Try the nearest big city.'))}</p>`;
+    if (d.error === 'SAME') return `<p class="err">${esc(t('You’re already at the destination’s airport — no flight needed.'))}</p>`;
+    if (!d.configured) return `<div class="tv-off"><p class="small" style="margin:0">${esc(t('Live flight prices aren’t switched on in OTATAM yet, so nothing is shown here instead of made-up numbers. Google Flights opens with your route, dates and travellers filled in.'))}</p>${linkOut(d.fallbackUrl, t('See flights {a} → {b}', { a: d.origin || '', b: d.destination || '' }), 'btn btn-go btn-sm')}</div>`;
+    const sort = prefs().fsort || 'price';
+    const items = (d.results || []).slice().sort((a, b) => sort === 'fast' ? (a.durationMin || 1e9) - (b.durationMin || 1e9) : sort === 'best' ? (b.best ? 1 : 0) - (a.best ? 1 : 0) || flTotal(a) - flTotal(b) : flTotal(a) - flTotal(b));
+    st.items = items;
+    const cap = p.total && !p.booked('flights') ? p.target.flights : 0;
+    const shown = st.all ? items : items.slice(0, 6);
+    const ins = d.insights;
+    const insight = ins && (ins.level || ins.typical) ? `<div class="tv-insight lvl-${esc(ins.level || 'typical')}"><div><b>${esc(ins.level === 'low' ? t('Prices are low for these dates') : ins.level === 'high' ? t('Prices are high for these dates') : t('Prices are typical for these dates'))}</b>${ins.typical ? `<span class="small muted">${esc(t('Usually {a}–{b} for this trip', { a: OT.money(ins.typical[0]), b: OT.money(ins.typical[1]) }))}</span>` : ''}</div>${spark(ins.history, { w: 150, h: 36 })}</div>` : '';
+    let cal = '';
+    if (d.calendar && d.calendar.length > 3) {
+      const max = Math.max(...d.calendar.map(c => c.price)), min = Math.min(...d.calendar.map(c => c.price));
+      cal = `<div class="tv-cal"><span class="tiny muted">${esc(t('Cheapest one-way fare by day, per person, from searches in the last days'))}</span><div class="tv-cal-bars">${d.calendar.map(c => `<span class="${c.date === T.startDate ? 'on' : ''} ${c.price === min ? 'min' : ''}" title="${esc(OT.date(c.date, { day: 'numeric', month: 'short' }) + ' · ' + OT.money(c.price))}"><i style="height:${Math.max(12, Math.round(c.price / max * 100))}%"></i><small>${esc(c.date.slice(8).replace(/^0/, ''))}</small></span>`).join('')}</div><span class="tiny muted">${esc(t('Lowest: {x} on {d}', { x: OT.money(min), d: OT.date(d.calendar.find(c => c.price === min).date, { day: 'numeric', month: 'short' }) }))}</span></div>`;
+    }
+    const rows = shown.map(x => {
+      const i = items.indexOf(x), total = flTotal(x), fit = cap ? (total <= cap ? `<span class="fit ok">${esc(t('Fits your budget'))}</span>` : `<span class="fit over">${esc(t('{x} over budget', { x: OT.money(total - cap) }))}</span>`) : '';
+      const nextDay = x.arrival && dpart(x.arrival) && dpart(x.departure) && dpart(x.arrival) !== dpart(x.departure) ? ' <sup>+1</sup>' : '';
+      return `<div class="fl-row"><span class="fl-logo">${x.logo ? `<img src="${esc(x.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${I('plane')}</span>
+        <div class="fl-main"><b>${esc(hm(x.departure) || OT.date(dpart(x.departure), { day: 'numeric', month: 'short' }))}${x.arrival ? ` – ${esc(hm(x.arrival))}${nextDay}` : ''}</b> <span class="small muted">${esc(x.carrier)}</span><br><span class="small muted">${esc(`${x.from} → ${x.to}`)} · ${esc(x.duration)} · ${esc(x.stops ? OT.pl(x.stops, 'stop') + (x.via && x.via.length ? ` (${x.via.join(', ')})` : '') : t('direct'))}</span>${x.returnDeparture ? `<br><span class="tiny muted">${esc(t('Return {d}', { d: OT.date(dpart(x.returnDeparture), { day: 'numeric', month: 'short' }) + (hm(x.returnDeparture) ? ' · ' + hm(x.returnDeparture) : '') }))}</span>` : ''}</div>
+        <div class="fl-price"><b>${esc(OT.money(total))}</b><span class="tiny muted">${esc(x.pricePer === 'person' ? t('{x} × {n}', { x: OT.money(x.price), n: people() }) : people() > 1 ? t('total for {n}', { n: people() }) : (T.days.length ? t('return') : ''))}</span>${fit}</div>
+        <div class="fl-act">${readOnly ? '' : `<button class="btn btn-ink btn-sm" data-act="pick" data-kind="flights" data-i="${i}">${esc(t('Choose'))}</button>`}${linkOut(x.link, t('Book'), 'btn btn-quiet btn-sm')}</div></div>`;
+    }).join('');
+    return `<div class="tv-res">
+      <div class="tv-meta"><span class="small"><b>${esc(`${d.origin} → ${d.destination}`)}</b> · ${esc(OT.pl(items.length, 'option'))}</span><span class="spacer"></span>
+        <div class="seg seg-sm" role="group" aria-label="${esc(t('Sort'))}">${[['price', 'Cheapest'], ['fast', 'Fastest'], ['best', 'Best']].map(([k, l]) => `<button aria-pressed="${sort === k}" data-fsort="${k}">${esc(t(l))}</button>`).join('')}</div></div>
+      ${insight}${cal}
+      ${items.length ? `<div class="fl-list">${rows}</div>${items.length > 6 && !st.all ? `<button class="btn btn-quiet btn-sm" data-act="all-res" data-kind="flights">${esc(t('Show all {n}', { n: items.length }))}</button>` : ''}` : `<p class="small muted">${esc(d.note === 'cached48h' ? t('No fares for these dates were found in recent searches. Try other dates, or check the airline directly.') : t('No flights found for these dates.'))}</p>`}
+      <p class="tiny muted" style="margin:0">${esc(d.note === 'cached48h' ? t('Fares other travellers found on {p} in the last 48 hours. The final price is confirmed when you book.', { p: d.provider }) : t('Live prices from {p}, checked {time}. The final price is confirmed when you book with the airline or agency.', { p: d.provider, time: new Date(d.checkedAt || Date.now()).toLocaleTimeString(OT.locale(), { hour: '2-digit', minute: '2-digit' }) }))}</p>
+    </div>`;
+  }
+
+  function staysOut() {
+    const st = travel.hotels;
+    if (!st) return `<p class="small muted" style="margin:0">${esc(t('Search to see places to stay near your plan, filtered by your nightly budget.'))}</p>`;
+    if (st.status === 'loading') return loadingRows(4);
+    if (st.status === 'error') return `<p class="err">${esc(st.err)}</p>${st.data && st.data.links ? `<div class="row">${st.data.links.map(l => linkOut(l.url, l.provider)).join('')}</div>` : ''}`;
+    const d = st.data, cap = stayCap();
+    if (!d.configured) return `<div class="tv-off"><p class="small" style="margin:0">${esc(cap ? t('Live stay prices aren’t switched on in OTATAM yet. These open with your dates, guests and up to {x} a night already set:', { x: OT.money(cap) }) : t('Live stay prices aren’t switched on in OTATAM yet. These open with your dates and guests already set:'))}</p><div class="row">${(d.links || []).map(l => linkOut(l.url, l.provider)).join('')}</div></div>`;
+    const items = (d.results || []).slice();
+    st.items = items;
+    const shown = st.all ? items : items.slice(0, 8);
+    const cards = shown.map(x => {
+      const i = items.indexOf(x), fit = cap && x.night ? (x.night <= cap ? `<span class="fit ok">${esc(t('Fits your budget'))}</span>` : `<span class="fit over">${esc(t('{x} a night over', { x: OT.money(x.night - cap) }))}</span>`) : '';
+      return `<article class="st-card"><div class="st-ph">${I('bed')}${x.image ? `<img src="${esc(x.image)}" alt="" loading="lazy" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="this.remove()">` : ''}</div>
+        <div class="st-body"><b class="st-name">${esc(x.name)}</b>
+          <span class="small muted">${[x.stars ? '★'.repeat(Math.min(5, x.stars)) : '', x.rating ? `${Number(x.rating).toFixed(1)}/5${x.reviews ? ` (${Number(x.reviews).toLocaleString(OT.locale())})` : ''}` : ''].filter(Boolean).map(esc).join(' · ')}</span>
+          ${x.km != null ? `<span class="small muted">${esc(t('{d} km from your plan', { d: x.km.toLocaleString(OT.locale(), { maximumFractionDigits: 1 }) }))}</span>` : ''}
+          <div class="st-price"><b>${esc(OT.money(x.night || x.total / (d.nights || 1)))}</b><span class="tiny muted">${esc(t('a night · {x} total', { x: OT.money(x.total) }))}</span></div>${fit}
+          <div class="row" style="gap:6px;margin-top:auto">${readOnly ? '' : `<button class="btn btn-ink btn-sm" data-act="pick" data-kind="hotels" data-i="${i}">${esc(t('Choose'))}</button>`}${linkOut(x.link, t('Website'), 'btn btn-quiet btn-sm')}</div></div></article>`;
+    }).join('');
+    return `<div class="tv-res">
+      <div class="tv-meta"><span class="small"><b>${esc(A.destName(T.destination))}</b> · ${esc(OT.pl(items.length, 'option'))}${cap ? ' · ' + esc(t('up to {x} a night', { x: OT.money(cap) })) : ''}</span></div>
+      ${items.length ? `<div class="st-grid">${cards}</div>${items.length > 8 && !st.all ? `<button class="btn btn-quiet btn-sm" data-act="all-res" data-kind="hotels">${esc(t('Show all {n}', { n: items.length }))}</button>` : ''}` : `<p class="small muted">${esc(cap ? t('Nothing under {x} a night for these dates. Raise the nightly limit or try other dates.', { x: OT.money(cap) }) : t('No stays found for these dates.'))}</p>`}
+      <p class="tiny muted" style="margin:0">${esc(t('Live prices from {p}, checked {time}. Taxes and the final price are confirmed when you book.', { p: d.provider, time: new Date(d.checkedAt || Date.now()).toLocaleTimeString(OT.locale(), { hour: '2-digit', minute: '2-digit' }) }))}</p>
+    </div>`;
+  }
+
   function bookingsHTML() {
-    const end = T.startDate ? OT.addDays(T.startDate, T.days.length) : '';
-    return `<div class="stack" style="max-width:960px;gap:18px">
-      <div class="book-grid">
-        <section class="book-card"><h3>${I('plane')}${esc(t('Flights'))}</h3>
-          <label class="field"><span>${esc(t('From'))}</span><input class="input" data-from value="${esc(T.departure || '')}" placeholder="${esc(t('e.g. Sofia'))}"></label>
-          <p class="small muted" style="margin:0">${esc(t('To {city}', { city: A.destName(T.destination) }))}${T.startDate ? ' · ' + esc(OT.date(T.startDate, { day: 'numeric', month: 'short' })) + ' – ' + esc(OT.date(end, { day: 'numeric', month: 'short' })) : ''} · ${esc(OT.pl(T.travellers || 1, 'traveller'))}</p>
-          <button class="btn btn-ink" data-act="flights">${I('search')}${esc(t('Find flights'))}</button>
-          <div data-flight-out></div>
-        </section>
-        <section class="book-card"><h3>${I('bed')}${esc(t('Places to stay'))}</h3>
-          <p class="small muted" style="margin:0">${esc(A.destName(T.destination))}${T.startDate ? ' · ' + esc(OT.pl(T.days.length, 'night')) : ''} · ${esc(OT.pl(T.travellers || 1, 'traveller'))}</p>
-          <button class="btn btn-ink" data-act="hotels">${I('search')}${esc(t('Find stays'))}</button>
-          <div data-hotel-out></div>
-        </section>
-      </div>
+    const p = budgetPlan(), end = tripEnd(), cap = stayCap();
+    const dates = T.startDate ? `${OT.date(T.startDate, { day: 'numeric', month: 'short' })} – ${OT.date(end, { day: 'numeric', month: 'short' })}` : '';
+    const noDates = !T.startDate ? `<p class="small muted" style="margin:0">${esc(t('Add your travel dates to search flights and stays.'))} <button class="link-btn" data-act="edit-trip">${esc(t('Add dates'))}</button></p>` : '';
+    const flBudget = p.total ? (p.booked('flights') ? '' : `<span class="tiny muted">${esc(t('Flight budget: {x} ({y} per person)', { x: OT.money(p.target.flights), y: OT.money(p.target.flights / p.people) }))}</span>`) : `<span class="tiny muted">${esc(t('Set a budget to see which flights fit.'))} <button class="link-btn" data-act="go-budget">${esc(t('Set budget'))}</button></span>`;
+    return `<div class="stack" style="max-width:980px;gap:18px">
+      <section class="book-card tv">
+        <div class="tv-head"><h3>${I('plane')}${esc(t('Flights'))}</h3><span class="spacer"></span>${watchHTML('flights')}</div>
+        ${chosenHTML('flights')}
+        ${noDates || `<div class="tv-form">
+          <label class="field"><span>${esc(t('From'))}</span><input class="input" data-from value="${esc(T.departure || '')}" placeholder="${esc(t('e.g. Sofia'))}" autocomplete="off"></label>
+          <div class="field"><span>${esc(t('To'))}</span><div class="tv-fixed">${esc(A.destName(T.destination))}</div></div>
+          <div class="field"><span>${esc(t('Dates'))}</span><div class="tv-fixed">${esc(dates)} · ${esc(OT.pl(p.people, 'traveller'))}</div></div>
+          <label class="tv-check"><input type="checkbox" data-fdirect ${prefs().direct ? 'checked' : ''}> ${esc(t('Direct only'))}</label>
+          <button class="btn btn-ink" data-act="flights">${I('search')}${esc(t('Search flights'))}</button>
+        </div>${flBudget}`}
+        <div data-flight-out>${T.startDate ? flightsOut() : ''}</div>
+      </section>
+      <section class="book-card tv tv-stays">
+        <div class="tv-head"><h3>${I('bed')}${esc(t('Places to stay'))}</h3><span class="spacer"></span>${watchHTML('hotels')}</div>
+        ${chosenHTML('hotels')}
+        ${noDates || `<div class="tv-form">
+          <div class="field"><span>${esc(t('Where'))}</span><div class="tv-fixed">${esc(A.destName(T.destination))} · ${esc(OT.pl(tripNights(), 'night'))} · ${esc(OT.pl(p.people, 'guest'))}</div></div>
+          <label class="field"><span>${esc(t('Up to, per night'))}</span><input class="input" type="number" min="0" step="5" inputmode="numeric" data-hmax value="${cap || ''}" placeholder="${esc(t('No limit'))}"></label>
+          <div class="field"><span>${esc(t('Sort'))}</span><div class="seg seg-sm">${[['best', 'Best'], ['price', 'Cheapest'], ['rating', 'Top rated']].map(([k, l]) => `<button aria-pressed="${(prefs().hsort || 'best') === k}" data-hsort="${k}">${esc(t(l))}</button>`).join('')}</div></div>
+          <button class="btn btn-ink" data-act="hotels">${I('search')}${esc(t('Search stays'))}</button>
+        </div>${p.total && !p.booked('stay') && prefs().hmax == null ? `<span class="tiny muted">${esc(t('The nightly limit comes from your stay budget. Change it here or in Budget.'))}</span>` : ''}`}
+        <div data-hotel-out>${T.startDate ? staysOut() : ''}</div>
+      </section>
+      <p class="tiny muted" style="margin:-6px 4px 0">${esc(t('You pay the airline, hotel or agency directly when you book. OTATAM never takes payment for tickets or rooms.'))}</p>
       <section class="panel"><div class="row" style="margin-bottom:12px"><h3 class="h3">${esc(t('My reservations'))}</h3><span class="spacer"></span><button class="btn btn-line btn-sm" data-act="add-res">${I('plus')}${esc(t('Add reservation'))}</button></div>
         <div class="stack" style="gap:8px">${T.bookings.length ? T.bookings.slice().sort((a, b) => String(a.date + a.time).localeCompare(String(b.date + b.time))).map(resHTML).join('') : `<p class="small muted" style="margin:0">${esc(t('Keep flight numbers, hotel confirmations and tickets in one place. They also show up in Today on the right day.'))}</p>`}</div>
       </section></div>`;
+  }
+  function paintTravel(kind) {
+    if (!root || tab !== 'bookings') return;
+    const out = $(kind === 'flights' ? '[data-flight-out]' : '[data-hotel-out]', root);
+    if (out) out.innerHTML = kind === 'flights' ? flightsOut() : staysOut();
+    const card = out && out.closest('.book-card');
+    const head = card && $('.tv-head', card);
+    if (head) { const w = $('.tv-watch, .tv-watch-btn', head); const html = watchHTML(kind); if (w) w.outerHTML = html || ''; else if (html) head.insertAdjacentHTML('beforeend', html); }
+  }
+  async function searchTravel(kind, { quiet = false } = {}) {
+    if (!T.startDate) return;
+    const p = travelParams(kind), key = watchKey(kind, p);
+    if (kind === 'flights' && !p.from) { travel.flights = { status: 'error', key, err: t('Add where you’re travelling from first.') }; paintTravel(kind); const f = root && $('[data-from]', root); if (f) f.focus(); return; }
+    if (!quiet || !travel[kind]) { travel[kind] = { status: 'loading', key }; paintTravel(kind); }
+    try {
+      const d = await OT.api('/api/' + kind, { method: 'POST', body: p, timeout: 45000 });
+      travel[kind] = { status: 'done', key, data: d };
+      recordWatch(kind, key, d);
+    } catch (e) { travel[kind] = { status: 'error', key, err: e.message, data: e.data }; }
+    paintTravel(kind);
+  }
+  function autoCheck() {
+    if (readOnly || !T.watch || !T.startDate) return;
+    ['flights', 'hotels'].forEach(kind => {
+      const w = T.watch[kind];
+      if (!w || w.key !== watchKey(kind, travelParams(kind))) return;
+      if (travel[kind] && travel[kind].status === 'loading') return;
+      if (!travel[kind] || Date.now() - (w.checked || 0) > 3 * 3600e3) searchTravel(kind, { quiet: !!travel[kind] });
+    });
+  }
+  function pickResult(kind, i) {
+    const st = travel[kind], x = st && st.items && st.items[i];
+    if (!x) return;
+    if (String(x.currency || 'EUR').toUpperCase() !== 'EUR') { OT.toast(t('This price is not in EUR, so it wasn’t added automatically.')); return; }
+    const cat = kind === 'flights' ? 'flights' : 'stay';
+    const amount = Math.round((kind === 'flights' ? flTotal(x) : x.total) * 100) / 100;
+    const title = kind === 'flights' ? `${x.carrier} ${x.from}→${x.to}${hm(x.departure) ? ' ' + hm(x.departure) : ''}` : x.name;
+    let replaced = false;
+    mutate(tr => {
+      const before = tr.budget.expenses.length;
+      tr.budget.expenses = tr.budget.expenses.filter(e => !(e.pick && e.category === cat));
+      replaced = tr.budget.expenses.length < before;
+      tr.budget.expenses.push({ id: OT.uid('e'), title: title.slice(0, 80), amount, category: cat, date: T.startDate || OT.today(), source: st.data.provider, pick: true, link: x.link || '' });
+    }, { map: false });
+    OT.toast(replaced ? t('Switched your choice. The rest of the budget is split again.') : t('Added to your budget. The rest is split again.'), { action: t('See budget'), onAction: () => switchTab('budget') });
   }
 
   /* ---------------- CHECKLIST ---------------- */
@@ -472,6 +762,13 @@
   async function onClick(e) {
     const hl = e.target.closest('[data-hl]');
     if (hl && !e.target.closest('button,a,input')) highlight(hl.dataset.hl);
+    const seg = e.target.closest('[data-bstyle],[data-fsort],[data-hsort]');
+    if (seg) {
+      if (seg.dataset.bstyle) mutate(tr => { tr.style = seg.dataset.bstyle; }, { map: false });
+      else if (seg.dataset.fsort) { prefs().fsort = seg.dataset.fsort; scheduleSave(); paintTravel('flights'); }
+      else { prefs().hsort = seg.dataset.hsort; scheduleSave(); $$('[data-hsort]', root).forEach(b => b.setAttribute('aria-pressed', String(b === seg))); if (travel.hotels) searchTravel('hotels'); }
+      return;
+    }
     const el = e.target.closest('[data-act]');
     if (!el) return;
     const act = el.dataset.act, di = Number(el.dataset.d), si = Number(el.dataset.s);
@@ -512,6 +809,30 @@
       case 'del-check': mutate(tr => { tr.checklist = tr.checklist.filter(x => x.id !== el.dataset.id); }, { map: false }); break;
       case 'flights': searchTravel('flights'); break;
       case 'hotels': searchTravel('hotels'); break;
+      case 'go-budget': switchTab('budget'); break;
+      case 'go-flights': case 'go-stays': {
+        const kind = act === 'go-flights' ? 'flights' : 'hotels';
+        switchTab('bookings');
+        const card = $(kind === 'flights' ? '[data-flight-out]' : '[data-hotel-out]', root);
+        if (card) card.closest('.book-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        if (kind === 'flights' && !T.departure) { const f = $('[data-from]', root); if (f) f.focus({ preventScroll: true }); }
+        else if (!travel[kind] || travel[kind].status === 'error') searchTravel(kind);
+        break;
+      }
+      case 'reset-target': mutate(tr => { delete tr.budget.manual[el.dataset.k]; }, { map: false }); break;
+      case 'pick': pickResult(el.dataset.kind, Number(el.dataset.i)); break;
+      case 'all-res': { const st = travel[el.dataset.kind]; if (st) { st.all = true; paintTravel(el.dataset.kind); } break; }
+      case 'watch': {
+        const kind = el.dataset.kind, key = watchKey(kind, travelParams(kind)), st = travel[kind];
+        const price = st && st.status === 'done' && st.key === key ? cheapest(kind, st.data) : null;
+        T.watch = T.watch || {};
+        T.watch[kind] = { key, since: Date.now(), checked: price != null ? Date.now() : 0, history: price != null ? [{ at: Date.now(), price: Math.round(price * 100) / 100 }] : [] };
+        scheduleSave(); paintTravel(kind);
+        if (price == null) searchTravel(kind);
+        OT.toast(t('OTATAM checks this price again each time you open Bookings.'));
+        break;
+      }
+      case 'unwatch': if (T.watch) { delete T.watch[el.dataset.kind]; scheduleSave(); paintTravel(el.dataset.kind); } break;
     }
   }
 
@@ -519,9 +840,11 @@
     const x = e.target;
     if (x.matches('[data-done]')) { const f = findStop(x.dataset.done); if (f) mutate(() => { f.s.done = x.checked; }, { map: false }); }
     else if (x.matches('[data-check]')) { const c = T.checklist.find(c => c.id === x.dataset.check); if (c) mutate(() => { c.done = x.checked; }, { map: false }); }
-    else if (x.matches('[data-budget-total]')) mutate(tr => { const v = Math.max(0, Number(x.value) || 0); const old = tr.budget.total; tr.budget.total = v; if (!tr.budget.targets || !old) tr.budget.targets = null; }, { map: false });
-    else if (x.matches('[data-target]')) mutate(tr => { targets(); tr.budget.targets = { ...(tr.budget.targets || {}), [x.dataset.target]: Math.max(0, Number(x.value) || 0) }; }, { map: false });
+    else if (x.matches('[data-budget-total]')) mutate(tr => { tr.budget.total = Math.max(0, Math.round(Number(x.value) || 0)); }, { map: false });
+    else if (x.matches('[data-target]')) mutate(tr => { const k = x.dataset.target; if (x.value === '') delete tr.budget.manual[k]; else tr.budget.manual[k] = Math.max(0, Math.round(Number(x.value) || 0)); }, { map: false });
     else if (x.matches('[data-from]')) { T.departure = x.value.trim(); scheduleSave(); }
+    else if (x.matches('[data-hmax]')) { prefs().hmax = x.value === '' ? 0 : Math.max(0, Math.round(Number(x.value) || 0)); scheduleSave(); if (travel.hotels) searchTravel('hotels'); }
+    else if (x.matches('[data-fdirect]')) { prefs().direct = x.checked; scheduleSave(); if (travel.flights) searchTravel('flights'); }
   }
   document.addEventListener('submit', e => {
     if (!root || !root.contains(e.target)) return;
@@ -589,7 +912,7 @@
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
     const m = OT.modal(`
       <div class="k-${kind}">${OT.photo(s.image, kind, { cls: 'place-hero', sizes: '860px', big: true })}</div>
-      ${s.image ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}</p>` : ''}
+      ${s.image ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
       <h2>${esc(s.name)}</h2>
       <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
       ${s.why ? `<p style="margin:0 0 8px">${esc(s.why)}</p>` : ''}
@@ -725,30 +1048,6 @@
         if (price > 0) tr.budget.expenses.push({ id: OT.uid('e'), title: f.title.value.trim(), amount: price, category: { flight: 'flights', stay: 'stay', train: 'transport', activity: 'activities' }[f.type.value] || 'other', date: f.date.value || OT.today(), source: t('reservation') });
       }, { map: false });
     };
-  }
-
-  async function searchTravel(kind) {
-    const out = $(kind === 'flights' ? '[data-flight-out]' : '[data-hotel-out]', root);
-    const end = OT.addDays(T.startDate || OT.today(), T.days.length);
-    const p = { from: T.departure || '', to: T.destination.name, destination: { lat: T.destination.lat, lon: T.destination.lon, countryCode: T.destination.countryCode }, departureDate: T.startDate, returnDate: end, adults: T.travellers || 1 };
-    if (kind === 'flights' && !p.from) { out.innerHTML = `<p class="err">${esc(t('Add where you’re travelling from first.'))}</p>`; return; }
-    out.innerHTML = `<p class="small muted">${esc(t('Checking providers…'))}</p>`;
-    try {
-      const d = await OT.api('/api/' + kind, { method: 'POST', body: p, timeout: 30000 });
-      if (!d.configured) {
-        if (kind === 'flights') out.innerHTML = d.fallbackUrl ? `<p class="small muted" style="margin:0 0 8px">${esc(t('Live prices open on Google Flights with your exact route, dates and travellers.'))}</p><a class="btn btn-go" href="${esc(d.fallbackUrl)}" target="_blank" rel="noopener">${esc(t('See flights {a} → {b}', { a: d.origin || p.from, b: d.destination || p.to }))} ${I('ext')}</a>` : `<p class="err">${esc(t('We couldn’t match an airport for that city. Try the nearest big city.'))}</p>`;
-        else out.innerHTML = `<p class="small muted" style="margin:0 0 8px">${esc(t('Opens with your dates and number of guests already filled in.'))}</p><div class="row">${(d.links || []).map(l => `<a class="btn btn-line btn-sm" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.provider)} ${I('ext')}</a>`).join('')}</div>`;
-        return;
-      }
-      const items = (d.results || []).slice().sort((a, b) => Number(a.price) - Number(b.price)).slice(0, 8);
-      out.innerHTML = items.length ? `<div class="stack" style="gap:6px">${items.map((x, i) => `<div class="result"><div><b>${esc(kind === 'flights' ? x.carrier : x.name)}</b><br><small class="muted">${esc(kind === 'flights' ? `${x.route} · ${x.duration} · ${x.stops ? OT.pl(x.stops, 'stop') : t('direct')}` : (x.address || x.room || ''))}</small></div><div style="text-align:right"><b>${esc(OT.money(x.price, x.currency || 'EUR', 0))}</b><br><button class="btn btn-quiet btn-sm" data-pick="${i}">${esc(t('Add to budget'))}</button></div></div>`).join('')}<p class="tiny muted" style="margin:0">${esc(t('Live prices from {p}. Prices change until you book with the provider.', { p: d.provider }))}</p></div>` : `<p class="small muted">${esc(t('No results for these dates.'))}</p>`;
-      out.querySelectorAll('[data-pick]').forEach(b => b.onclick = () => {
-        const x = items[+b.dataset.pick];
-        if (String(x.currency || 'EUR').toUpperCase() !== 'EUR') { OT.toast(t('This price is not in EUR, so it wasn’t added automatically.')); return; }
-        mutate(tr => tr.budget.expenses.push({ id: OT.uid('e'), title: kind === 'flights' ? `${x.carrier} ${x.route}` : x.name, amount: Number(x.price) || 0, category: kind === 'flights' ? 'flights' : 'stay', date: T.startDate || OT.today(), source: d.provider }), { map: false });
-        OT.toast(t('Added to your budget'));
-      });
-    } catch (e) { out.innerHTML = `<p class="err">${esc(e.message)}</p>`; }
   }
 
   /* ---------------- Pro features ---------------- */

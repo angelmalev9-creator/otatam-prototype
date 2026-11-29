@@ -11,7 +11,12 @@
   A.dayColor = i => A.DAYC[i % A.DAYC.length];
   A.KIND = { sight: 'Sight', museum: 'Museum', food: 'Food', cafe: 'Café', park: 'Park', viewpoint: 'Viewpoint', nightlife: 'Nightlife', shopping: 'Shopping', experience: 'Experience', beach: 'Beach', nature: 'Nature', neighbourhood: 'Neighbourhood' };
   A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
-  A.coverOf = trip => (trip.days || []).flatMap(d => d.stops || []).find(s => s.image)?.image || null;
+  // Trip cover: the city photo chosen when the plan was made, else the best-rated stop photo.
+  A.coverOf = trip => {
+    if (trip.destination && trip.destination.image) return trip.destination.image;
+    const st = (trip.days || []).flatMap(d => d.stops || []).filter(s => s.image);
+    return (st.slice().sort((a, b) => (Number(b.imageScore) || 0) - (Number(a.imageScore) || 0))[0] || {}).image || null;
+  };
   A.destName = d => (OT.lang === 'bg' && d && d.localName) || (d && d.name) || '';
 
   /* ---------------- Store ---------------- */
@@ -189,6 +194,13 @@
     const key = OT.lang + ':' + place.name + ':' + (place.countryCode || '');
     if (key in photoCache) return photoCache[key];
     photoCache[key] = null;
+    // The most beautiful rated photo of the city on Wikimedia Commons (views, skylines, featured pictures).
+    try {
+      const q = new URLSearchParams({ type: 'destphoto', name: place.searchName || place.name, country: place.countryEn || place.country || '' });
+      if (place.lat != null) { q.set('lat', place.lat); q.set('lon', place.lon); }
+      const r = await OT.api('/api/search?' + q, { timeout: 15000 });
+      if (r.photo && r.photo.image) return (photoCache[key] = { src: r.photo.image, page: r.photo.imagePage, by: r.photo.imageBy || 'Wikimedia Commons' });
+    } catch {}
     for (const lang of [...new Set([OT.lang, 'en'])]) {
       try {
         const r = await fetch(`https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(place.name.replace(/ /g, '_'))}`);
@@ -197,6 +209,7 @@
         const img = j.originalimage || j.thumbnail;
         const c = j.coordinates;
         if (!img || !/\/wikipedia\/commons\//.test(img.source)) continue;
+        if (/colaj|collage|montage|montaje|kolaz|coat_of_arms|flag_of|map/i.test(img.source)) continue; // a collage or a symbol is not a cover photo
         if (c && place.lat != null && Math.hypot(c.lat - place.lat, c.lon - place.lon) > 1.5) continue; // a different place with the same name
         const m = img.source.match(/\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/]+)/);
         const th = j.thumbnail;
