@@ -281,7 +281,7 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
     byId.set(p.pageid, { ...prev, ...p, pageviews: { ...(prev.pageviews || {}), ...(p.pageviews || {}) }, coordinates: p.coordinates || prev.coordinates, thumbnail: p.thumbnail || prev.thumbnail, description: p.description || prev.description, pageprops: p.pageprops || prev.pageprops });
   };
   await Promise.all(centres.map(async ([la, lo]) => {
-    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|description|pageviews|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', pvipdays: '30', ppprop: 'wikibase_item', origin: '*' };
+    const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${la}|${lo}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|description|info|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', origin: '*' };
     let cont = {};
     for (let i = 0; i < 4; i++) {
       let d;
@@ -291,29 +291,18 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
       cont = d.continue;
     }
   }));
-  // View counts arrive in pieces when there are many pages, so fetch any that are missing in batches.
-  const missing = [...byId.values()].filter(p => p.coordinates && !Object.keys(p.pageviews || {}).length).map(p => p.title);
-  for (let i = 0; i < missing.length && i < 300; i += 50) {
-    let cont = {};
-    for (let k = 0; k < 4; k++) {
-      let d;
-      try { d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', prop: 'pageviews', pvipdays: '30', titles: missing.slice(i, i + 50).join('|'), origin: '*', ...cont }), { timeout: 6000 }); } catch { break; }
-      (d.query?.pages || []).forEach(p => { const e = [...byId.values()].find(x => x.title === p.title); if (e) e.pageviews = { ...(e.pageviews || {}), ...(p.pageviews || {}) }; });
-      if (!d.continue) break;
-      cont = d.continue;
-    }
-  }
   const pages = [...byId.values()];
   const items = [];
   for (const p of pages) {
     const c = p.coordinates?.[0]; if (!c || km(dest.lat, dest.lon, c.lat, c.lon) > radiusKm * 1.2) continue;
     const desc = p.description || '';
     if (WIKI_SKIP.test(desc) || WIKI_SKIP.test(p.title) || /^List of|\(disambiguation\)/.test(p.title)) continue;
-    const views = Object.values(p.pageviews || {}).reduce((n, v) => n + (v || 0), 0);
-    if (views < 300) continue;
+    // Well-known landmarks have long articles and a photo; rank by article length.
+    const views = p.length || 0;
+    if (!desc || !p.thumbnail || views < 6000) continue;
     const kind = (WIKI_KIND.find(([re]) => re.test(desc) || re.test(p.title)) || [, 'sight'])[1];
     const img = p.thumbnail?.source && !BAD_IMAGE.test(p.thumbnail.source) ? p.thumbnail.source : null;
-    items.push({ name: p.title.replace(/\s*\(.*\)$/, ''), lat: c.lat, lon: c.lon, kind, wiki: p.title, wikidata: p.pageprops?.wikibase_item || null, image: img, summary: desc, popularity: Math.round(Math.log10(views + 1) * 10), views });
+    items.push({ name: p.title.replace(/\s*\(.*\)$/, ''), lat: c.lat, lon: c.lon, kind, wiki: p.title, wikidata: p.pageprops?.wikibase_item || null, image: img, summary: desc, popularity: Math.round(views / 2000), views });
   }
   items.sort((a, b) => b.views - a.views);
   return items.slice(0, limit);
