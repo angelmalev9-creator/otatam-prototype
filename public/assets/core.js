@@ -323,7 +323,7 @@
     btn.className = 'input date-btn';
     btn.style.cssText = inp.style.cssText;
     btn.setAttribute('aria-haspopup', 'dialog');
-    const show = () => { btn.innerHTML = `${OT.icon('calendar')}<span>${inp.value ? esc(OT.date(inp.value, { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })) : `<em>${esc(t('Pick a date'))}</em>`}</span>${OT.icon('down', 'chev')}`; };
+    const show = () => { btn.innerHTML = `${OT.icon('calendar')}<span>${inp.value ? esc(OT.date(inp.value, Object.assign({ weekday: 'short', day: 'numeric', month: 'long' }, inp.value.slice(0, 4) !== OT.today().slice(0, 4) ? { year: 'numeric' } : {}))) : `<em>${esc(t('Pick a date'))}</em>`}</span>${OT.icon('down', 'chev')}`; };
     inp.type = 'hidden';
     inp.after(btn);
     show();

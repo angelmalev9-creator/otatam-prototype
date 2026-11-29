@@ -329,7 +329,7 @@
         cal.span(W.days);
         const end = new Date(W.startDate + 'T12:00:00'); end.setDate(end.getDate() + W.days - 1);
         const endIso = new Date(end.getTime() - end.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-        const f = iso => OT.date(iso, { weekday: 'short', day: 'numeric', month: 'short' });
+        const f = iso => OT.date(iso, { weekday: 'short', day: 'numeric', month: 'long' });
         $('.when-sum', body).innerHTML = `<small>${esc(t('Your trip'))}</small><b>${esc(f(W.startDate))}${W.days > 1 ? ` <i>→</i> ${esc(f(endIso))}` : ''}</b><span>${esc(OT.pl(W.days, 'day'))}</span>`;
         const h = $('[data-limit]', body);
         if (W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays }) : t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }))}`;
