@@ -7,21 +7,21 @@
 <meta name="description" content="Plan, edit and navigate your trip: AI itineraries of verified places, maps, weather for your dates, budget and bookings in one place.">
 <meta name="robots" content="noindex">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=14">
+<link rel="icon" type="image/png" href="/favicon.png?v=15">
 <link rel="apple-touch-icon" href="/icon-192.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
-<link rel="stylesheet" href="/assets/otatam.css?v=14">
-<link rel="stylesheet" href="/assets/app.css?v=14">
+<link rel="stylesheet" href="/assets/otatam.css?v=15">
+<link rel="stylesheet" href="/assets/app.css?v=15">
 <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="/assets/i18n.js?v=14"></script>
-<script src="/assets/core.js?v=14"></script>
-<script src="/assets/destinations.js?v=14"></script>
-<script defer src="/assets/app.js?v=14"></script>
-<script defer src="/assets/trip.js?v=14"></script>
+<script src="/assets/i18n.js?v=15"></script>
+<script src="/assets/core.js?v=15"></script>
+<script src="/assets/destinations.js?v=15"></script>
+<script defer src="/assets/app.js?v=15"></script>
+<script defer src="/assets/trip.js?v=15"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
@@ -32,7 +32,7 @@
     <nav class="nav" aria-label="App">
       <a href="#/" class="hide-sm" data-t>My trips</a>
       <a href="/pricing" class="hide-sm" data-t>Pricing</a>
-      <a class="btn btn-go btn-sm" href="#/new" data-t>New trip</a>
+      <a class="btn btn-go btn-sm new-btn" href="#/new" aria-label="New trip" data-t-aria><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-t>New trip</span></a>
       <div class="lang-switch" role="group" aria-label="Language"><button data-lang="en" aria-pressed="true">EN</button><button data-lang="bg" aria-pressed="false">БГ</button></div>
       <span id="userSlot"></span>
     </nav>

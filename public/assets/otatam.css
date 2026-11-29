@@ -88,7 +88,7 @@ html[lang="bg"] .h1{font-size:clamp(31px,4vw,52px)}
 .topbar{position:sticky;top:0;z-index:50;background:rgba(241,244,239,.92);backdrop-filter:saturate(140%) blur(12px);border-bottom:1px solid transparent;transition:border-color .2s}
 .topbar.scrolled{border-bottom-color:var(--line)}
 .topbar .wrap{display:flex;align-items:center;gap:16px;min-height:68px}
-.logo{display:flex;align-items:center;text-decoration:none}
+.logo{display:flex;align-items:center;text-decoration:none;flex:none}
 .logo img{height:38px;width:auto;border-radius:8px;mix-blend-mode:multiply}
 .nav{display:flex;align-items:center;gap:6px;margin-left:auto}
 .nav a:not(.btn){padding:8px 12px;border-radius:10px;text-decoration:none;font-weight:500;color:var(--ink-2)}
@@ -136,4 +136,13 @@ html[lang="bg"] .h1{font-size:clamp(31px,4vw,52px)}
 .footer a{text-decoration:none}
 .footer a:hover{text-decoration:underline}
 
+@media(max-width:380px){
+  .wrap{width:calc(100% - 28px)}
+  .topbar .wrap{gap:10px}
+  .logo img{height:32px}
+  .nav{gap:4px}
+  .lang-switch button{padding:5px 9px}
+  .new-btn{width:38px;padding:0}
+  .new-btn span{display:none}
+}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
