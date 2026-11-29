@@ -433,7 +433,12 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .ai-panel{top:auto;left:0;right:0;bottom:0;width:100%;height:86vh;border-radius:28px 28px 0 0;border:0}
   .budget-top{grid-template-columns:1fr 1fr}
   .cat-row{grid-template-columns:110px 1fr 96px;gap:8px}
-  .exp-form{grid-template-columns:1fr 1fr}
+  .exp-form{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .exp-form>*{min-width:0}
+  .exp-form .select,.exp-form .input{width:100%;min-width:0}
+  .budget-top{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .cat-row{grid-template-columns:minmax(0,104px) minmax(0,1fr) 92px}
+  .panel{padding:18px 16px}
   .plan-cards{grid-template-columns:1fr}
   .nav .hide-sm{display:none}
   .kv{grid-template-columns:1fr}
