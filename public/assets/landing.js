@@ -106,6 +106,8 @@
     if ('IntersectionObserver' in window) new IntersectionObserver(([en]) => hold('away', !en.isIntersecting)).observe(hero);
     document.addEventListener('ot:lang', () => renderText(cur));
     show(0);
+    // With reduced motion there is no progress animation: change the photo slowly, with a plain cross-fade.
+    if (still) setInterval(() => { if (!holds.size && !document.hidden) show((cur + 1) % SLIDES.length); }, 9000);
   }
 
   /* ---------- Destination strip ---------- */
