@@ -27,7 +27,7 @@
   };
   const PL = {
     day: ['day', 'days', 'ден', 'дни'], stop: ['stop', 'stops', 'спирка', 'спирки'], traveller: ['traveller', 'travellers', 'пътешественик', 'пътешественици'],
-    plan: ['AI plan', 'AI plans', 'AI план', 'AI плана'], edit: ['AI edit', 'AI edits', 'AI промяна', 'AI промени'], night: ['night', 'nights', 'нощувка', 'нощувки'],
+    plan: ['trip plan', 'trip plans', 'план', 'плана'], edit: ['plan edit', 'plan edits', 'промяна', 'промени'], night: ['night', 'nights', 'нощувка', 'нощувки'],
     trip: ['trip', 'trips', 'пътуване', 'пътувания'], min: ['min', 'min', 'мин', 'мин']
   };
   OT.pl = function (n, key) {

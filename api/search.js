@@ -54,18 +54,6 @@ module.exports = async function handler(req, res) {
       await geo.enrichImages(results, { budgetMs: 4000 });
       return send(res, 200, { results }, { 'cache-control': 's-maxage=3600, stale-while-revalidate=86400' });
     }
-    if (type === 'diag' && process.env.VERCEL_ENV !== 'production') {
-      const out = {};
-      const t = async (k, fn) => { const t0 = Date.now(); try { const r = await fn(); out[k] = { ok: true, ms: Date.now() - t0, n: r && (r.size ?? r.length) }; } catch (e) { out[k] = { ok: false, ms: Date.now() - t0, err: e.message }; } };
-      const P = { name: 'Прага', searchName: 'Prague', lat: 50.0755, lon: 14.4378 };
-      await Promise.all([
-        t('wikiEn', () => geo.wikiBatch(['Charles Bridge', 'Prague Castle'])),
-        t('photonEn', () => geo.photon('Charles Bridge, Prague', 50.0755, 14.4378, 6)),
-        t('photonBg', () => geo.photon('Карлов мост, Прага', 50.0755, 14.4378, 6)),
-        t('discover', () => geo.discover(P, { interests: [], radiusKm: 6, limit: 20 }))
-      ]);
-      return send(res, 200, out);
-    }
     if (type === 'weather') {
       const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
       if (lat == null || lon == null) return fail(res, 400, 'BAD_INPUT', 'Missing coordinates');

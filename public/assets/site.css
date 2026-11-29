@@ -313,6 +313,6 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
   .plan-form .btn{width:100%}
   .final-in{padding:24px 14px}
 }
-@media(max-width:380px){
+@media(max-width:480px){
   .topbar .nav>.btn-go{display:none}
 }

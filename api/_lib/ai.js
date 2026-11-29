@@ -135,20 +135,21 @@ const LANG_NAME = { en: 'English', bg: 'Bulgarian' };
 
 const RULES = `Hard rules:
 - Use ONLY real places that exist today and that you are highly confident about. Never invent places. Prefer places that have an English Wikipedia article and put its exact title in "wiki" (otherwise null). For restaurants, cafés, markets and bars choose long-established, well-known venues.
-- "q" is a geocoding query: the place name plus the city, e.g. "Time Out Market Lisboa, Lisbon".
+- "q" is a geocoding query in Latin script: the place name plus the city in English, e.g. "Time Out Market Lisboa, Lisbon" — never in Cyrillic.
+- "wiki" must be the exact title of the ENGLISH Wikipedia article (in English), even when writing in another language.
 - Give an accurate latitude/longitude for every stop.
 - Group each day geographically so stops are walkable or one short ride apart, ordered as a sensible walking route; name the area in "area".
 - Reflect the traveller's interests strongly. No generic filler: no universities, government buildings, sports federations, hotels, or whole districts as stops unless the traveller asked.
 - Never state prices, ticket costs or opening hours. "book" = true only when the place usually needs advance tickets or reservations.
 - "why" (max 22 words) says why this stop suits THIS traveller. "tip" (max 22 words) is one concrete, practical insider tip (best time, what to see/order, how to avoid queues) — never a price or opening hour.
 - Day trips outside the city are fine for longer stays if they are classic and reachable.
-- All human-readable text (title, summary, tips, day titles, area, why, tip, reply) must be in the requested language. Keep "name" in its common English or official local form.`;
+- All human-readable text (title, summary, tips, day titles, area, why, tip, reply) must be in the requested language. Keep "name" in its common English or official local form in Latin script (e.g. "Charles Bridge", not a translation).`;
 
 function planPrompt(p) {
   const per = { relaxed: 3, balanced: 4, fast: 5 }[p.pace] || 4;
   const system = `You are OTATAM's senior local trip planner. You design day-by-day itineraries the way a well-travelled local friend would.\n${RULES}\n- Plan ${per} stops per day (${p.pace} pace). If the traveller likes food, include a lunch or dinner stop most days (it counts toward the total).\nReturn only JSON that matches the schema.`;
   const user = [
-    `Destination: ${p.dest.name}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)})`,
+    `Destination: ${p.dest.searchName && p.dest.searchName !== p.dest.name ? `${p.dest.searchName} (${p.dest.name})` : p.dest.name}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)})`,
     `Days: ${p.days}${p.startDate ? `, starting ${p.startDate}` : ''}`,
     `Who: ${p.travellers} traveller(s)${p.party ? ` — ${p.party}` : ''}`,
     `Pace: ${p.pace}`,

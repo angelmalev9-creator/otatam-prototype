@@ -81,7 +81,7 @@
       <h2>${esc(t('Travel more with OTATAM Pro'))}</h2>
       ${reason ? `<p class="muted" style="margin:0 0 14px">${esc(reason)}</p>` : ''}
       <ul class="ticks" style="margin:6px 0 18px">
-        ${['80 AI trip plans and 400 AI edits every month', 'Trips up to 14 days', 'Route optimisation and calendar, GPX and PDF export'].map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
+        ${['80 trip plans and 400 plan edits every month', 'Trips up to 14 days', 'Route optimisation and calendar, GPX and PDF export'].map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
       </ul>
       <div class="seg" role="group" aria-label="${esc(t('Billing period'))}" style="margin-bottom:12px">
         <button aria-pressed="true" data-int="year">${esc(t('Yearly'))} · ${esc(OT.money(p.year, 'EUR', 0))}</button>
@@ -143,7 +143,7 @@
     const daysTo = upcoming ? Math.round((new Date(upcoming.startDate + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000) : null;
     const u = OT.usage;
     const rest = trips.filter(x => !upcoming || x.id !== upcoming.id);
-    const meter = OT.user && u && u.limits ? `<div class="meter"><span class="small muted">${esc(t('AI plans this month'))}: <b>${u.plan} / ${u.limits.plan}</b></span><div class="meter-bar ${u.plan >= u.limits.plan ? 'full' : ''}"><i style="width:${Math.min(100, (u.plan / u.limits.plan) * 100)}%"></i></div></div>` : '';
+    const meter = OT.user && u && u.limits ? `<div class="meter"><span class="small muted">${esc(t('Trip plans this month'))}: <b>${u.plan} / ${u.limits.plan}</b></span><div class="meter-bar ${u.plan >= u.limits.plan ? 'full' : ''}"><i style="width:${Math.min(100, (u.plan / u.limits.plan) * 100)}%"></i></div></div>` : '';
     v.innerHTML = `<div class="page">
       <div class="dash-head"><h1>${esc(OT.user ? (OT.user.name ? t('Hi {name}, where next?', { name: OT.user.name.split(' ')[0] }) : t('Your trips')) : t('Your trips'))}</h1><span class="spacer"></span>${meter}<a class="btn btn-go" href="#/new">${I('plus')}${esc(t('Plan a new trip'))}</a></div>
       ${!OT.user && trips.length && cfg.accounts ? `<div class="banner"><p>${esc(t('These trips are saved in this browser only. Create a free account to keep them safe and open them on your phone.'))}</p><button class="btn btn-ink btn-sm" data-signup>${esc(t('Create free account'))}</button></div>` : ''}
@@ -405,8 +405,9 @@
       } catch (e) {
         clearInterval(timer);
         if (e.code === 'QUOTA') {
-          if (!OT.user) { view().innerHTML = ''; const u = await OT.authModal({ mode: 'signup', reason: t('You’ve used today’s free plans. Create a free account for 5 AI plans every month.') }); if (u) { await afterAuth(); generate(); } else render(); return; }
-          render(); A.upgrade(t('You’ve used all {n} AI plans included this month.', { n: e.data?.limit || '' }).replace('  ', ' ')); return;
+          if (!OT.user && A.cfg && !A.cfg.accounts) { e = Object.assign(new Error(t('You’ve made today’s free plans on this device. You can plan again tomorrow.')), { code: 'LIMIT_TODAY' }); }
+          else if (!OT.user) { view().innerHTML = ''; const u = await OT.authModal({ mode: 'signup', reason: t('You’ve used today’s free plans. Create a free account for 5 trip plans every month.') }); if (u) { await afterAuth(); generate(); } else render(); return; }
+          if (e.code !== 'LIMIT_TODAY') { render(); A.upgrade(t('You’ve used all {n} trip plans included this month.', { n: e.data?.limit || '' }).replace('  ', ' ')); return; }
         }
         if (e.code === 'DAYS_LIMIT') { render(); A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: e.data?.maxDays || lim.maxDays })); return; }
         v.innerHTML = `<div class="wiz"><h1>${esc(t('That didn’t work'))}</h1><p class="lead">${esc(e.message)}</p><div class="wiz-nav"><button class="btn btn-ink btn-lg" data-retry>${esc(t('Try again'))}</button><button class="btn btn-line btn-lg" data-edit>${esc(t('Change details'))}</button></div></div>`;
@@ -447,11 +448,11 @@
       <div class="acct">
         <section class="panel"><h2>${esc(t('Plan'))} ${u.plan === 'pro' ? '<span class="tag tag-pro">PRO</span>' : ''}</h2>
           <p style="margin:0 0 14px">${proLine}</p>
-          ${us && us.limits ? `<div class="stack"><div class="meter"><span class="small">${esc(t('AI plans this month'))}: <b>${us.plan} / ${us.limits.plan}</b></span>${bar(us.plan, us.limits.plan)}</div><div class="meter"><span class="small">${esc(t('AI edits this month'))}: <b>${us.edit} / ${us.limits.edit}</b></span>${bar(us.edit, us.limits.edit)}</div><span class="small muted">${esc(t('Longest trip: {n}', { n: OT.pl(us.limits.maxDays, 'day') }))}</span></div>` : ''}
+          ${us && us.limits ? `<div class="stack"><div class="meter"><span class="small">${esc(t('Trip plans this month'))}: <b>${us.plan} / ${us.limits.plan}</b></span>${bar(us.plan, us.limits.plan)}</div><div class="meter"><span class="small">${esc(t('Plan edits this month'))}: <b>${us.edit} / ${us.limits.edit}</b></span>${bar(us.edit, us.limits.edit)}</div><span class="small muted">${esc(t('Longest trip: {n}', { n: OT.pl(us.limits.maxDays, 'day') }))}</span></div>` : ''}
           <div class="actions">${u.plan === 'pro' && b.status ? `<button class="btn btn-ink" data-portal>${esc(t('Manage subscription'))}</button>` : cfg.billing ? `<button class="btn btn-go" data-upgrade>${esc(t('Upgrade to Pro'))}</button>` : ''}</div>
         </section>
         <section class="panel"><h2>${esc(t('Invite friends, travel free'))}</h2>
-          <p class="muted" style="margin:0 0 14px">${esc(t('Friends who join with your link get 3 extra AI plans. When they save their first trip, you get 30 days of Pro — up to 6 months.'))}</p>
+          <p class="muted" style="margin:0 0 14px">${esc(t('Friends who join with your link get 3 extra trip plans. When they save their first trip, you get 30 days of Pro — up to 6 months.'))}</p>
           <div class="copy-row"><input class="input" readonly value="${esc(refLink)}" aria-label="${esc(t('Your invite link'))}"><button class="btn btn-ink" data-copy>${I('copy')}${esc(t('Copy'))}</button></div>
           <p class="small muted" style="margin:12px 0 0">${esc(t('{n} joined · {r} rewarded', { n: refs.n, r: refs.rewarded }))}</p>
         </section>

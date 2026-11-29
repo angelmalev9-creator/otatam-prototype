@@ -916,9 +916,10 @@
     } catch (e) {
       wait.remove();
       if (e.code === 'QUOTA') {
-        const msg = OT.user ? t('You’ve used all AI edits included this period.') : t('You’ve used today’s free AI edits. Create a free account for 25 edits every month.');
+        const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
+        const msg = OT.user ? t('You’ve used all plan edits included this period.') : noAccounts ? t('You’ve made today’s free edits on this device. You can ask again tomorrow.') : t('You’ve used today’s free edits. Create a free account for 25 edits every month.');
         log.appendChild(msgEl({ role: 'ai', text: msg }));
-        if (OT.user) A.upgrade(msg); else { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); }
+        if (OT.user) A.upgrade(msg); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); }
       } else log.appendChild(msgEl({ role: 'ai', text: e.message }));
     }
     btn.disabled = false; log.scrollTop = log.scrollHeight;

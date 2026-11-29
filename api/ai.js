@@ -53,7 +53,7 @@ async function generate(req, res, user) {
   const wantDays = clamp(Math.round(Number(b.days) || 3), 1, 21);
   if (wantDays > lim.maxDays) return fail(res, 402, 'DAYS_LIMIT', `Trips longer than ${lim.maxDays} days need ${lim.tier === 'guest' ? 'a free account' : 'OTATAM Pro'}.`, { maxDays: lim.maxDays, tier: lim.tier });
   const quota = await plans.check(user, req, 'plan');
-  if (!quota.ok) return fail(res, 429, 'QUOTA', 'AI plan limit reached for this period.', { tier: quota.tier, limit: quota.limit });
+  if (!quota.ok) return fail(res, 429, 'QUOTA', 'Plan limit reached for this period.', { tier: quota.tier, limit: quota.limit });
 
   const pace = PACE[b.pace] ? b.pace : 'balanced';
   const style = ['save', 'value', 'comfort'].includes(b.style) ? b.style : 'value';
@@ -66,6 +66,11 @@ async function generate(req, res, user) {
     const p = b.place;
     if (p && p.name && geo.num(p.lat) != null && geo.num(p.lon) != null) {
       dest = { name: String(p.name).slice(0, 80), searchName: String(p.name).slice(0, 80), country: String(p.country || '').slice(0, 80), countryCode: String(p.countryCode || '').slice(0, 4), lat: Number(p.lat), lon: Number(p.lon), timezone: p.timezone || 'auto' };
+      // Places picked in Bulgarian arrive with Cyrillic names; look up the English name so searches and checks work.
+      if (/[а-я]/i.test(dest.name)) {
+        const en = await geo.geocode(dest.name, lang).catch(() => null);
+        if (en && geo.km(en.lat, en.lon, dest.lat, dest.lon) < 40) { dest.searchName = en.searchName || en.name; dest.population = en.population; dest.localName = dest.name; }
+      }
     } else {
       if (!b.destination || String(b.destination).trim().length < 2) return fail(res, 400, 'NO_DEST', 'Tell us where you want to go.');
       dest = await geo.geocode(String(b.destination).trim().slice(0, 80), lang);
@@ -170,7 +175,7 @@ async function edit(req, res, user) {
   if (!trip || !Array.isArray(trip.days) || !trip.destination || !instruction) return fail(res, 400, 'BAD_INPUT', 'Missing trip or request.');
   if (trip.days.length > 21) return fail(res, 400, 'BAD_INPUT', 'Trip is too long.');
   const quota = await plans.check(user, req, 'edit');
-  if (!quota.ok) return fail(res, 429, 'QUOTA', 'AI edit limit reached for this period.', { tier: quota.tier, limit: quota.limit });
+  if (!quota.ok) return fail(res, 429, 'QUOTA', 'Edit limit reached for this period.', { tier: quota.tier, limit: quota.limit });
 
   const byId = new Map();
   trip.days.forEach(d => (d.stops || []).forEach(s => byId.set(String(s.id), s)));

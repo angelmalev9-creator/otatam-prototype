@@ -198,11 +198,15 @@ async function verifyStops(stops, dest, { maxKm = 70 } = {}) {
     const query = s.q || `${s.name}, ${dest.searchName || dest.name}`;
     let hits = [];
     try { hits = await photon(query, gLat ?? dest.lat, gLon ?? dest.lon, 6); } catch {}
+    // Names can come back in another language or script, so accept a match on any of the names we have,
+    // or a hit for this exact query sitting right where the planner said the place is.
+    const names = [s.name, s.wiki, String(s.q || '').split(',')[0]].filter(Boolean);
+    const near = h => gLat != null && km(gLat, gLon, h.lat, h.lon) <= 0.35;
     const best = hits.find(h => {
       if (km(dest.lat, dest.lon, h.lat, h.lon) > maxKm) return false;
       if (gLat != null && km(gLat, gLon, h.lat, h.lon) > 3.5) return false;
-      return nameMatch(h.name, s.name);
-    });
+      return names.some(n => nameMatch(h.name, n));
+    }) || hits.slice(0, 2).find(h => near(h) && km(dest.lat, dest.lon, h.lat, h.lon) <= maxKm);
     if (best) {
       return { ...s, lat: best.lat, lon: best.lon, image: w?.image || null, wikidata: w?.wikidata || null, wiki: w ? w.title : null, address: best.street || null, osm: best.osmType && best.osmId ? `${{ N: 'node', W: 'way', R: 'relation' }[best.osmType] || 'node'}/${best.osmId}` : null, verified: 'osm' };
     }
@@ -263,10 +267,35 @@ async function wikidataNearby(dest, radiusKm, limit) {
   return out.slice(0, limit);
 }
 
+// Notable places near a point from Wikipedia itself: articles with coordinates, ranked by how often people read them.
+const WIKI_SKIP = /\b(district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
+const WIKI_KIND = [[/museum|gallery/i, 'museum'], [/church|cathedral|basilica|monastery|synagogue|mosque|temple|chapel|abbey/i, 'sight'], [/park|garden|forest|zoo/i, 'park'], [/castle|palace|fortress|tower|bridge|monument|memorial|gate|square|clock|ruins/i, 'sight'], [/viewpoint|lookout|hill/i, 'viewpoint'], [/market/i, 'food'], [/theatre|theater|opera|concert/i, 'experience'], [/beach/i, 'beach']];
+async function wikiNearby(dest, radiusKm = 6, limit = 60) {
+  const params = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${dest.lat}|${dest.lon}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '120', prop: 'coordinates|pageimages|description|pageviews|pageprops', piprop: 'thumbnail', pithumbsize: '960', pvipdays: '30', ppprop: 'wikibase_item', origin: '*' });
+  const d = await getJSON('https://en.wikipedia.org/w/api.php?' + params, { timeout: 9000 });
+  const pages = d.query?.pages || [];
+  const items = [];
+  for (const p of pages) {
+    const c = p.coordinates?.[0]; if (!c) continue;
+    const desc = p.description || '';
+    if (WIKI_SKIP.test(desc) || WIKI_SKIP.test(p.title) || /^List of|\(disambiguation\)/.test(p.title)) continue;
+    const views = Object.values(p.pageviews || {}).reduce((n, v) => n + (v || 0), 0);
+    if (views < 300) continue;
+    const kind = (WIKI_KIND.find(([re]) => re.test(desc) || re.test(p.title)) || [, 'sight'])[1];
+    const img = p.thumbnail?.source && !BAD_IMAGE.test(p.thumbnail.source) ? p.thumbnail.source : null;
+    items.push({ name: p.title.replace(/\s*\(.*\)$/, ''), lat: c.lat, lon: c.lon, kind, wiki: p.title, wikidata: p.pageprops?.wikibase_item || null, image: img, summary: desc, popularity: Math.round(Math.log10(views + 1) * 10), views });
+  }
+  items.sort((a, b) => b.views - a.views);
+  return items.slice(0, limit);
+}
+
 async function discover(dest, opts = {}) {
   const { radiusKm = 6, limit = 60 } = opts;
   let items = [];
-  try { items = await wikidataNearby(dest, radiusKm, limit); } catch (e) { console.error('[discover] wikidata:', e.message); }
+  try { items = await wikiNearby(dest, radiusKm, limit); } catch (e) { console.error('[discover] wikipedia:', e.message); }
+  if (items.length < 8) {
+    try { const more = await wikidataNearby(dest, radiusKm, limit); const seen = new Set(items.map(x => x.wikidata)); more.forEach(x => { if (!x.wikidata || !seen.has(x.wikidata)) items.push(x); }); } catch (e) { console.error('[discover] wikidata:', e.message); }
+  }
   if (items.length < 8) {
     try { const more = await discoverOsm(dest, opts); const seen = new Set(items.map(x => x.wikidata)); more.forEach(x => { if (!seen.has(x.wikidata)) items.push(x); }); }
     catch (e) { console.error('[discover] overpass:', e.message); }
@@ -400,4 +429,4 @@ async function enrichImages(stops, { budgetMs = 7000 } = {}) {
   return stops;
 }
 
-module.exports = { enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };
+module.exports = { wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };

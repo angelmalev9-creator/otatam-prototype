@@ -188,13 +188,18 @@ body{position:relative}
 .footer a{text-decoration:none}
 .footer a:hover{text-decoration:underline}
 
-@media(max-width:380px){
-  .wrap{width:calc(100% - 28px)}
+@media(max-width:480px){
   .topbar .wrap{gap:10px}
-  .logo img{height:32px}
-  .nav{gap:4px}
-  .lang-switch button{padding:5px 9px}
-  .new-btn{width:38px;padding:0}
+  .logo img{height:34px}
+  .nav{gap:6px}
+  .lang-switch button{padding:5px 10px}
+  .new-btn{width:40px;min-width:40px;padding:0}
   .new-btn span{display:none}
 }
+@media(max-width:380px){
+  .wrap{width:calc(100% - 28px)}
+  .logo img{height:30px}
+  .lang-switch button{padding:5px 8px}
+}
+html,body{overflow-x:clip}
 @media (prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
