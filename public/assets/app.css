@@ -398,7 +398,7 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .wiz>[data-body]{align-content:start}
   .wiz-nav [data-back]{width:52px;padding:0;flex:none}
   .wiz-nav [data-back] .lbl{display:none}
-  .wiz-nav [data-next],.wiz-nav [data-gen]{flex:1}
+  .wiz-nav [data-next],.wiz-nav [data-gen]{flex:1;min-width:0;white-space:normal;line-height:1.2;text-align:center;padding:0 14px}
   .wiz-nav [data-gonow]{padding:0 8px;font-size:14px;white-space:normal;line-height:1.2;max-width:120px}
   .wiz .row{flex-direction:column;align-items:stretch!important}
   .wiz .field{width:100%}
