@@ -268,12 +268,22 @@ async function wikidataNearby(dest, radiusKm, limit) {
 }
 
 // Notable places near a point from Wikipedia itself: articles with coordinates, ranked by how often people read them.
-const WIKI_SKIP = /\b(district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
+const WIKI_SKIP = /\b(uprising|battle|siege|war|riot|protest|massacre|attack|disaster|flood|election|festival|event|history of|treaty|agreement|cadastral|area of|part of|ward|district|neighbou?rhood|municipality|quarter|borough|street|avenue|square in|metro station|railway station|tram stop|bus station|station of|university|faculty|school|hospital|embassy|ministry|company|hotel|bank|office|building in|residential|stadium|arena|cemetery|constituency|parish|village|town in|city in|capital|river|airport|road|highway|motorway)\b/i;
 const WIKI_KIND = [[/museum|gallery/i, 'museum'], [/church|cathedral|basilica|monastery|synagogue|mosque|temple|chapel|abbey/i, 'sight'], [/park|garden|forest|zoo/i, 'park'], [/castle|palace|fortress|tower|bridge|monument|memorial|gate|square|clock|ruins/i, 'sight'], [/viewpoint|lookout|hill/i, 'viewpoint'], [/market/i, 'food'], [/theatre|theater|opera|concert/i, 'experience'], [/beach/i, 'beach']];
 async function wikiNearby(dest, radiusKm = 6, limit = 60) {
-  const params = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${dest.lat}|${dest.lon}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '120', prop: 'coordinates|pageimages|description|pageviews|pageprops', piprop: 'thumbnail', pithumbsize: '960', pvipdays: '30', ppprop: 'wikibase_item', origin: '*' });
-  const d = await getJSON('https://en.wikipedia.org/w/api.php?' + params, { timeout: 9000 });
-  const pages = d.query?.pages || [];
+  const base = { action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${dest.lat}|${dest.lon}`, ggsradius: String(Math.min(10000, Math.round(radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|description|pageviews|pageprops', colimit: 'max', pilimit: 'max', piprop: 'thumbnail', pithumbsize: '960', pvipdays: '30', ppprop: 'wikibase_item', origin: '*' };
+  const byId = new Map();
+  let cont = {};
+  for (let i = 0; i < 4; i++) {
+    const d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ ...base, ...cont }), { timeout: 8000 });
+    for (const p of d.query?.pages || []) {
+      const prev = byId.get(p.pageid) || {};
+      byId.set(p.pageid, { ...prev, ...p, pageviews: { ...(prev.pageviews || {}), ...(p.pageviews || {}) }, coordinates: p.coordinates || prev.coordinates, thumbnail: p.thumbnail || prev.thumbnail, description: p.description || prev.description, pageprops: p.pageprops || prev.pageprops });
+    }
+    if (!d.continue) break;
+    cont = d.continue;
+  }
+  const pages = [...byId.values()];
   const items = [];
   for (const p of pages) {
     const c = p.coordinates?.[0]; if (!c) continue;
