@@ -1,5 +1,5 @@
 // Lookups: city autocomplete, place search near a destination, weather for trip dates.
-const { send, fail, q, memoryLimit, ipKey } = require('./_lib/http');
+const { send, fail, q, memoryLimit, ipKey, getJSON } = require('./_lib/http');
 const geo = require('./_lib/geo');
 
 const KIND_FROM_OSM = (k, v) => {
@@ -21,7 +21,7 @@ module.exports = async function handler(req, res) {
     if (!memoryLimit(ipKey(req) + ':photos', 30, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 24)
-      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20), image: /^https:\/\/upload\.wikimedia\.org\//.test(x.image || '') ? String(x.image).slice(0, 400) : null }))
+      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20), image: /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.image || '') ? String(x.image).slice(0, 400) : null }))
       .filter(x => x.id && x.name && x.lat != null && x.lon != null);
     await geo.enrichImages(items, { budgetMs: 9000 });
     const photos = {};
@@ -37,20 +37,21 @@ module.exports = async function handler(req, res) {
       const lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));
       if (name.length < 2) return send(res, 200, { photo: null });
       if (!/[a-z]/i.test(name)) {
-        // Commons is searched in English: "Прага" → "Prague", matched by position when we have it.
-        const rows = await geo.citySuggest(name, 'en').catch(() => []);
-        const hit = rows.find(r => lat == null || geo.km(lat, lon, r.lat, r.lon) < 40) || null;
-        if (!hit) return send(res, 200, { photo: null });
-        name = hit.name; country = hit.country || country;
+        // Commons is searched in English: "Прага" → "Prague" through the Wikipedia article's English link.
+        let en = null;
+        for (const wl of ['bg', 'ru', 'uk']) {
+          try {
+            const d = await getJSON(`https://${wl}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'langlinks|coordinates', lllang: 'en', titles: name, origin: '*' }), { timeout: 4000 });
+            const pg = d.query?.pages?.[0], c = pg?.coordinates?.[0];
+            const link = pg?.langlinks?.[0]?.title;
+            if (link && (lat == null || !c || geo.km(lat, lon, c.lat, c.lon) < 60)) { en = link.replace(/\s*\(.*\)$/, '').replace(/,.*$/, ''); break; }
+          } catch {}
+        }
+        if (!en) return send(res, 200, { photo: null });
+        name = en; country = /[a-z]/i.test(country) ? country : '';
       }
       const photo = await require('./_lib/photos').destPhoto({ name, country, lat, lon, wikidata: /^Q\d+$/.test(q(req, 'wikidata') || '') ? q(req, 'wikidata') : null }).catch(() => null);
       return send(res, 200, { photo }, { 'cache-control': 's-maxage=604800, stale-while-revalidate=2592000' });
-    }
-    if (type === 'xdiag' && process.env.VERCEL_ENV !== 'production') {
-      const P = require('./_lib/photos');
-      const list = JSON.parse(q(req, 'items') || '[]');
-      const outp = await Promise.all(list.map(x => (x.dest ? P.destPhoto(x, { debug: true }) : P.bestPhoto(x, { debug: true })).then(r => ({ n: x.name, r })).catch(e => ({ n: x.name, e: String(e) }))));
-      return send(res, 200, { outp });
     }
     if (type === 'city') {
       const term = String(q(req, 'q') || '').trim().slice(0, 60);

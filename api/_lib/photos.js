@@ -55,7 +55,7 @@ async function claim(qid, prop) {
 
 /** File name of a Commons upload URL (thumbnail or original), or null for local/non-Commons files. */
 function commonsFile(url) {
-  const m = String(url || '').match(/upload\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/i);
+  const m = String(url || '').match(/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/i);
   if (!m) return null;
   try { return decodeURIComponent(m[1]).replace(/_/g, ' '); } catch { return null; }
 }
@@ -113,7 +113,7 @@ function best(cands, ctx) {
 }
 
 const out = f => ({
-  image: f.url, imageSource: f.source, imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(f.title.replace(/ /g, '_')),
+  image: f.url.replace(/\?utm_[^#]*$/, ''), imageSource: f.source, imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(f.title.replace(/ /g, '_')),
   imageBy: [f.by, f.license].filter(Boolean).join(' · ').slice(0, 120), imageScore: f.score, imgV: 3
 });
 
