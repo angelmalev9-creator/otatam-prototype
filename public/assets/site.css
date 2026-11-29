@@ -104,7 +104,7 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
 .ask-chips span.on{background:var(--brand);color:#fff}
 
 .v-check{background:linear-gradient(180deg,#eef4ef,#e6eee8);padding:16px}
-.checks{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
 .checks li{display:grid;grid-template-columns:42px 1fr auto;align-items:center;gap:10px;min-height:56px;background:#fff;border-radius:16px;padding:7px 10px 7px 7px;box-shadow:0 1px 2px rgba(29,58,49,.06);animation:stopIn .5s var(--ease) both;animation-delay:calc(.1s + var(--i) * .3s)}
 .checks img,.checks .q{width:42px;height:42px;border-radius:11px;object-fit:cover;background:var(--paper-2)}
 .checks .q{display:grid;place-items:center;font-style:normal;font-weight:700;color:var(--muted);border:1.5px dashed var(--line-2);background:#fafbf9}
