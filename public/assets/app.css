@@ -5,7 +5,7 @@
 .user-btn .av{width:30px;height:30px;border-radius:50%;background:var(--brand-soft);color:var(--brand);display:grid;place-items:center;font-size:13px;font-weight:700}
 .view{min-height:calc(100vh - 68px)}
 .page{width:min(1180px,calc(100% - 32px));margin:0 auto;padding:40px 0 96px}
-.stack{display:grid;gap:14px}
+.stack{display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 .spacer{flex:1}
 .loading-block{display:grid;place-items:center;min-height:50vh;color:var(--muted)}
@@ -39,14 +39,14 @@
 .new-card{display:grid;place-items:center;align-content:center;gap:10px;min-height:260px;border:1.5px dashed var(--line-2);border-radius:var(--r-m);text-decoration:none;color:var(--brand);font-weight:600;background:transparent}
 .new-card:hover{border-color:var(--brand);background:var(--surface)}
 .new-card .plus{width:50px;height:50px;border-radius:50%;background:var(--lime);display:grid;place-items:center;color:var(--ink)}
-.empty-state{display:grid;gap:18px;justify-items:start;max-width:640px;padding:20px 0}
+.empty-state{display:grid;grid-template-columns:minmax(0,1fr);gap:18px;justify-items:start;max-width:640px;padding:20px 0}
 .meter{display:grid;gap:6px;min-width:220px}
 .meter-bar{height:8px;border-radius:8px;background:var(--paper-2);overflow:hidden}
 .meter-bar i{display:block;height:100%;background:var(--brand);border-radius:8px}
 .meter-bar.full i{background:var(--warn)}
 
 /* ---------- wizard ---------- */
-.wiz{width:min(720px,calc(100% - 32px));margin:0 auto;padding:44px 0 96px;min-height:calc(100vh - 68px);display:grid;align-content:start;gap:28px}
+.wiz{width:min(720px,calc(100% - 32px));margin:0 auto;padding:44px 0 96px;min-height:calc(100vh - 68px);display:grid;grid-template-columns:minmax(0,1fr);align-content:start;gap:28px}
 .wiz-progress{display:flex;gap:6px}
 .wiz-progress i{flex:1;height:4px;border-radius:4px;background:var(--line)}
 .wiz-progress i.on{background:var(--brand)}
@@ -112,7 +112,7 @@
 .gen-credit{position:absolute;right:16px;top:12px;font-size:11.5px;color:#fff;text-decoration:none;text-shadow:0 1px 6px rgba(0,0,0,.6)}
 
 /* ---------- trip workspace ---------- */
-.trip{display:grid;grid-template-rows:auto auto 1fr;min-height:calc(100vh - 68px)}
+.trip{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;min-height:calc(100vh - 68px)}
 .trip-head{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:18px 24px 12px;background:var(--surface);border-bottom:1px solid var(--line)}
 .trip-head h1{font-family:var(--body);font-weight:700;font-size:clamp(21px,2.3vw,28px);letter-spacing:-.025em;line-height:1.2}
 .trip-head .title-btn{border:0;background:transparent;text-align:left;padding:2px 6px;border-radius:12px;display:flex;gap:8px;align-items:center}
@@ -363,7 +363,7 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .page{padding:24px 0 90px}
 
   /* Trip: app-style tab bar at the bottom of the screen */
-  .trip-tabs:not(.solo){position:fixed;left:0;right:0;bottom:0;z-index:130;display:grid;grid-template-columns:repeat(5,1fr);gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);border-bottom:0;box-shadow:0 -10px 30px -22px rgba(29,58,49,.35);overflow:visible}
+  .trip-tabs:not(.solo){position:fixed;left:0;right:0;bottom:0;z-index:130;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));background:rgba(255,255,255,.97);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-top:1px solid var(--line);border-bottom:0;box-shadow:0 -10px 30px -22px rgba(29,58,49,.35);overflow:visible}
   .trip-tabs:not(.solo) button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;padding:5px 2px 4px;font-size:11.5px;font-weight:600;border-radius:14px;background:transparent}
   .trip-tabs:not(.solo) button .ic{width:22px;height:22px;padding:4px 14px;box-sizing:content-box;border-radius:999px;transition:background .2s}
   .trip-tabs:not(.solo) button span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
