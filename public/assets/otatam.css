@@ -1,7 +1,7 @@
 /* OTATAM design system — "the trip as a transit line" */
 :root{
   --paper:#f5f7f3; --paper-2:#edf2ee; --surface:#ffffff; --ink:#1d3a31; --ink-2:#405b52; --muted:#74867f; --line:#e3e9e4; --line-2:#d2dbd4;
-  --brand:#235f4b; --brand-2:#2c7059; --brand-soft:#e8f2ec; --lime:#dff98f; --lime-2:#cdf06c; --warn:#a8552f; --warn-bg:#fcf0e8; --ok:#2b7556; --ok-bg:#e6f4ec; --info-bg:#eaf2f9; --info:#3a6690; --tip-bg:#fbf8ea;
+  --brand:#235f4b; --brand-2:#2c7059; --brand-soft:#e8f2ec; --lime:#dff98f; --lime-2:#cdf06c; --forest:#173f33; --forest-2:#1f4d3f; --mint:#e8f2eb; --topo:url(/assets/topo.svg); --warn:#a8552f; --warn-bg:#fcf0e8; --ok:#2b7556; --ok-bg:#e6f4ec; --info-bg:#eaf2f9; --info:#3a6690; --tip-bg:#fbf8ea;
   --d1:#3b9a77; --d2:#dfa23a; --d3:#5b84d3; --d4:#cf6995; --d5:#8e77d2; --d6:#e3875a; --d7:#3eaebd; --d8:#93a33f; --d9:#b06ab6; --d10:#5d984b; --d11:#de6f6f; --d12:#6e8aaa; --d13:#c89242; --d14:#49a59e;
   --r-s:12px; --r-m:20px; --r-l:28px;
   --shadow-1:0 1px 2px rgba(29,58,49,.04),0 6px 22px rgba(29,58,49,.06);
@@ -84,8 +84,13 @@ html[lang="bg"] .h1{font-size:clamp(31px,4vw,52px)}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-m)}
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-l);padding:22px}
 
+/* Green decoration: topographic contour lines and soft glows */
+.page-deco{position:absolute;left:0;right:0;top:0;height:680px;z-index:-1;pointer-events:none;overflow:hidden;background:radial-gradient(55% 60% at 88% 8%,rgba(223,249,143,.55),transparent 70%),radial-gradient(45% 55% at 0% 30%,rgba(59,154,119,.16),transparent 70%),linear-gradient(180deg,#e6f1e9,var(--paper));-webkit-mask-image:linear-gradient(#000 55%,transparent);mask-image:linear-gradient(#000 55%,transparent)}
+.page-deco:before{content:"";position:absolute;inset:-20px;background:var(--brand);opacity:.11;-webkit-mask:var(--topo) center/cover no-repeat;mask:var(--topo) center/cover no-repeat}
+body{position:relative}
+
 /* Header */
-.topbar{position:sticky;top:0;z-index:50;background:rgba(241,244,239,.92);backdrop-filter:saturate(140%) blur(12px);border-bottom:1px solid transparent;transition:border-color .2s}
+.topbar{position:sticky;top:0;z-index:50;background:rgba(236,244,238,.86);backdrop-filter:saturate(140%) blur(12px);border-bottom:1px solid transparent;transition:border-color .2s}
 .topbar.scrolled{border-bottom-color:var(--line)}
 .topbar .wrap{display:flex;align-items:center;gap:16px;min-height:68px}
 .logo{display:flex;align-items:center;text-decoration:none;flex:none}
@@ -130,7 +135,9 @@ html[lang="bg"] .h1{font-size:clamp(31px,4vw,52px)}
 .lock{display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:650;color:var(--brand);background:var(--brand-soft);padding:2px 8px;border-radius:999px}
 
 /* Footer */
-.footer{border-top:1px solid var(--line);padding:40px 0 60px;color:var(--muted);font-size:14px}
+.footer{position:relative;isolation:isolate;overflow:hidden;background:var(--forest);padding:44px 0 64px;color:rgba(255,255,255,.72);font-size:14px}
+.footer:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--lime);opacity:.07;-webkit-mask:var(--topo) center/cover no-repeat;mask:var(--topo) center/cover no-repeat}
+.footer a{color:#fff}
 .footer .wrap{display:flex;gap:24px;flex-wrap:wrap;justify-content:space-between;align-items:center}
 .footer nav{display:flex;gap:18px;flex-wrap:wrap}
 .footer a{text-decoration:none}
