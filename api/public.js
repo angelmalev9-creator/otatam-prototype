@@ -27,7 +27,9 @@ module.exports = async function handler(req, res) {
         billingMode: stripe.enabled() ? stripe.mode() : null,
         email: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
         pricing: { currency: 'EUR', month: stripe.PRICES.month.cents / 100, year: stripe.PRICES.year.cents / 100, trialDays: stripe.TRIAL_DAYS },
-        limits: plans.LIMITS
+        limits: plans.LIMITS,
+        // Live fares need a provider key; without one the app compares on the providers' own sites.
+        travelLive: { flights: !!(process.env.TRAVELPAYOUTS_TOKEN || process.env.SERPAPI_KEY), stays: !!process.env.SERPAPI_KEY }
       }, { 'cache-control': 's-maxage=60, stale-while-revalidate=300' });
     }
 
