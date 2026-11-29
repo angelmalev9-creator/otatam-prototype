@@ -228,7 +228,12 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
 .pricing-faq{max-width:820px;margin-inline:auto}
 .pricing-faq h2{text-align:center;margin-bottom:24px}
 .p-card{background:var(--surface);border:1px solid var(--line);border-radius:28px;padding:28px;box-shadow:var(--shadow-1);display:grid;gap:16px;align-content:start}
-.p-card.pro{border:1.5px solid var(--brand)}
+.p-card.pro{position:relative;isolation:isolate;overflow:hidden;border:0;color:#fff;background:radial-gradient(70% 60% at 100% 0%,rgba(223,249,143,.22),transparent 70%),var(--forest);box-shadow:0 30px 60px -30px rgba(23,63,51,.7)}
+.p-card.pro:before{content:"";position:absolute;inset:0;z-index:-1;background:var(--lime);opacity:.1;-webkit-mask:var(--topo) 60% 30%/1100px auto no-repeat;mask:var(--topo) 60% 30%/1100px auto no-repeat}
+.p-card.pro h2,.p-card.pro .price-big{color:#fff}
+.p-card.pro .price-big small,.p-card.pro .muted{color:rgba(255,255,255,.7)!important}
+.p-card.pro .ticks li{color:rgba(255,255,255,.88)}
+.p-card.pro .ticks .ic{color:var(--lime)}
 .p-card h2{font-family:var(--body);font-weight:700;font-size:24px;letter-spacing:-.02em}
 .p-card .btn{width:100%;white-space:normal;text-align:center;line-height:1.25;padding-block:10px}
 .hv-card .btn{white-space:normal;text-align:center;line-height:1.25;padding-block:10px}
