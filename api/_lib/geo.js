@@ -293,6 +293,7 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
     }
   }));
   const pages = [...byId.values()];
+  if (wikiNearby.debug) return pages.filter(p => /Charles Bridge|Prague Castle|Old Town Square|Astronomical/.test(p.title)).map(p => ({ t: p.title, d: p.description, c: !!p.coordinates, th: !!p.thumbnail, len: p.length, skip: WIKI_SKIP.test(p.description || '') || WIKI_SKIP.test(p.title) })).concat([{ total: pages.length }]);
   const items = [];
   for (const p of pages) {
     const c = p.coordinates?.[0]; if (!c || km(dest.lat, dest.lon, c.lat, c.lon) > radiusKm * 1.2) continue;
