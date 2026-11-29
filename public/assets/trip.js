@@ -191,8 +191,11 @@
   }
 
   function setMapTop() {
-    const head = root && $('.trip-head', root);
-    if (head) root.style.setProperty('--map-top', Math.max(0, Math.round(head.getBoundingClientRect().bottom)) + 'px');
+    if (!root) return;
+    const tabs = $('.trip-tabs', root), head = $('.trip-head', root);
+    // Tabs sit under the header on tablets and at the bottom of the screen on phones.
+    const above = tabs && getComputedStyle(tabs).position !== 'fixed' ? tabs : head;
+    if (above) root.style.setProperty('--map-top', Math.max(0, Math.round(above.getBoundingClientRect().bottom)) + 'px');
   }
   addEventListener('resize', () => { if (root && root.isConnected && tab === 'map') { setMapTop(); if (map) map.invalidateSize(); } });
 
