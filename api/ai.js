@@ -66,8 +66,16 @@ async function generate(req, res, user) {
     const p = b.place;
     if (p && p.name && geo.num(p.lat) != null && geo.num(p.lon) != null) {
       dest = { name: String(p.name).slice(0, 80), searchName: String(p.name).slice(0, 80), country: String(p.country || '').slice(0, 80), countryCode: String(p.countryCode || '').slice(0, 4), lat: Number(p.lat), lon: Number(p.lon), timezone: p.timezone || 'auto' };
+      const fc = String(p.featureCode || '');
+      // A whole country: plan around its capital or best-known city instead of the country's geographic centre.
+      if (/^PCL/.test(fc) || (dest.country && dest.name.toLowerCase() === dest.country.toLowerCase())) {
+        const cap = geo.CAPITALS[dest.countryCode];
+        const c = cap ? await geo.geocode(cap, lang).catch(() => null) : null;
+        if (c && (!dest.countryCode || c.countryCode === dest.countryCode)) dest = { ...c, name: lang === 'bg' && c.localName ? c.localName : c.name };
+        else return fail(res, 400, 'COUNTRY', lang === 'bg' ? 'Изберете град в тази държава, например столицата.' : 'Pick a city in this country, for example its capital.');
+      } else if (/^(ADM|ISL|RGN|AREA|PEN|MT)/.test(fc)) dest.wide = true; // regions and islands spread further
       // Places picked in Bulgarian arrive with Cyrillic names; look up the English name so searches and checks work.
-      if (/[а-я]/i.test(dest.name)) {
+      if (/[а-я]/i.test(dest.name) && !dest.searchName.match(/[a-z]/i)) {
         const en = await geo.geocode(dest.name, lang).catch(() => null);
         if (en && geo.km(en.lat, en.lon, dest.lat, dest.lon) < 40) { dest.searchName = en.searchName || en.name; dest.population = en.population; dest.localName = dest.name; }
       }
@@ -95,7 +103,7 @@ async function generate(req, res, user) {
   if (plan && Array.isArray(plan.days)) {
     const flat = [];
     plan.days.slice(0, wantDays).forEach((d, di) => (d.stops || []).slice(0, per + 2).forEach((s, si) => flat.push({ ...s, _d: di, _i: si })));
-    const verified = await geo.verifyStops(flat, dest);
+    const verified = await geo.verifyStops(flat, dest, { maxKm: dest.wide ? 180 : 70 });
     days = plan.days.slice(0, wantDays).map((d, di) => ({
       id: rid('d'), title: String(d.title || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '').slice(0, 90), area: String(d.area || '').slice(0, 90), notes: '',
       stops: verified.filter((v, k) => v && flat[k]._d === di).map((s, i) => cleanStop(s, i, lang))
@@ -107,7 +115,7 @@ async function generate(req, res, user) {
   if (verifiedCount < wantDays * 2) {
     // Fill gaps with popularity-ranked, mapped places (OpenStreetMap + Wikidata).
     try {
-      const radius = dest.population && dest.population > 1500000 ? 9 : 6;
+      const radius = dest.wide ? 25 : dest.population && dest.population > 1500000 ? 9 : 6;
       const found = await geo.discover(dest, { interests, radiusKm: radius, limit: wantDays * per + 10 });
       const used = new Set(days.flatMap(d => d.stops.map(s => geo.norm(s.name))));
       const pool = found.filter(p => !used.has(geo.norm(p.name)));
