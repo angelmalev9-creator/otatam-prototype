@@ -24,39 +24,48 @@ async function articles(codes) {
   return out;
 }
 
-/** Parses the passenger "Airlines and destinations" table of an airport article into [{ airline, dests:[{title,label,seasonal,charter}] }]. */
-function parseRoutes(wikitext) {
-  const start = wikitext.search(/==\s*Airlines and destinations\s*==/i);
-  if (start < 0) return [];
-  let sec = wikitext.slice(start);
-  const next = sec.slice(5).search(/\n==[^=]/);
-  if (next > 0) sec = sec.slice(0, next + 5);
-  const cargo = sec.search(/===\s*Cargo\s*===/i);
-  if (cargo > 0) sec = sec.slice(0, cargo);
-  const rows = sec.split(/\n\|-/).slice(1);
+const GENERIC = new Set(['international', 'airport', 'airfield', 'aeroport', 'aeroportul', 'regional', 'national', 'airbase', 'base', 'the']);
+const distinct = s => norm(s).split(' ').filter(w => w.length >= 3 && !GENERIC.has(w));
+/** True when a linked airport (possibly an older name or redirect) is the same airport as the article title. */
+function sameAirport(linkTitle, destTitle) {
+  const a = distinct(linkTitle), b = new Set(distinct(destTitle));
+  return a.length > 0 && a.some(w => w.length >= 4) && a.every(w => b.has(w));
+}
+const decode = s => String(s || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&nbsp;|&#160;/g, ' ');
+const text = h => decode(String(h || '').replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
+
+/** Parses the rendered passenger "Airlines and destinations" table into [{ airline, dests:[{title,label,seasonal,charter}] }]. */
+function parseRoutes(html) {
+  const cargo = html.search(/id="Cargo"/i);
+  if (cargo > 0) html = html.slice(0, cargo);
   const out = [];
-  for (const row of rows) {
-    const cells = row.replace(/\n\|\}[\s\S]*$/, '').split(/\n\||\|\|/).map(c => c.trim()).filter(c => c && !/^[!{]/.test(c) && !/^(style|class|rowspan|colspan)=/.test(c));
+  for (const row of html.split(/<tr[\s>]/i).slice(1)) {
+    const cells = row.split(/<td[\s>]/i).slice(1);
     if (cells.length < 2) continue;
-    const al = cells[0].match(/\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]/);
-    const airline = al ? (al[2] || al[1]).trim() : cells[0].replace(/<[^>]+>|'''?|\{\{[^}]*\}\}/g, '').trim();
+    const al = cells[0].match(/<a [^>]*title="([^"]+)"/i);
+    const airline = decode(al ? al[1] : text(cells[0])).replace(/\s*\(.*\)$/, '').trim();
     if (!airline || airline.length > 60) continue;
-    const cell = cells[1];
-    const dests = [];
-    const re = /\[\[([^\]|#]+)(?:\|([^\]]+))?\]\]/g;
+    const cell = cells[1], dests = [];
+    const re = /<a [^>]*href="\/wiki\/[^"]+"[^>]*title="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi;
     let m;
     while ((m = re.exec(cell))) {
-      const before = cell.slice(0, m.index).toLowerCase();
-      dests.push({ title: m[1].trim(), label: (m[2] || m[1]).trim(), seasonal: /seasonal/.test(before), charter: /charter/.test(before) });
+      const before = text(cell.slice(0, m.index)).toLowerCase();
+      dests.push({ title: decode(m[1]), label: text(m[2]), seasonal: /seasonal/.test(before), charter: /charter/.test(before) });
     }
     if (dests.length) out.push({ airline, dests });
   }
   return out;
 }
 
-async function wikitext(title) {
-  const d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'parse', page: title, prop: 'wikitext', format: 'json', formatversion: '2', redirects: '1', origin: '*' }), { timeout: 8000 });
-  return d.parse?.wikitext || '';
+async function routesHtml(title) {
+  const api = 'https://en.wikipedia.org/w/api.php?';
+  const s = await getJSON(api + new URLSearchParams({ action: 'parse', page: title, prop: 'sections', redirects: '1', format: 'json', formatversion: '2', origin: '*' }), { timeout: 6000 });
+  const secs = s.parse?.sections || [];
+  const main = secs.find(x => /airlines and destinations/i.test(x.line || ''));
+  if (!main) return '';
+  const pass = secs.find(x => /^passenger/i.test(text(x.line)) && String(x.number).startsWith(main.number + '.'));
+  const h = await getJSON(api + new URLSearchParams({ action: 'parse', page: title, prop: 'text', section: String((pass || main).index), redirects: '1', disableeditsection: '1', disablelimitreport: '1', format: 'json', formatversion: '2', origin: '*' }), { timeout: 8000 });
+  return h.parse?.text || '';
 }
 
 const CACHE = new Map();
@@ -77,20 +86,24 @@ async function directRoutes(originCode, dest) {
     .filter(x => x.d <= 230).sort((x, y) => x.d - y.d).slice(0, 5);
   if (!dests.length) return { from: origins.map(a => ({ code: a.code, name: a.name })), to: [] };
   const titles = await articles([...origins.map(a => a.code), ...dests.map(x => x.a.code)]);
-  const destTitle = new Map(dests.map(x => [x.a.code, norm(titles.get(x.a.code) || '')]));
   const to = dests.map(x => ({ code: x.a.code, name: titles.get(x.a.code) || x.a.name, city: x.a.city_code, km: Math.round(x.d), airlines: [], via: [] }));
-  for (const o of origins) {
-    const title = titles.get(o.code);
-    if (!title) continue;
-    let rows = [];
-    try { rows = parseRoutes(await wikitext(title)); } catch { continue; }
-    for (const r of rows) for (const d of r.dests) {
-      const t = norm(d.title);
-      const hitDest = to.find(x => destTitle.get(x.code) && (destTitle.get(x.code) === t));
-      if (!hitDest) continue;
-      if (!hitDest.airlines.some(a => a.name === r.airline && a.from === o.code)) hitDest.airlines.push({ name: r.airline, seasonal: d.seasonal, charter: d.charter, from: o.code });
-      hitDest.source = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_'));
-    }
+  // Both sides are read in parallel: the origin airport's list of destinations and each nearby airport's list,
+  // because editors don't always update both articles.
+  const add = (dest, airline, o, seasonal, charter, title) => {
+    if (!dest.airlines.some(a => a.name === airline && a.from === o)) dest.airlines.push({ name: airline, seasonal, charter, from: o });
+    dest.source = dest.source || 'https://en.wikipedia.org/wiki/' + encodeURIComponent(title.replace(/ /g, '_'));
+  };
+  const read = title => routesHtml(title).then(parseRoutes).catch(e => { console.error('[routes]', title, e.message); return []; });
+  const oJobs = origins.filter(o => titles.get(o.code)).map(o => read(titles.get(o.code)).then(rows => ({ o, rows })));
+  const dJobs = to.slice(0, 4).filter(d => titles.get(d.code)).map(d => read(titles.get(d.code)).then(rows => ({ d, rows })));
+  const [oRes, dRes] = await Promise.all([Promise.all(oJobs), Promise.all(dJobs)]);
+  for (const { o, rows } of oRes) for (const r of rows) for (const x of r.dests) {
+    const dest = to.find(d => titles.get(d.code) && sameAirport(x.title, titles.get(d.code)));
+    if (dest) add(dest, r.airline, o.code, x.seasonal, x.charter, titles.get(o.code));
+  }
+  for (const { d, rows } of dRes) for (const r of rows) for (const x of r.dests) {
+    const o = origins.find(o => titles.get(o.code) && sameAirport(x.title, titles.get(o.code)));
+    if (o) add(d, r.airline, o.code, x.seasonal, x.charter, titles.get(d.code));
   }
   const data = { from: origins.map(a => ({ code: a.code, name: titles.get(a.code) || a.name })), to, checked: !!origins.some(o => titles.get(o.code)) };
   if (CACHE.size > 300) CACHE.clear();
@@ -98,4 +111,4 @@ async function directRoutes(originCode, dest) {
   return data;
 }
 
-module.exports = { airportData, directRoutes, parseRoutes };
+module.exports = { airportData, directRoutes, parseRoutes, sameAirport };

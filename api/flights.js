@@ -162,7 +162,7 @@ module.exports = async function handler(req, res) {
     const dc = b.destination && Number.isFinite(Number(b.destination.lat)) ? b.destination : null;
     if (dc) {
       try {
-        routes = await Promise.race([directRoutes(origin, dc), new Promise(r => setTimeout(() => r(null), 15000))]);
+        routes = await Promise.race([directRoutes(origin, dc), new Promise(r => setTimeout(() => r(null), 25000))]);
         if (routes) routes.to.forEach(x => { x.url = googleFlightsUrl(routes.from.find(f => x.airlines.some(a => a.from === f.code))?.code || origin, x.code, b); });
       } catch (e) { console.error('[flights] routes:', e.message); }
     }
