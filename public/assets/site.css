@@ -321,3 +321,5 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
 .notfound{min-height:calc(100vh - 260px);display:grid;align-content:center;justify-items:start;gap:14px;padding:60px 0}
 .nf-code{margin:0;font-family:var(--display);font-weight:600;font-size:clamp(84px,14vw,150px);line-height:.9;letter-spacing:-.05em;color:var(--brand);opacity:.16}
 .notfound .lead{max-width:520px;margin:0 0 8px}
+.notfound .row{flex-wrap:wrap}
+.notfound .btn{white-space:normal}

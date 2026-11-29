@@ -2,31 +2,67 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "functions": {
-    "api/ai.js": { "maxDuration": 90 }
+    "api/ai.js": {
+      "maxDuration": 90
+    }
   },
   "rewrites": [
-    { "source": "/app/:path*", "destination": "/app.html" },
-    { "source": "/t/:id", "destination": "/app.html" },
-    { "source": "/bg", "destination": "/index.html" },
-    { "source": "/bg/pricing", "destination": "/pricing.html" }
+    {
+      "source": "/app/:path*",
+      "destination": "/app"
+    },
+    {
+      "source": "/t/:id",
+      "destination": "/app"
+    },
+    {
+      "source": "/bg",
+      "destination": "/"
+    },
+    {
+      "source": "/bg/pricing",
+      "destination": "/pricing"
+    }
   ],
   "headers": [
     {
       "source": "/(.*)",
       "headers": [
-        { "key": "X-Content-Type-Options", "value": "nosniff" },
-        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
-        { "key": "Permissions-Policy", "value": "geolocation=(self), camera=(), microphone=()" }
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "X-Frame-Options",
+          "value": "SAMEORIGIN"
+        },
+        {
+          "key": "Permissions-Policy",
+          "value": "geolocation=(self), camera=(), microphone=()"
+        }
       ]
     },
     {
       "source": "/assets/(.*)",
-      "headers": [{ "key": "Cache-Control", "value": "public, max-age=300, stale-while-revalidate=86400" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=300, stale-while-revalidate=86400"
+        }
+      ]
     },
     {
       "source": "/sw.js",
-      "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
     }
   ]
 }
