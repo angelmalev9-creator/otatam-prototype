@@ -31,7 +31,8 @@ const OLD = /\b(black and white photographs?|monochrome photographs?|photochrom|
 const SCENIC = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|sunset|sunrise|golden hour|blue hour|exterior|facade|facades|overview|general view|cityscape|landscape|seen from)\b/;
 const EATS = new Set(['food', 'cafe', 'nightlife']);
 const CITY_VIEW = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|cityscape|overview|seen from|old town|rooftops|bird s eye|vista|veduta|blick|pohled|vedere|изглед)\b/;
-const ONE_BUILDING = /\b(cathedral|cathedrale|church|basilica|chapel|mosque|synagogue|facade|portal|door|window|altar|tomb|statue|monument|museum|station|hotel|restaurant)\b/;
+const ONE_BUILDING = /\b(cathedral|cathedrale|catedral|duomo|church|igreja|iglesia|chiesa|eglise|kirche|kostel|biserica|crkva|basilica|chapel|capela|mosque|synagogue|facade|portal|door|window|altar|tomb|statue|monument|museum|station|hotel|restaurant)\b/;
+const REGION = /\b(province|provincia|region|oblast|county|district|municipality|surroundings|near)\b/;
 
 const strip = html => String(html || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -195,7 +196,10 @@ async function destPhoto(d, { debug = false } = {}) {
   // titled views qualify, and wide landscape frames win.
   const ranked = best(cands, ctx)
     .filter(f => f.source === 'p18' || f.why.length || CITY_VIEW.test(norm(f.title)))
-    .map(f => { const tt = norm(f.title); return { ...f, score: f.score + (CITY_VIEW.test(tt) ? 4 : 0) - (ONE_BUILDING.test(tt) && !CITY_VIEW.test(tt) ? 4 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) }; })
+    .map(f => {
+      const tt = norm(f.title), far = f.c && Number.isFinite(lat) && km(lat, lon, f.c.lat, f.c.lon) > (d.wide ? 40 : 7);
+      return { ...f, score: f.score + (CITY_VIEW.test(tt) ? 4 : 0) - (ONE_BUILDING.test(tt) && !CITY_VIEW.test(tt) ? 4 : 0) - (REGION.test(tt) ? 4 : 0) - (far ? 5 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) };
+    })
     .sort((a, b) => b.score - a.score);
   if (debug) return { p18, n: [rated.length, views.length, general.length], ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why })) };
   const top = ranked[0];
