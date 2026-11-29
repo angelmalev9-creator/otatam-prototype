@@ -146,6 +146,7 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
 .bubbles .ai{background:#fff;color:var(--ink);border-bottom-right-radius:5px;animation-delay:3.6s}
 
 /* ---------- Phone illustration ---------- */
+.features{overflow:hidden;overflow:clip}
 .phone-wrap{margin:0;display:grid;justify-items:center;position:relative;isolation:isolate}
 .phone-wrap:before{content:"";position:absolute;z-index:-1;left:50%;top:46%;width:640px;height:640px;transform:translate(-50%,-50%);border-radius:50%;background:repeating-radial-gradient(circle,transparent 0 44px,rgba(35,95,75,.13) 44px 45.5px);-webkit-mask-image:radial-gradient(circle,#000 30%,transparent 70%);mask-image:radial-gradient(circle,#000 30%,transparent 70%)}
 .phone-wrap:after{content:"";position:absolute;z-index:-2;left:50%;top:46%;width:460px;height:460px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle,rgba(223,249,143,.75),rgba(59,154,119,.2) 55%,transparent 72%)}
@@ -288,6 +289,8 @@ html.js .how-card:not(.play) .how-vis *{animation-play-state:paused!important}
   .final-in{padding:28px 18px}
   .final-card{border-radius:28px;min-height:420px}
   .how-vis{height:288px}
+  .phone-wrap:before{width:460px;height:460px}
+  .phone-wrap:after{width:340px;height:340px}
   .checks b{font-size:14px}
   .pricing-cards{grid-template-columns:minmax(0,1fr)}
   .nav .hide-sm{display:none}
