@@ -9,16 +9,16 @@
 <meta property="og:title" content="OTATAM pricing — free to plan, Pro when you travel more">
 <meta property="og:image" content="https://otatam-prod.vercel.app/og.png">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=20">
+<link rel="icon" type="image/png" href="/favicon.png?v=21">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
-<link rel="stylesheet" href="/assets/otatam.css?v=20">
-<link rel="stylesheet" href="/assets/app.css?v=20">
-<link rel="stylesheet" href="/assets/site.css?v=20">
-<script src="/assets/i18n.js?v=20"></script>
-<script src="/assets/core.js?v=20"></script>
+<link rel="stylesheet" href="/assets/otatam.css?v=21">
+<link rel="stylesheet" href="/assets/app.css?v=21">
+<link rel="stylesheet" href="/assets/site.css?v=21">
+<script src="/assets/i18n.js?v=21"></script>
+<script src="/assets/core.js?v=21"></script>
 <script defer src="/_vercel/insights/script.js"></script>
 </head>
 <body>
@@ -43,7 +43,7 @@
   <div class="pricing-cards">
     <section class="p-card">
       <h2 data-t>Free</h2>
-      <div class="price-big">€0</div>
+      <div class="price-big" data-free>€0</div>
       <ul class="ticks">
         <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-t>5 AI trip plans per month</span></li>
         <li><svg class="ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg><span data-t>25 AI edits per month</span></li>
@@ -87,6 +87,7 @@
   const cfg=await OT.config();await OT.me();
   const p=cfg.pricing;
   const paint=()=>{
+    document.querySelector('[data-free]').textContent=OT.money(0,'EUR',0);
     document.querySelector('[data-save]').textContent=t('save {p}%',{p:Math.max(0,Math.round(100-(p.year/(p.month*12))*100))});
     document.querySelector('[data-price]').textContent=interval==='year'?OT.money(p.year,'EUR',0):OT.money(p.month,'EUR',2);
     document.querySelector('[data-per]').textContent=interval==='year'?t('per year'):t('per month');
