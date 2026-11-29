@@ -21,7 +21,7 @@ const tokens = name => norm(name).split(' ').filter(t => t.length >= 4 && !GENER
 
 const QUALITY = [[/featured pictures/i, 9, 'featured'], [/pictures? of the (day|year)/i, 5, 'potd'], [/quality images/i, 6, 'quality'], [/valued images?/i, 4, 'valued']];
 const NOT_PHOTO = /\b(map|maps|karte|plan|plans|diagram|logo|seal|coat of arms|wappen|flag|emblem|drawing|drawings|engraving|engravings|lithograph|lithographs|painting|paintings|watercolou?r|illustration|illustrations|postcard|postcards|stamp|stamps|coin|coins|banknote|poster|posters|document|documents|manuscript|screenshot|rendering|render|3d model|sketch|chart|locator|svg)\b/;
-const DETAIL = /\b(detail|details|detaliu|detalii|dettaglio|detalle|detalhe|detal|plaque|plaques|sign|signs|signboard|inscription|inscriptions|tablet|label|ticket|tickets|close up|closeup|macro|door handle|keyhole|graffiti|manhole)\b/;
+const DETAIL = /\b(mosaic|mosaique|mosaik|mozaika|detail|details|detaliu|detalii|dettaglio|detalle|detalhe|detal|plaque|plaques|sign|signs|signboard|inscription|inscriptions|tablet|label|ticket|tickets|close up|closeup|macro|door handle|keyhole|graffiti|manhole)\b/;
 const STATUE = /\b(statue|statues|statuia|statua|estatua|socha|sochy|pomnik|sculpture|sculptures|bust|busts|bustul|busto|relief|reliefs|figure|figures|figurine)\b/;
 const INTERIOR = /\b(interior|interiors|interier|interieur|interiorul|interno|innenraum|innenansicht|wnetrze|inside|innen|nave|altar|altars|organ|ceiling|ceilings|fresco|frescoes|vault|crypt|choir stalls|stained glass|exhibition|exhibits|exhibit|showcase|vitrine|staircase|corridor)\b/;
 const EVENT = /\b(people|crowd|crowds|protest|protests|demonstration|concert|festival|parade|wedding|portrait|selfie|tourists|marathon|ceremony|meeting|visit of|rally|police|football|stadium|versus|match|fc|guard|guards|soldier|soldiers|changing of the guard)\b/;
@@ -30,6 +30,8 @@ const COLLAGE = /\b(collage|colaj|montage|montaje|montagem|kolaz|composite|mosai
 const OLD = /\b(black and white photographs?|monochrome photographs?|photochrom|historical images|old photographs|sepia)\b/;
 const SCENIC = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|sunset|sunrise|golden hour|blue hour|exterior|facade|facades|overview|general view|cityscape|landscape|seen from)\b/;
 const EATS = new Set(['food', 'cafe', 'nightlife']);
+const CITY_VIEW = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|cityscape|overview|seen from|old town|rooftops|bird s eye|vista|veduta|blick|pohled|vedere|изглед)\b/;
+const ONE_BUILDING = /\b(cathedral|cathedrale|church|basilica|chapel|mosque|synagogue|facade|portal|door|window|altar|tomb|statue|monument|museum|station|hotel|restaurant)\b/;
 
 const strip = html => String(html || '').replace(/<[^>]*>/g, ' ').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#039;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
 
@@ -192,8 +194,8 @@ async function destPhoto(d, { debug = false } = {}) {
   // A city cover has to show the city: only the curated Wikidata image, community-rated pictures and
   // titled views qualify, and wide landscape frames win.
   const ranked = best(cands, ctx)
-    .filter(f => f.source === 'p18' || f.why.length || SCENIC.test(norm(f.title)))
-    .map(f => ({ ...f, score: f.score + (SCENIC.test(norm(f.title)) ? 2 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) }))
+    .filter(f => f.source === 'p18' || f.why.length || CITY_VIEW.test(norm(f.title)))
+    .map(f => { const tt = norm(f.title); return { ...f, score: f.score + (CITY_VIEW.test(tt) ? 4 : 0) - (ONE_BUILDING.test(tt) && !CITY_VIEW.test(tt) ? 4 : 0) + (f.w / f.h >= 1.4 ? 1 : 0) }; })
     .sort((a, b) => b.score - a.score);
   if (debug) return { p18, n: [rated.length, views.length, general.length], ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why })) };
   const top = ranked[0];
