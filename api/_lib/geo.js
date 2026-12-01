@@ -217,7 +217,7 @@ async function verifyStops(stops, dest, { maxKm = 70 } = {}) {
 
 /* ---------------- Discovery fallback (no AI) ---------------- */
 
-const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'];
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 
 function kindFromTags(t = {}) {
   if (t.tourism === 'museum' || t.tourism === 'gallery') return 'museum';
@@ -232,9 +232,9 @@ function kindFromTags(t = {}) {
   return 'sight';
 }
 
-async function overpass(query) {
-  // Race all public mirrors; the first good answer wins.
-  return Promise.any(OVERPASS.map(url => getJSON(url, { timeout: 12000, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'data=' + encodeURIComponent(query) })));
+async function overpass(query, { timeout = 12000 } = {}) {
+  // Race all public mirrors; the first good answer wins. Some mirrors reject a strict Accept header (406).
+  return Promise.any(OVERPASS.map(url => getJSON(url, { timeout, method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent(query) })));
 }
 
 // Wikidata classes that make good stops, mapped to OTATAM kinds.
