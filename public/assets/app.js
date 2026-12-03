@@ -13,7 +13,7 @@
   A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
   // Photo safety. PHOTO_V is the server's photo-matching method; a stop photo picked by an older guessing method
   // (text search, nearby photo, category) stays hidden until the server has re-checked it.
-  A.PHOTO_V = 5;
+  A.PHOTO_V = 6;
   A.shownImage = s => (s && s.image && (s.imgV === A.PHOTO_V || !['search', 'nearby', 'cat'].includes(s.imageSource)) ? s.image : null);
   // Asks the server once per photo whether it is safe to show (covers chosen before the current rules);
   // answers are kept on this device. Returns { url: true|false } for the URLs it knows about.
@@ -35,6 +35,17 @@
     return out;
   };
   A.photoBad = u => { const m = OT.LS.get(SAFE_KEY, {}) || {}; return !!u && m[u] === 0; };
+  // The picture a stop shows: its own photo, or, when it has none, the photo of the nearest Wikipedia place.
+  // That one always carries the place's name and distance ("Nearby: Al Fahidi Fort · 160 m"), so it never
+  // passes for the stop itself.
+  A.dist = m => (m < 1000 ? t('{n} m', { n: Math.max(10, Math.round(m / 10) * 10) }) : t('{n} km', { n: (m / 1000).toFixed(1) }));
+  A.stopPic = s => {
+    const own = A.shownImage(s);
+    if (own) return { url: own, own: true, note: s.imageSource === 'brand' ? t('Photo of the chain') : '' };
+    const n = s && s.near;
+    if (n && n.image && !A.photoBad(n.image)) return { url: n.image, own: false, note: t('Nearby: {x} · {d}', { x: (OT.lang === 'bg' && n.titleBg) || n.title, d: A.dist(n.dist) }) };
+    return null;
+  };
 
   // Trip cover: the city photo chosen when the plan was made, else the best-rated stop photo.
   A.coverOf = trip => {

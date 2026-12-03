@@ -548,6 +548,8 @@ async function photoFor(s) {
   try { p = await P.bestPhoto(s); } catch {}
   if (p) return p;
   if (s.image && P.trustedImage(s)) return { imgV: V };
+  // No Wikimedia photo: one from the place's OpenStreetMap entry, its own website or its chain.
+  try { const own = await require('./placephoto').ownPhoto(s, s._tags || {}); if (own) return own; } catch {}
   if (!P.isBusiness(s)) {
     try {
       const toks = [...new Set([s.wiki, s.name, String(s.q || '').split(',')[0]].filter(Boolean).flatMap(tokens))].filter(k => k.length >= 5);
@@ -566,8 +568,12 @@ async function enrichImages(stops, { budgetMs = 7000 } = {}) {
   const V = require('./photos').PHOTO_V;
   const todo = stops.filter(s => s && s.imgV !== V && Number.isFinite(Number(s.lat)));
   if (!todo.length) return stops;
+  // Their OpenStreetMap tags (photo links, website, chain), in one request, for the places without a Wikimedia photo.
+  const t0 = Date.now();
+  const tags = await Promise.race([require('./placephoto').osmTags(todo).catch(() => new Map()), new Promise(r => setTimeout(() => r(new Map()), Math.min(3000, budgetMs / 3)))]);
+  todo.forEach(s => { Object.defineProperty(s, '_tags', { value: tags.get(s.osm) || {}, enumerable: false, configurable: true }); });
   const work = pool(todo, 6, async s => { const p = await photoFor(s); if (p) Object.assign(s, p); });
-  await Promise.race([work, new Promise(r => setTimeout(r, budgetMs))]);
+  await Promise.race([work, new Promise(r => setTimeout(r, Math.max(1000, budgetMs - (Date.now() - t0))))]);
   return stops;
 }
 

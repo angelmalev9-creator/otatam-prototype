@@ -182,20 +182,23 @@
       if (readOnly) renderMain(); else mutate(() => {}, { map: false });
     });
     for (let round = 0; round < 3; round++) {
-      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V))).slice(0, 24);
+      // Also stops still without any picture: they get the nearest Wikipedia place's photo, labelled as such.
+      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V) || (!A.shownImage(s) && !s.near && s.nearTried !== PHOTO_V))).slice(0, 24);
       if (!need.length) return;
       need.forEach(s => photoAsked.add(s.id));
       let r;
       try {
-        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, role: s.role || null, image: s.image || null, imageSource: s.imageSource || null })) }, timeout: 25000 });
+        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, role: s.role || null, image: s.image || null, imageSource: s.imageSource || null, osm: s.osm || null, website: s.website || null, needNear: !A.shownImage(s) && !s.near })) }, timeout: 30000 });
       } catch { return; }
       if (run !== photoRun || trip !== T) return;
       let changed = false;
       need.forEach(s => {
         const p = r.photos && r.photos[s.id];
         if (!p) { if (!s.image) { s.imgTried = 2; changed = true; } return; }
+        if ('near' in p) { s.near = p.near || null; s.nearTried = PHOTO_V; changed = true; }
+        if (p.imgV !== PHOTO_V) return; // only the nearby picture came back this time
         if (p.image && p.image !== s.image) { Object.assign(s, { image: p.image, imageSource: p.imageSource, imagePage: p.imagePage, imageBy: p.imageBy }); changed = true; }
-        // The re-check found the old photo doesn't belong to the place: drop it (the card shows a map of the spot).
+        // The re-check found the old photo doesn't belong to the place: drop it (the nearby picture or a map of the spot shows instead).
         if (!p.image && s.image) { Object.assign(s, { image: null, imageSource: null, imagePage: null, imageBy: null }); changed = true; }
         if (s.imgV !== PHOTO_V) { s.imgV = PHOTO_V; changed = true; }
         if (!s.image) s.imgTried = 2;
@@ -311,7 +314,7 @@
     return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
       <div class="rail"><i class="num">${n}</i></div>
       <article class="stop-card k-${kind}" data-hl="${esc(s.id)}">
-        ${OT.photo(A.shownImage(s), kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px', geo: [s.lat, s.lon] })}
+        ${OT.photo((A.stopPic(s) || {}).url, kind, { cls: 'stop-media', note: (A.stopPic(s) || {}).note, attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px', geo: [s.lat, s.lon] })}
         <div class="stop-main">
           <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
           <div class="stop-meta">${at != null ? `<b class="stop-time">≈${clockOf(at)}</b> · ` : `${esc(t(A.SLOT[s.slot] || 'Anytime'))} · `}${esc(dur(s.minutes))}${s.book ? ` · <span class="book">${esc(t('Book ahead'))}</span>` : ''}</div>
@@ -409,7 +412,7 @@
       : `<h2 class="h3">${esc(t('Day {n} of {m}', { n: ti.idx + 1, m: T.days.length }))} — ${esc(d.title)}</h2>`;
     return `<div class="today">${head}
       ${wx ? `<div class="notice ${OT.isWet(wx.code) ? 'warn' : 'ok'}">${I(OT.wx(wx.code).icon)}<span>${esc(OT.wx(wx.code).label)}, ${Math.round(wx.max)}° / ${Math.round(wx.min)}°${wx.pop != null ? ' · ' + esc(t('{p}% chance of rain', { p: wx.pop })) : ''}. ${OT.isWet(wx.code) ? esc(t('Consider swapping outdoor stops — ask OTATAM to rework this day for rain.')) : ''}</span></div>` : ''}
-      ${next ? `<div class="today-hero k-${A.KIND[next.kind] ? next.kind : 'sight'}">${OT.photo(A.shownImage(next), A.KIND[next.kind] ? next.kind : 'sight', { cls: 'img', geo: [next.lat, next.lon], big: true, sizes: '760px' })}<div class="body"><span class="tag tag-ok" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
+      ${next ? `<div class="today-hero k-${A.KIND[next.kind] ? next.kind : 'sight'}">${OT.photo((A.stopPic(next) || {}).url, A.KIND[next.kind] ? next.kind : 'sight', { cls: 'img', note: (A.stopPic(next) || {}).note, geo: [next.lat, next.lon], big: true, sizes: '760px' })}<div class="body"><span class="tag tag-ok" style="justify-self:start">${esc(t('Next stop'))}</span><h2>${esc(next.name)}</h2>${next.why ? `<p>${esc(next.why)}</p>` : ''}<p class="gps-line" data-gps hidden></p>
         <div class="row"><a class="btn btn-ink" href="${esc(gdir(next))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${next.lat},${next.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-act="gps" data-id="${esc(next.id)}">${I('target')}${esc(t('Distance from me'))}</button><button class="btn btn-line" data-act="done" data-id="${esc(next.id)}">${I('check')}${esc(t('Done'))}</button></div></div></div>`
       : `<div class="notice ok">${I('check')}<span>${esc(t('All stops for this day are done.'))}</span></div>`}
       ${bookings.length ? `<div class="stack"><h3 class="h3">${esc(t('Reservations today'))}</h3>${bookings.map(resHTML).join('')}</div>` : ''}
@@ -1157,6 +1160,7 @@
     const size = one ? 'L' : 'S', kind = A.KIND[s.kind] ? s.kind : 'sight';
     let photo = null, icon = null, face = '';
     if (one) {
+      // Pins show only a photo of the place itself (a nearby place's photo needs its label, which a pin can't carry).
       const img = noPhoto ? null : A.shownImage(s);
       if (img) { photo = pic('ph-' + hash(img), OT.thumb(img, 160), true); if (photo) face = 'p' + hash(img); }
       if (!photo) { icon = kindIcon(kind); if (icon) face = 'k' + kind; }
@@ -1322,7 +1326,7 @@
     if (!tour) return;
     const s = T.days[di].stops[si], el = tour.hud.querySelector('.tour-now');
     if (!s) { el.hidden = true; return; }
-    const img = A.shownImage(s), when = schedule(T.days[di], di).get(s.id), kind = A.KIND[s.kind] ? s.kind : 'sight';
+    const img = A.shownImage(s), when = schedule(T.days[di], di).get(s.id), kind = A.KIND[s.kind] ? s.kind : 'sight'; // own photo only: no room for a label here
     el.hidden = false; el.classList.remove('in');
     el.style.setProperty('--c', A.dayColor(di));
     el.innerHTML = `<span class="tour-ph k-${kind}">${img ? `<img src="${esc(OT.thumb(img, 160))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${I(kind)}</span><span><b>${si + 1}. ${esc(s.name)}</b><small>${when != null ? '≈' + clockOf(when) + ' · ' : ''}${esc(t(A.KIND[kind] || 'Sight'))}</small></span>`;
@@ -1435,7 +1439,7 @@
   function openCard(di, si) {
     const s = T.days[di] && T.days[di].stops[si];
     if (!s || !map || !GL) return;
-    const box = map.getContainer(), c = A.dayColor(di), kind = A.KIND[s.kind] ? s.kind : 'sight', img = A.shownImage(s);
+    const box = map.getContainer(), c = A.dayColor(di), kind = A.KIND[s.kind] ? s.kind : 'sight', pic = A.stopPic(s), img = pic && pic.url;
     const when = schedule(T.days[di], di).get(s.id), date = dayDate(di), hrs = s.hours ? hoursOn(s.hours, date) : null;
     const prev = T.days[di].stops[si - 1], leg = prev && okLL(prev) && okLL(s) ? legInfo(prev, s) : null;
     const meta = [t(A.KIND[kind] || 'Sight'), s.cuisine ? cuisineLabel(s.cuisine) : '', hrs && hrs.closed ? t('Closed on this day') : hrs && hrs.open ? hrs.open : '', leg ? (leg.mode === 'walking' ? t('~{m} min walk', { m: leg.min }) : t('~{m} min by transit', { m: leg.min })) : ''].filter(Boolean);
@@ -1445,7 +1449,7 @@
     glCard = card; glCardStop = s.id;
     card.style.setProperty('--c', c);
     card.setAttribute('aria-label', s.name);
-    card.innerHTML = `<div class="mcard-ph k-${kind}">${img ? `<img src="${esc(OT.thumb(img, 500))}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${I(kind)}</div>
+    card.innerHTML = `<div class="mcard-ph k-${kind}">${img ? `<img src="${esc(OT.thumb(img, 500))}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.nextElementSibling&&this.nextElementSibling.classList.contains('ph-note')&&this.nextElementSibling.remove();this.remove()">${pic.note ? `<span class="ph-note">${I('pin')}${esc(pic.note)}</span>` : ''}` : ''}${I(kind)}</div>
       <div class="mcard-b">
         <div class="mcard-top"><span class="mcard-n">${si + 1}</span><span class="mcard-day">${esc(t('Day {n}', { n: di + 1 }))}${when != null ? ' · ≈' + clockOf(when) : ''}</span><span class="spacer"></span>
           <button type="button" class="mcard-x" data-mc="prev" ${si ? '' : 'disabled'} aria-label="${esc(t('Previous stop'))}">‹</button><button type="button" class="mcard-x" data-mc="next" ${si < n - 1 ? '' : 'disabled'} aria-label="${esc(t('Next stop'))}">›</button><button type="button" class="mcard-x" data-mc="close" aria-label="${esc(t('Close'))}">${I('x')}</button></div>
@@ -1813,9 +1817,13 @@
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
     let pm = null, gone = false;
     const img = A.shownImage(s); // a photo from an older guessing method stays hidden until re-checked
+    // No photo of its own: the nearest Wikipedia place's photo heads the sheet, with that place's name and distance.
+    const near = img ? null : A.stopPic(s), head = img || (near && near.url), nn = s.near;
+    const credit = s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : s.imageSource === 'site' ? t('Photo from the place’s own website') : s.imageSource === 'brand' ? t('Photo of the chain, not necessarily this place · Wikimedia Commons') : t('Photo: Wikimedia Commons');
     const m = OT.modal(`
-      <div class="k-${kind}" data-hero>${img ? OT.photo(img, kind, { cls: 'place-hero', sizes: '860px', big: true }) : '<div class="place-map place-hero" data-map></div>'}</div>
-      ${img ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
+      <div class="k-${kind}" data-hero>${head ? OT.photo(head, kind, { cls: 'place-hero', sizes: '860px', big: true, note: near ? near.note : '' }) : '<div class="place-map place-hero" data-map></div>'}</div>
+      ${img ? `<p class="place-credit">${esc(credit)}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>`
+        : near ? `<p class="place-credit">${esc(t('No photo of this place yet. This is {x}, {d} away · Wikimedia Commons', { x: (OT.lang === 'bg' && nn.titleBg) || nn.title, d: A.dist(nn.dist) }))}${nn.page ? ` · <a href="${esc(nn.page)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
       <h2>${esc(s.name)}</h2>
       <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${ROLE[s.role] ? `<span class="tag">${I(ROLE[s.role][1])}${esc(t(ROLE[s.role][0]))}</span>` : ''}${s.romantic ? `<span class="tag">${I('heart')}${esc(t('Romantic'))}</span>` : ''}${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
       ${s.why ? `<p style="margin:0 0 8px">${esc(s.why)}</p>` : ''}
@@ -1825,7 +1833,7 @@
       <p class="gps-line" data-gps2 hidden style="color:var(--ok)"></p>
       <div class="row"><a class="btn btn-ink" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-gpsbtn>${I('target')}${esc(t('Distance from me'))}</button>
       ${readOnly ? '' : `<select class="select" data-move style="width:auto;min-height:44px" aria-label="${esc(t('Move to day'))}"><option value="">${esc(t('Move to…'))}</option>${T.days.map((d, i) => i === di ? '' : `<option value="${i}">${esc(t('Day {n}', { n: i + 1 }))}</option>`).join('')}</select>`}</div>
-      <div data-map-slot>${img ? '<div class="place-map" data-map></div>' : ''}</div>`, { wide: true, label: s.name, onClose: () => { gone = true; stopGps(); if (pm) { pm.remove(); pm = null; } } });
+      <div data-map-slot>${head ? '<div class="place-map" data-map></div>' : ''}</div>`, { wide: true, label: s.name, onClose: () => { gone = true; stopGps(); if (pm) { pm.remove(); pm = null; } } });
     m.el.querySelector('[data-gpsbtn]').onclick = () => startGps(s, m.el.querySelector('[data-gps2]'));
     const mv = m.el.querySelector('[data-move]');
     if (mv) mv.onchange = () => { const to = Number(mv.value); if (mv.value === '') return; m.close(); mutate(tr => { const [x] = tr.days[di].stops.splice(si, 1); tr.days[to].stops.push(x); }); OT.toast(t('Moved to day {n}', { n: to + 1 })); };
@@ -1839,7 +1847,12 @@
       // A photo tied to the place itself (its Wikidata/Wikipedia image) arrived: it takes the header, the map moves down.
       if (!img && d.photos && d.photos[0]) {
         const hero = m.el.querySelector('[data-hero]'), mapEl = hero && hero.querySelector('[data-map]'), slot = m.el.querySelector('[data-map-slot]');
-        if (hero && mapEl && slot) { mapEl.classList.remove('place-hero'); slot.appendChild(mapEl); hero.insertAdjacentHTML('afterbegin', OT.photo(d.photos[0], kind, { cls: 'place-hero', sizes: '860px', big: true })); if (pm && pm.resize) setTimeout(() => pm.resize(), 0); }
+        if (hero && near) {
+          const old = hero.querySelector('.ph-wrap'), cr = m.el.querySelector('.place-credit');
+          if (old) old.remove();
+          hero.insertAdjacentHTML('afterbegin', OT.photo(d.photos[0], kind, { cls: 'place-hero', sizes: '860px', big: true }));
+          if (cr) cr.textContent = t('Photo: Wikimedia Commons');
+        } else if (hero && mapEl && slot) { mapEl.classList.remove('place-hero'); slot.appendChild(mapEl); hero.insertAdjacentHTML('afterbegin', OT.photo(d.photos[0], kind, { cls: 'place-hero', sizes: '860px', big: true })); if (pm && pm.resize) setTimeout(() => pm.resize(), 0); }
       }
     } catch { const addr = m.el.querySelector('[data-addr]'); if (addr) addr.textContent = s.address || t('Not available'); }
   }

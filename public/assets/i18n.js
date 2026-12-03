@@ -842,4 +842,11 @@ window.OT.BG = {
   "Opening hours": "Работно време",
   "Phone": "Телефон",
   "From OpenStreetMap; check before you go.": "По данни от OpenStreetMap — проверете преди да отидете.",
+  "{n} m": "{n} м",
+  "{n} km": "{n} км",
+  "Nearby: {x} · {d}": "Наблизо: {x} · {d}",
+  "Photo of the chain": "Снимка на веригата",
+  "Photo from the place’s own website": "Снимка от сайта на мястото",
+  "Photo of the chain, not necessarily this place · Wikimedia Commons": "Снимка на веригата, не непременно на този обект · Wikimedia Commons",
+  "No photo of this place yet. This is {x}, {d} away · Wikimedia Commons": "Още няма снимка на самото място. Това е {x}, на {d} оттук · Wikimedia Commons",
 };

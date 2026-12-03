@@ -140,6 +140,9 @@
   OT.thumb = (url, w) => {
     if (!url) return url;
     if (/upload\.wikimedia\.org|thumb\.wikimedia\.org/.test(url) && /\/\d+px-/.test(url)) return url.replace(/\/\d+px-/, `/${w}px-`);
+    // Pictures from a place's own website go through wsrv.nl, a free image cache (no key): resized, and served
+    // with the cross-origin header the map pins need to draw them.
+    if (/^https?:\/\//i.test(url) && !/^https:\/\/[a-z0-9.-]*(wikimedia|wikipedia)\.org\//i.test(url) && !/^https:\/\/wsrv\.nl\//.test(url)) return `https://wsrv.nl/?url=${encodeURIComponent(url)}&w=${w}&we&output=webp&q=80`;
     return url;
   };
   // A small real map of the exact spot, for places without a photo (OpenStreetMap tiles, the point in the centre).
@@ -155,14 +158,15 @@
   };
   OT.photoFail = img => {
     const w = img.parentNode; img.remove();
+    const note = w && w.querySelector('.ph-note'); if (note) note.remove();
     if (w && w.dataset.geo && !w.querySelector('.ph-map')) { const [la, lo] = w.dataset.geo.split(','); w.insertAdjacentHTML('beforeend', OT.mapTiles(la, lo, { grid: w.dataset.big ? 5 : 3, icon: w.dataset.kind })); w.classList.add('has-map'); }
   };
-  OT.photo = (url, kind, { cls = '', attrs = '', sizes = '320px', big = false, icon, geo } = {}) => {
+  OT.photo = (url, kind, { cls = '', attrs = '', sizes = '320px', big = false, icon, geo, note = '' } = {}) => {
     const k = kind || 'sight';
     const g = geo && Number.isFinite(Number(geo[0])) && Number.isFinite(Number(geo[1])) ? `${Number(geo[0]).toFixed(6)},${Number(geo[1]).toFixed(6)}` : '';
     const img = url ? `<img src="${OT.esc(OT.thumb(url, big ? 960 : 500))}" srcset="${OT.esc(OT.thumb(url, 500))} 500w, ${OT.esc(OT.thumb(url, 960))} 960w" sizes="${sizes}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onload="this.classList.add('ok')" onerror="OT.photoFail(this)">` : '';
     const mapHtml = !url && g ? OT.mapTiles(geo[0], geo[1], { grid: big ? 5 : 3, icon: icon || k }) : '';
-    return `<div class="ph-wrap k-${k} ${cls}${mapHtml ? ' has-map' : ''}" ${g ? `data-geo="${g}" data-kind="${OT.esc(icon || k)}"${big ? ' data-big="1"' : ''}` : ''} ${attrs}>${OT.icon(icon || k)}${img}${mapHtml}</div>`;
+    return `<div class="ph-wrap k-${k} ${cls}${mapHtml ? ' has-map' : ''}" ${g ? `data-geo="${g}" data-kind="${OT.esc(icon || k)}"${big ? ' data-big="1"' : ''}` : ''} ${attrs}>${OT.icon(icon || k)}${img}${mapHtml}${url && note ? `<span class="ph-note" title="${OT.esc(note)}">${OT.icon('pin')}${OT.esc(note)}</span>` : ''}</div>`;
   };
 
   /* ---------- weather codes (WMO) ---------- */

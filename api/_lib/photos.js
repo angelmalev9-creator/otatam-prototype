@@ -46,7 +46,7 @@ const PRESS = /press[- ]?(service|office)|пресс-служб|прес-слу�
 // Never shown, from any source: nudity or sexual content, and violence, injury or death.
 const NSFW = /\b(nud(e|es|ity|ism|ist|ists)|naked|topless|bare breasts?|breasts?|nipples?|genitals?|penis|vagina|vulva|buttocks|erotic|erotica|porn\w*|sex|sexual|sexuality|lingerie|bikinis?|swimwear|underwear|strippers?|striptease|brothels?|prostitut\w*|fetish\w*|bdsm)\b|голот|гола жена|голи жени|гол мъж|еротик|порн|секс|бельо/;
 const GORE = /\b(corpses?|dead bod(y|ies)|cadavers?|bloody|gore|wounded|injur(y|ies|ed)|mutilat\w*|executions?|executed|beheading|massacres?|war crimes?|atrocit(y|ies)|genocide|mass graves?|autopsy|car crash(es)?|accident victims?|terror(ist)? attacks?|bombing victims?|murder(ed|s)?|killed)\b|труп|обезглав|убит|убийств|кръвопрол|масово убийство/;
-const PHOTO_V = 5;
+const PHOTO_V = 6; // 6: places without a Wikimedia photo also get one from their OSM entry, website or chain
 /** Why a file must not be shown ('unsafe' for anyone, 'people' for photos of people), or '' when it's fine. */
 function unsafe(f, source) {
   const text = norm(String(f.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '')) + ' ' + norm(String(f.cats || '').replace(/\|/g, ' / '));
@@ -54,6 +54,8 @@ function unsafe(f, source) {
   if (PEOPLE.test(text)) return source === 'p18' || source === 'lead' ? 'people-ok' : 'people';
   return '';
 }
+/** True when a text (a page title, description or file name) points to nudity, violence or a press office. */
+const unsafeText = t => { const x = norm(t); return NSFW.test(x) || GORE.test(x) || PRESS.test(String(t || '')); };
 const CITY_VIEW = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|cityscape|overview|seen from|old town|rooftops|bird s eye|vista|veduta|blick|pohled|vedere|изглед)\b/;
 const ONE_BUILDING = /\b(cathedral|cathedrale|catedral|duomo|church|igreja|iglesia|chiesa|eglise|kirche|kostel|biserica|crkva|basilica|chapel|capela|mosque|synagogue|facade|portal|door|window|altar|tomb|statue|monument|museum|station|hotel|restaurant)\b/;
 const REGION = /\b(province|provincia|region|oblast|county|district|municipality|surroundings|near)\b/;
@@ -281,4 +283,4 @@ async function destPhoto(d, { debug = false } = {}) {
   return out(top);
 }
 
-module.exports = { bestPhoto, destPhoto, commonsFile, isBusiness, trustedImage, safeUrls, urlStatus, unsafe, files, PHOTO_V };
+module.exports = { bestPhoto, destPhoto, commonsFile, isBusiness, trustedImage, safeUrls, urlStatus, unsafe, unsafeText, files, km, PHOTO_V };

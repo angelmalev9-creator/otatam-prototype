@@ -21,17 +21,27 @@ module.exports = async function handler(req, res) {
     if (!memoryLimit(ipKey(req) + ':photos', 30, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
     const b = req.body && typeof req.body === 'object' ? req.body : {};
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 24)
-      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20), role: String(x.role || '').slice(0, 20), imageSource: ['lead', 'p18', 'cat', 'search', 'nearby'].includes(x.imageSource) ? x.imageSource : null, image: /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.image || '') ? String(x.image).slice(0, 400) : null }))
+      .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20), role: String(x.role || '').slice(0, 20), imageSource: ['lead', 'p18', 'cat', 'search', 'nearby', 'osm', 'site', 'brand'].includes(x.imageSource) ? x.imageSource : null, image: /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.image || '') ? String(x.image).slice(0, 400) : null, osm: /^(node|way|relation)\/\d{1,12}$/.test(x.osm || '') ? x.osm : null, website: typeof x.website === 'string' && /^https?:\/\//i.test(x.website) ? x.website.slice(0, 300) : null, needNear: !!x.needNear }))
       .filter(x => x.id && x.name && x.lat != null && x.lon != null);
     // Trip covers (city photos) get the same safety check: true = fine, false = remove, null = try later.
     const covers = [...new Set((Array.isArray(b.covers) ? b.covers : []).filter(u => typeof u === 'string' && /^https:\/\//.test(u)).map(u => u.slice(0, 500)))].slice(0, 24);
     const P = require('./_lib/photos'), V = P.PHOTO_V;
     const [, coverSt] = await Promise.all([
-      items.length ? geo.enrichImages(items, { budgetMs: 9000 }) : null,
+      items.length ? geo.enrichImages(items, { budgetMs: 12000 }) : null,
       covers.length ? P.urlStatus(covers, 'p18').catch(() => covers.map(() => null)) : []
     ]);
+    // Still no photo of the place itself: the nearest Wikipedia place with a photo (shown with its name and distance).
+    const near = {}, NP = require('./_lib/placephoto');
+    const lacking = items.filter(x => (x.imgV === V || x.needNear) && !x.image).slice(0, 24);
+    await Promise.race([
+      Promise.all(lacking.map(x => NP.nearPhoto(x).then(n => { near[x.id] = n; }).catch(() => {}))),
+      new Promise(r => setTimeout(r, 6000))
+    ]);
     const photos = {}, coverOk = {};
-    items.forEach(x => { if (x.imgV === V) photos[x.id] = { image: x.image || null, imageSource: x.imageSource || null, imagePage: x.imagePage || null, imageBy: x.imageBy || null, imgV: V }; });
+    items.forEach(x => {
+      if (x.imgV === V) photos[x.id] = { image: x.image || null, imageSource: x.imageSource || null, imagePage: x.imagePage || null, imageBy: x.imageBy || null, imgV: V };
+      if (x.id in near) (photos[x.id] = photos[x.id] || {}).near = near[x.id] || false;
+    });
     covers.forEach((u, i) => { coverOk[u] = coverSt[i]; });
     return send(res, 200, { photos, coverOk, v: V });
   }
