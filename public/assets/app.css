@@ -599,6 +599,16 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 .shared-cta .wrap{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
 .shared-cta p{margin:0;flex:1;min-width:220px}
 
+/* Desktop: the map is a full-height panel on the right, from just under the top bar to the bottom of the screen,
+   beside the trip's title and tabs too, so all of it (zoom buttons, the stop card) is always in view. */
+@media(min-width:981px){
+  .trip{grid-template-columns:minmax(0,1fr) minmax(360px,44%);grid-template-rows:auto auto 1fr}
+  .trip-head,.trip-tabs{grid-column:1}
+  .trip-body{display:contents}
+  .trip-main{grid-column:1;grid-row:3}
+  .trip-map{grid-column:2;grid-row:1/span 3;align-self:start;position:sticky;top:68px;height:calc(100vh - 68px);height:calc(100dvh - 68px)}
+}
+
 /* ---------- responsive ---------- */
 .mobile-only{display:none}
 @media(max-width:980px){

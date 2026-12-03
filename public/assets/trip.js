@@ -1008,18 +1008,18 @@
     m.addSource('ot-stops', { type: 'geojson', data: none() });
     m.addSource('ot-comet', { type: 'geojson', data: none() });
     const round = { 'line-cap': 'round', 'line-join': 'round' }, M = v => ['==', ['get', 'm'], v];
-    // Walking legs along the streets: a soft glow under a path of dots, each dot ringed in white (ring and dot widths
-    // keep one ratio at every zoom so they stay aligned). Legs too long to walk: dashes. Links from a stop to its
-    // street and routes still loading: small dots.
-    m.addLayer({ id: 'route-glow', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['walk', 'ride'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.glow[0], 'line-blur': 6, 'line-opacity': .22 } });
-    m.addLayer({ id: 'route-ring', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': '#ffffff', 'line-width': BW.ring[0], 'line-dasharray': [0, 1.5] } });
-    m.addLayer({ id: 'route-dots', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.dot[0], 'line-dasharray': [0, 2.4] } });
-    m.addLayer({ id: 'route-ride', type: 'line', source: 'ot-route', filter: M('ride'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': BW.dot[0], 'line-opacity': .75, 'line-dasharray': [1.6, 1.2] } });
-    m.addLayer({ id: 'route-link', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['link', 'wait'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'm'], 'link', 2.6, 3.4], 'line-opacity': ['match', ['get', 'm'], 'link', .95, .7], 'line-dasharray': [0, 2] } });
+    // Routes along the streets: one smooth line in the day's colour with a narrow edge and a soft glow, the same
+    // at every zoom and in 3D. Legs too long to walk are dashed; links from a stop to its street and routes still
+    // loading are small dots.
+    const night = m.otTheme !== 'day';
+    m.addLayer({ id: 'route-glow', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['walk', 'ride'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.glow[0], 'line-blur': BW.blur, 'line-opacity': night ? .38 : .22 } });
+    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': night ? '#0b1a14' : '#ffffff', 'line-width': BW.edge[0] } });
+    m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.line[0] } });
+    m.addLayer({ id: 'route-ride', type: 'line', source: 'ot-route', filter: M('ride'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': BW.line[0], 'line-opacity': .8, 'line-dasharray': [2, 1.4] } });
+    m.addLayer({ id: 'route-link', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['link', 'wait'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'm'], 'link', 2.2, 2.8], 'line-opacity': ['match', ['get', 'm'], 'link', .95, .7], 'line-dasharray': [0, 2] } });
     m.addLayer({ id: 'comet-glow', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 15, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .55 } });
     m.addLayer({ id: 'comet', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 5.5, 'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3 } });
     // Names in pills that move or hide so they never overlap (the round pins themselves are HTML, above the map).
-    const night = m.otTheme !== 'day';
     m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 2.8, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
     if (OT.mapPrefs().d3) m.setLayoutProperty('building-3d', 'visibility', 'visible');
     m.on('click', 'stop-label', e => {
@@ -1032,10 +1032,10 @@
     m.on('click', e => { if (!(e.originalEvent && e.originalEvent.otStop)) closeCard(); });
   }
 
-  // Route widths by zoom: one day (index 0) is bold, all days (index 1) slimmer. Ring = dot × 1.6.
-  const ZW = (pairs, k = 1) => ['interpolate', ['exponential', 1.5], ['zoom'], ...pairs.flatMap(([z, w]) => [z, Math.round(w * k * 100) / 100])];
-  const DOT = [[10, 2.6], [13, 3.6], [15, 5], [17, 7], [19, 10]];
-  const BW = { dot: [ZW(DOT), ZW(DOT, .75)], ring: [ZW(DOT, 1.6), ZW(DOT, 1.2)], glow: [ZW(DOT, 2.6), ZW(DOT, 1.8)] };
+  // Route widths by zoom: one day (index 0), all days (index 1) slimmer. Capped so close up it stays a line, not a band.
+  const ZW = (pairs, k = 1, add = 0) => ['interpolate', ['linear'], ['zoom'], ...pairs.flatMap(([z, w]) => [z, Math.round((w * k + add) * 100) / 100])];
+  const LW = [[10, 2.4], [13, 3.4], [15, 4.4], [17, 5.4], [19, 6.4]];
+  const BW = { line: [ZW(LW), ZW(LW, .72)], edge: [ZW(LW, 1, 3), ZW(LW, .72, 2.4)], glow: [ZW(LW, 3.2), ZW(LW, 2.2)], blur: ZW(LW, 1.4) };
   // Street routes for the days on the map (routeData: legs along streets, links, straight dotted lines while
   // loading). They draw themselves in when the day changes; a route that arrives later just appears.
   let glSegs = [], glTrails = [];
@@ -1060,9 +1060,9 @@
       d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
     });
     m.getSource('ot-stops').setData({ type: 'FeatureCollection', features: pts });
-    m.setPaintProperty('route-ring', 'line-width', BW.ring[w]);
-    m.setPaintProperty('route-dots', 'line-width', BW.dot[w]);
-    m.setPaintProperty('route-ride', 'line-width', BW.dot[w]);
+    m.setPaintProperty('route-casing', 'line-width', BW.edge[w]);
+    m.setPaintProperty('route-line', 'line-width', BW.line[w]);
+    m.setPaintProperty('route-ride', 'line-width', BW.line[w]);
     m.setPaintProperty('route-glow', 'line-width', BW.glow[w]);
     m.setLayoutProperty('stop-label', 'text-radial-offset', one ? 2.8 : 1.9);
     m.setLayerZoomRange('stop-label', one ? 0 : 14.5, 24);
