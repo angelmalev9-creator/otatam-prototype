@@ -94,7 +94,8 @@ function q(req, name) {
 // Photon allows a burst of about six requests and then answers 503 (and later refuses connections) for a
 // while, and the limit is shared by every app on the same cloud addresses. So: one at a time, under one a
 // second, and after a refusal leave it alone for a minute; callers fall back to Nominatim or Wikipedia.
-const LIMITS = { 'photon.komoot.io': { max: 1, gap: 900, cool: 60000 }, 'nominatim.openstreetmap.org': { max: 1, gap: 1100 } };
+// The FOSSGIS router (street routes) asks for at most one request a second.
+const LIMITS = { 'photon.komoot.io': { max: 1, gap: 900, cool: 60000 }, 'nominatim.openstreetmap.org': { max: 1, gap: 1100 }, 'routing.openstreetmap.de': { max: 1, gap: 1100, cool: 30000 } };
 const cooling = new Map();
 const busy = host => (cooling.get(host) || 0) > Date.now();
 const lanes = new Map();

@@ -39,6 +39,25 @@ module.exports = async function handler(req, res) {
   if (!memoryLimit(ipKey(req) + ':search', 120, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
   const type = q(req, 'type');
   try {
+    if (type === 'route') {
+      // Street route through a day's stops, for browsers that can't reach the FOSSGIS router directly.
+      // Same request the browser would make; the CDN keeps the answer, so each day is asked for once.
+      const c = String(q(req, 'c') || '');
+      const P = '-?\\d{1,3}(?:\\.\\d{1,7})?,-?\\d{1,2}(?:\\.\\d{1,7})?';
+      if (!new RegExp(`^${P}(?:;${P}){1,24}$`).test(c)) return fail(res, 400, 'BAD_INPUT', 'Bad coordinates');
+      if (!memoryLimit('route:all', 40, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
+      let d;
+      try {
+        d = await getJSON('https://routing.openstreetmap.de/routed-foot/route/v1/driving/' + c + '?overview=full&geometries=geojson&alternatives=false', { timeout: 12000, retries: 1 });
+      } catch (e) {
+        // The router answers 400 when there is no route (an island, a stop off the network): remember that too.
+        if (/ 400$/.test(e.message)) return send(res, 200, { code: 'NoRoute' }, { 'cache-control': 'public, max-age=3600, s-maxage=604800' });
+        return fail(res, 502, 'PROVIDER', 'Router unavailable');
+      }
+      const r = d && d.code === 'Ok' && Array.isArray(d.routes) && d.routes[0];
+      if (!r || !r.geometry || !Array.isArray(d.waypoints)) return send(res, 200, { code: (d && d.code) || 'NoRoute' }, { 'cache-control': 'public, max-age=3600, s-maxage=86400' });
+      return send(res, 200, { code: 'Ok', routes: [{ geometry: r.geometry }], waypoints: d.waypoints.map(w => ({ location: w.location })) }, { 'cache-control': 'public, max-age=86400, s-maxage=2592000, stale-while-revalidate=2592000' });
+    }
     if (type === 'destphoto') {
       let name = String(q(req, 'name') || '').trim().slice(0, 80), country = String(q(req, 'country') || '').slice(0, 60);
       let lat = geo.num(q(req, 'lat')), lon = geo.num(q(req, 'lon'));

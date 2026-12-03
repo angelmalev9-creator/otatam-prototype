@@ -5,7 +5,7 @@
   const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
 
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
-  let map = null, layer = null, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
+  let map = null, layer = null, rlayer = null, routeRedraw = 0, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
   // Vector map state: GL is null until we know whether this browser gets the branded map.
   let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0;
   const PHOTO_V = A.PHOTO_V; // photo-matching method version; stops checked with an older one are re-checked
@@ -897,13 +897,10 @@
     }
     layer.clearLayers(); markers.clear();
     const one = mapFilter !== 'all';
+    leafRoutes();
     T.days.forEach((d, di) => {
       if (one && mapFilter !== String(di)) return;
-      const c = A.dayColor(di), pts = d.stops.map(s => [s.lat, s.lon]);
-      if (pts.length > 1) {
-        L.polyline(pts, { color: '#fff', weight: one ? 10 : 7, opacity: .9, lineCap: 'round', lineJoin: 'round', interactive: false }).addTo(layer);
-        L.polyline(pts, { color: c, weight: one ? 5 : 3.5, opacity: one ? 1 : .8, lineCap: 'round', lineJoin: 'round', dashArray: one ? null : '1 7', interactive: false }).addTo(layer);
-      }
+      const c = A.dayColor(di);
       d.stops.forEach((s, si) => {
         const size = one ? 30 : 24;
         const icon = L.divIcon({ className: '', html: `<div class="map-pin${one ? '' : ' sm'}" style="--c:${c}">${si + 1}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
@@ -915,6 +912,55 @@
       });
     });
     fitMap();
+  }
+  // Plain map: the same street routes, drawn under the stops (redrawn on their own when a route arrives).
+  function leafRoutes() {
+    if (!map || GL || !window.L) return;
+    if (!rlayer || !map.hasLayer(rlayer)) rlayer = L.layerGroup().addTo(map);
+    rlayer.clearLayers();
+    const one = mapFilter !== 'all', R = routeData(one), ll = g => g.map(p => [p[1], p[0]]);
+    const w = one ? 6 : 4, opt = { lineCap: 'round', lineJoin: 'round', interactive: false };
+    const street = R.segs.filter(f => f.properties.m === 'walk' || f.properties.m === 'ride');
+    // All white casings first, then the coloured lines, so legs join without seams.
+    street.forEach(f => L.polyline(ll(f.geometry.coordinates), Object.assign({ color: '#fff', weight: w + 4, opacity: .95 }, opt)).addTo(rlayer));
+    street.forEach(f => { const p = f.properties; L.polyline(ll(f.geometry.coordinates), Object.assign({ color: p.c, weight: w, opacity: p.m === 'ride' ? .6 : 1, dashArray: p.m === 'ride' ? `${w * 1.6} ${w * 1.3}` : null }, opt)).addTo(rlayer); });
+    R.segs.filter(f => f.properties.m === 'link' || f.properties.m === 'wait').forEach(f => L.polyline(ll(f.geometry.coordinates), Object.assign({ color: f.properties.c, weight: f.properties.m === 'link' ? 3 : 3.5, opacity: .8, dashArray: '1 7' }, opt)).addTo(rlayer));
+    askRoutes(R.ask);
+  }
+  // Street routes for the days on the map, in the shape both maps draw: legs that follow streets ("walk", or "ride"
+  // when the leg is too long to walk), short dotted links from a stop to its street, and straight dotted lines
+  // while a route is loading or where there is none. Plus one line per day for the light that travels along it.
+  const F = (p, g) => ({ type: 'Feature', properties: p, geometry: { type: 'LineString', coordinates: g } });
+  function routeData(one) {
+    const segs = [], trails = [], ask = [];
+    T.days.forEach((d, di) => {
+      if (one && mapFilter !== String(di)) return;
+      const c = A.dayColor(di), ok = d.stops.filter(okLL);
+      if (ok.length < 2) return;
+      const pts = ok.map(s => [Number(s.lon), Number(s.lat)]);
+      const r = OT.routeKnown ? OT.routeKnown(pts) : null;
+      if (r === undefined) ask.push(pts);
+      const trail = [];
+      for (let i = 1; i < ok.length; i++) {
+        const g = r && r.legs[i - 1] && r.legs[i - 1].length > 1 ? r.legs[i - 1] : null;
+        const m = !g ? 'wait' : legInfo(ok[i - 1], ok[i]).mode === 'walking' ? 'walk' : 'ride';
+        if (g || OT.km(ok[i - 1].lat, ok[i - 1].lon, ok[i].lat, ok[i].lon) > .005) segs.push(F({ c, m, di }, g || [pts[i - 1], pts[i]]));
+        (g || [pts[i - 1], pts[i]]).forEach(p => { const q = trail[trail.length - 1]; if (!q || q[0] !== p[0] || q[1] !== p[1]) trail.push(p); });
+      }
+      if (r) r.snap.forEach((p, i) => { if (pts[i] && OT.km(p[1], p[0], pts[i][1], pts[i][0]) > .012) segs.push(F({ c, m: 'link', di }, [pts[i], p])); });
+      if (r && trail.length > 1) trails.push(F({ c, di }, trail)); // the light runs only along real streets
+    });
+    return { segs, trails, ask };
+  }
+  // Ask for missing routes (the router takes one a second); redraw just the routes as each one arrives.
+  function askRoutes(list) {
+    if (!OT.route || !list.length) return;
+    const m = map;
+    list.forEach(pts => OT.route(pts).then(v => {
+      if (!v || map !== m) return;
+      clearTimeout(routeRedraw);
+      routeRedraw = setTimeout(() => { if (map !== m) return; if (GL) { if (glReady) glRoutes(); } else leafRoutes(); }, 60);
+    }));
   }
   const popHTML = (s, di, si) => `<b>${esc(s.name)}</b>${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.KIND[s.kind] || 'Sight'))}<div class="pop-actions"><button data-pop="${di}:${si}">${esc(t('Details'))}</button><a href="${esc(gdir(s))}" target="_blank" rel="noopener">${esc(t('Navigate'))}</a></div>`;
 
@@ -957,17 +1003,23 @@
   }
   function glLayers(m) {
     const night = m.otTheme !== 'day', none = { type: 'FeatureCollection', features: [] }, round = { 'line-cap': 'round', 'line-join': 'round' };
-    m.addSource('ot-route', { type: 'geojson', data: none });
+    m.addSource('ot-route', { type: 'geojson', data: none, attribution: OT.ROUTE_CREDIT ? OT.ROUTE_CREDIT() : '' });
+    m.addSource('ot-trail', { type: 'geojson', data: none, lineMetrics: true });
     m.addSource('ot-stops', { type: 'geojson', data: none });
-    // Day: a soft drop shadow. Night: the route glows in its day colour.
-    m.addLayer({ id: 'route-shadow', type: 'line', source: 'ot-route', layout: round, paint: night
-      ? { 'line-color': ['get', 'c'], 'line-width': 22, 'line-blur': 12, 'line-opacity': .55 }
-      : { 'line-color': 'rgba(23,63,51,.28)', 'line-width': 16, 'line-blur': 7, 'line-translate': [0, 3] } });
-    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': night ? '#0d1f18' : '#fff', 'line-width': 12 } });
-    m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 7 } });
-    // Moving dashes show the direction of travel; with reduced motion, still arrows do.
-    m.addLayer({ id: 'route-flow', type: 'line', source: 'ot-route', layout: { 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': 'rgba(255,255,255,.9)', 'line-width': 2.6, 'line-dasharray': FLOW[0] } });
-    m.addLayer({ id: 'route-arrows', type: 'symbol', source: 'ot-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'ot-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, .6, 17, .8], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false, visibility: 'none' } });
+    // Routes follow the streets like a sat-nav: a soft glow (night) or shadow (day), a casing, the line in the day's
+    // colour with a lighter core, small chevrons for the direction, and a light that travels from the first stop to
+    // the last. Legs too long to walk are dashed; links from a stop to its street and routes still loading are dotted.
+    const M = v => ['==', ['get', 'm'], v], STREET = ['match', ['get', 'm'], ['walk', 'ride'], true, false];
+    m.addLayer({ id: 'route-glow', type: 'line', source: 'ot-route', filter: STREET, layout: round, paint: night
+      ? { 'line-color': ['get', 'c'], 'line-width': RW.glow, 'line-blur': RW.blur, 'line-opacity': .5 }
+      : { 'line-color': 'rgba(23,63,51,.3)', 'line-width': RW.glow, 'line-blur': RW.blur, 'line-translate': [0, 2] } });
+    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', filter: STREET, layout: round, paint: { 'line-color': night ? '#0a1913' : '#ffffff', 'line-width': RW.case[0] } });
+    m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', filter: STREET, layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': RW.line[0], 'line-opacity': ['match', ['get', 'm'], 'ride', .38, 1] } });
+    m.addLayer({ id: 'route-ride', type: 'line', source: 'ot-route', filter: M('ride'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': RW.line[0], 'line-dasharray': [1.8, 1.2] } });
+    m.addLayer({ id: 'route-core', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': '#ffffff', 'line-width': RW.core, 'line-opacity': night ? .2 : .26, 'line-blur': .6 } });
+    m.addLayer({ id: 'route-link', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['link', 'wait'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'm'], 'link', 2.6, 3.4], 'line-opacity': ['match', ['get', 'm'], 'link', .95, .7], 'line-dasharray': [0, 2] } });
+    m.addLayer({ id: 'route-pulse', type: 'line', source: 'ot-trail', layout: Object.assign({ visibility: 'none' }, round), paint: { 'line-width': RW.line[0], 'line-blur': .5, 'line-gradient': pulse(-1) } });
+    m.addLayer({ id: 'route-arrows', type: 'symbol', source: 'ot-route', filter: STREET, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': 'ot-arrow', 'icon-size': RW.arrow, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-keep-upright': false, visibility: 'none' }, paint: { 'icon-opacity': .9 } });
     m.addLayer({ id: 'stop-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 23, 'circle-color': ['get', 'c'], 'circle-opacity': .3 } });
     m.addLayer({ id: 'stop-shadow', type: 'circle', source: 'ot-stops', paint: night
       ? { 'circle-radius': 17, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .6 }
@@ -995,44 +1047,69 @@
       m.on('mouseleave', id, () => { m.getCanvas().style.cursor = ''; });
     });
   }
-  // Dash steps that make the white dashes travel along the route (one step about every 60 ms).
-  const FLOW = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
+  // Route widths by zoom: one day (index 0) is bold, all days (index 1) are slimmer so the colours sit side by side.
+  const ZW = pairs => ['interpolate', ['exponential', 1.5], ['zoom'], ...pairs.flat()];
+  const RW = {
+    line: [ZW([[10, 2.4], [13, 4], [15, 6], [17, 9], [19, 14]]), ZW([[10, 1.7], [13, 2.6], [15, 3.6], [17, 5.4], [19, 8.4]])],
+    case: [ZW([[10, 4.6], [13, 6.8], [15, 9.4], [17, 13.2], [19, 19.5]]), ZW([[10, 3.3], [13, 4.6], [15, 6], [17, 8.2], [19, 12.4]])],
+    core: ZW([[10, .7], [13, 1.1], [15, 1.6], [17, 2.4], [19, 3.8]]),
+    glow: ZW([[10, 9], [13, 13], [15, 18], [17, 26], [19, 38]]),
+    blur: ZW([[10, 5], [13, 7], [15, 9], [17, 13], [19, 18]]),
+    arrow: ['interpolate', ['linear'], ['zoom'], 10, .34, 13, .48, 15, .66, 17, .98, 19, 1.45]
+  };
+  // The travelling light: a soft tail that brightens to a crisp head at k (0 = first stop, 1 = last stop).
+  function pulse(k) {
+    const tail = .16, head = .012, peak = .78, a = x => (x >= k - tail && x <= k ? peak * (x - k + tail) / tail : x > k && x < k + head ? peak * (1 - (x - k) / head) : 0);
+    const xs = [...new Set([0, 1, k - tail, k, k + head].filter(x => x >= 0 && x <= 1).map(x => Math.round(x * 1e4) / 1e4))].sort((p, q) => p - q);
+    return ['interpolate', ['linear'], ['line-progress'], ...xs.flatMap(x => [x, `rgba(255,255,255,${Math.max(0, a(x)).toFixed(3)})`])];
+  }
   function glAnimate() {
     cancelAnimationFrame(glAnim); glAnim = 0;
     const m = map;
     if (!GL || !m || !glReady || calm()) return;
     const one = mapFilter !== 'all', r = one ? 14 : 11;
     if (!one && !glHl) return;
-    let step = 0, last = 0;
+    let last = 0;
+    const t0 = performance.now(), LOOP = 4200;
     const tick = now => {
       if (map !== m || !glReady) return;
       glAnim = requestAnimationFrame(tick);
-      if (now - last < 60 || document.hidden || !m.getContainer().clientWidth) return;
+      if (now - last < 40 || document.hidden || !m.getContainer().clientWidth) return;
       last = now;
-      if (one) { step = (step + 1) % FLOW.length; m.setPaintProperty('route-flow', 'line-dasharray', FLOW[step]); }
+      // The light crosses the day in about three seconds, then rests a moment before starting again.
+      if (one) m.setPaintProperty('route-pulse', 'line-gradient', pulse(-.04 + 1.3 * (((now - t0) % LOOP) / LOOP)));
       if (glHl) { const k = (now % 1600) / 1600; m.setPaintProperty('stop-hl', 'circle-radius', r + 4 + 14 * k); m.setPaintProperty('stop-hl', 'circle-opacity', .5 * (1 - k)); }
     };
     glAnim = requestAnimationFrame(tick);
   }
+  // Route lines only (also when a street route arrives later); the camera stays where it is.
+  function glRoutes() {
+    const m = map;
+    if (!m || !glReady) return;
+    const R = routeData(mapFilter !== 'all');
+    m.getSource('ot-route').setData({ type: 'FeatureCollection', features: R.segs });
+    m.getSource('ot-trail').setData({ type: 'FeatureCollection', features: R.trails });
+    askRoutes(R.ask);
+  }
   function glUpdate(animate) {
-    const m = map, one = mapFilter !== 'all', lines = [], pts = [];
+    const m = map, one = mapFilter !== 'all', pts = [];
     T.days.forEach((d, di) => {
       if (one && mapFilter !== String(di)) return;
       const c = A.dayColor(di), ok = d.stops.map((s, si) => ({ s, si })).filter(x => okLL(x.s));
-      if (ok.length > 1) lines.push({ type: 'Feature', properties: { c }, geometry: { type: 'LineString', coordinates: ok.map(x => [Number(x.s.lon), Number(x.s.lat)]) } });
       ok.forEach(({ s, si }) => pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }));
     });
-    m.getSource('ot-route').setData({ type: 'FeatureCollection', features: lines });
+    glRoutes();
     m.getSource('ot-stops').setData({ type: 'FeatureCollection', features: pts });
-    // One day: a bold route like a sat-nav, with travelling dashes. All days: lighter dotted lines.
-    const r = one ? 14 : 11, vis = v => (v ? 'visible' : 'none');
-    m.setLayoutProperty('route-shadow', 'visibility', vis(one));
-    m.setLayoutProperty('route-flow', 'visibility', vis(one && !calm()));
-    m.setLayoutProperty('route-arrows', 'visibility', vis(one && calm()));
-    m.setPaintProperty('route-casing', 'line-width', one ? 12 : 7);
-    m.setPaintProperty('route-line', 'line-width', one ? 7 : 3.5);
-    m.setPaintProperty('route-line', 'line-opacity', one ? 1 : .85);
-    m.setPaintProperty('route-line', 'line-dasharray', one ? null : [.01, 2.2]);
+    // One day: a bold route with glow, chevrons and the travelling light. All days: slimmer lines, one colour per day.
+    const r = one ? 14 : 11, vis = v => (v ? 'visible' : 'none'), w = one ? 0 : 1;
+    m.setLayoutProperty('route-glow', 'visibility', vis(one));
+    m.setLayoutProperty('route-core', 'visibility', vis(one));
+    m.setLayoutProperty('route-pulse', 'visibility', vis(one && !calm()));
+    m.setLayoutProperty('route-arrows', 'visibility', vis(one));
+    m.setPaintProperty('route-casing', 'line-width', RW.case[w]);
+    m.setPaintProperty('route-line', 'line-width', RW.line[w]);
+    m.setPaintProperty('route-ride', 'line-width', RW.line[w]);
+    m.setPaintProperty('route-pulse', 'line-width', RW.line[w]);
     m.setPaintProperty('stop-dot', 'circle-radius', r);
     m.setPaintProperty('stop-dot', 'circle-stroke-width', one ? 3 : 2.5);
     m.setPaintProperty('stop-shadow', 'circle-radius', r + (m.otTheme !== 'day' ? 3 : 1));

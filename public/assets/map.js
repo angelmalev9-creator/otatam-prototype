@@ -184,6 +184,117 @@
     }), { pixelRatio: 2, stretchX: [[18, 22]], stretchY: [[18, 22]] });
   }
 
+  /* ---------- street routes between stops ----------
+     Walking routes from the FOSSGIS OSRM server (OpenStreetMap data, free, no key). Its rules: at most one request
+     a second, no heavy use, a real referrer, credit on the map. So: one request per day of stops, queued a little
+     over a second apart, kept on this device for 30 days. If the browser can't reach the router, /api/search asks
+     it instead (and the CDN keeps the answer). Routes follow streets and footpaths, legs too long to walk included. */
+  const RT = 'https://routing.openstreetmap.de/routed-foot/route/v1/driving/';
+  const RT_LS = 'otatam_routes1', RT_KEEP = 80, RT_DAYS = 30;
+  const r5 = v => Math.round(Number(v) * 1e5) / 1e5;
+  const rtKey = pts => pts.map(p => r5(p[0]) + ',' + r5(p[1])).join(';');
+  const rtMem = new Map(), rtWait = new Map(), rtFail = new Map();
+  let rtDisk = null, rtLast = 0, rtQueue = Promise.resolve();
+  OT.ROUTE_CREDIT = () => `${OT.t('Routes')}: <a href="https://routing.openstreetmap.de/about.html" target="_blank" rel="noopener">FOSSGIS OSRM</a> · <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">${OT.t('Fix the map')}</a>`;
+  function disk() {
+    if (!rtDisk) { const d = OT.LS.get(RT_LS, null); rtDisk = d && typeof d === 'object' && !Array.isArray(d) ? d : {}; }
+    return rtDisk;
+  }
+  function keep(k, v) {
+    const d = disk(), byAge = () => Object.keys(d).sort((a, b) => (d[a].t || 0) - (d[b].t || 0));
+    d[k] = Object.assign({ t: Date.now() }, v);
+    const ks = byAge();
+    ks.slice(0, Math.max(0, ks.length - RT_KEEP)).forEach(x => delete d[x]);
+    if (!OT.LS.set(RT_LS, d)) { // storage full: keep the newer half
+      const all = byAge();
+      all.slice(0, Math.ceil(all.length / 2)).forEach(x => { if (x !== k) delete d[x]; });
+      OT.LS.set(RT_LS, d);
+    }
+  }
+  // Fewer points, same shape (Douglas–Peucker, about 1.5 m), rounded to about a metre.
+  function simplify(pts, tol = 1.4e-5) {
+    if (pts.length < 3) return pts.map(p => [r5(p[0]), r5(p[1])]);
+    const on = new Uint8Array(pts.length), t2 = tol * tol, stack = [[0, pts.length - 1]];
+    on[0] = on[pts.length - 1] = 1;
+    while (stack.length) {
+      const [a, b] = stack.pop(), [ax, ay] = pts[a], dx = pts[b][0] - ax, dy = pts[b][1] - ay, L = dx * dx + dy * dy;
+      let far = -1, fd = t2;
+      for (let i = a + 1; i < b; i++) {
+        const px = pts[i][0], py = pts[i][1];
+        const u = L ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / L)) : 0;
+        const ex = ax + u * dx - px, ey = ay + u * dy - py, d = ex * ex + ey * ey;
+        if (d > fd) { fd = d; far = i; }
+      }
+      if (far > 0) { on[far] = 1; stack.push([a, far], [far, b]); }
+    }
+    return pts.filter((_, i) => on[i]).map(p => [r5(p[0]), r5(p[1])]);
+  }
+  // The router draws the whole day as one line; cut it at each stop's point on the street, one piece per leg.
+  function split(d, n) {
+    const g = d && d.code === 'Ok' && d.routes && d.routes[0] && d.routes[0].geometry && d.routes[0].geometry.coordinates;
+    const wp = d && d.waypoints;
+    if (!Array.isArray(g) || g.length < 2 || !Array.isArray(wp) || wp.length !== n) return null;
+    const legs = [];
+    let from = 0;
+    for (let i = 1; i < n; i++) {
+      let at = g.length - 1;
+      if (i < n - 1) {
+        const [x, y] = wp[i].location;
+        let bd = Infinity;
+        for (let j = from; j < g.length; j++) {
+          const dd = (g[j][0] - x) ** 2 + (g[j][1] - y) ** 2;
+          if (dd < bd) { bd = dd; at = j; if (dd < 1e-12) break; }
+        }
+      }
+      const leg = simplify(g.slice(from, at + 1));
+      legs.push(leg.every(p => p[0] === leg[0][0] && p[1] === leg[0][1]) ? leg.slice(0, 1) : leg); // two stops on one street point
+      from = at;
+    }
+    return { legs, snap: wp.map(w => [r5(w.location[0]), r5(w.location[1])]) };
+  }
+  async function ask(url, ms) {
+    const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms);
+    try {
+      const r = await fetch(url, { signal: ctl.signal, credentials: url.startsWith('/') ? 'same-origin' : 'omit' });
+      const j = await r.json().catch(() => null);
+      return r.ok || (j && j.code) ? j : null; // "no route here" comes back as 400 with a code
+    } catch { return null; } finally { clearTimeout(timer); }
+  }
+  // What is known about the street route through these [lon, lat] points without asking: the route,
+  // null (there is none, or the router can't be reached just now) or undefined (not asked yet).
+  OT.routeKnown = function (pts) {
+    const k = rtKey(pts);
+    if (rtMem.has(k)) return rtMem.get(k);
+    if ((rtFail.get(k) || 0) > Date.now()) return null;
+    const v = disk()[k];
+    if (v && Array.isArray(v.legs) && Date.now() - (v.t || 0) < RT_DAYS * 864e5) { rtMem.set(k, v); return v; }
+    return undefined;
+  };
+  // Street route through the points: { legs: one line per pair of stops, snap: each stop's point on the street }, or null.
+  OT.route = function (pts) {
+    if (!Array.isArray(pts) || pts.length < 2 || pts.length > 25) return Promise.resolve(null);
+    const known = OT.routeKnown(pts);
+    if (known !== undefined) return Promise.resolve(known);
+    const k = rtKey(pts);
+    if (rtWait.has(k)) return rtWait.get(k);
+    const job = rtQueue.then(async () => {
+      const gap = rtLast + 1100 - Date.now();
+      if (gap > 0) await new Promise(r => setTimeout(r, gap));
+      rtLast = Date.now();
+      let d = await ask(RT + k + '?overview=full&geometries=geojson&alternatives=false', 12000);
+      if (!d) d = await ask('/api/search?type=route&c=' + encodeURIComponent(k), 15000);
+      const v = d && d.code === 'Ok' ? split(d, pts.length) : null;
+      if (v) { rtMem.set(k, v); keep(k, v); }
+      else if (d && d.code) rtMem.set(k, null); // the router answered: no route (an island, a stop off the network)
+      else rtFail.set(k, Date.now() + 120e3); // unreachable: try again in a couple of minutes
+      return v;
+    }).catch(() => null);
+    rtQueue = job;
+    rtWait.set(k, job);
+    job.then(() => rtWait.delete(k));
+    return job;
+  };
+
   // A map in the OTATAM style. North stays up; tilt comes only from the 3D button, so routes read the same way.
   OT.vmap = function (el, opts = {}) {
     const theme = OT.mapPrefs().theme;

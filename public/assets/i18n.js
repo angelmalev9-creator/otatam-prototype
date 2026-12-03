@@ -202,6 +202,8 @@ window.OT.BG = {
 "Day": "Ден",
 "Add a place": "Добави място",
 "Optimise route": "Оптимизирай маршрута",
+"Routes": "Маршрути",
+"Fix the map": "Поправи картата",
 "More": "Още",
 "More options for this day": "Още опции за този ден",
 "Open this day in Google Maps": "Отвори деня в Google Maps",
