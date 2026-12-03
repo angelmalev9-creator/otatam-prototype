@@ -3,7 +3,7 @@
    Labels follow the app language. Browsers without WebGL keep the plain OpenStreetMap map (Leaflet). */
 (function () {
   const OT = window.OT;
-  const VER = '5.6.0';
+  const VER = '5.24.0';
   const CDNS = [`https://unpkg.com/maplibre-gl@${VER}/dist/`, `https://cdn.jsdelivr.net/npm/maplibre-gl@${VER}/dist/`];
 
   /* ---------- loading the map engine (only when a map is first shown) ---------- */
