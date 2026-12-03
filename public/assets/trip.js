@@ -7,7 +7,7 @@
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
   let map = null, layer = null, rlayer = null, routeRedraw = 0, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
   // Vector map state: GL is null until we know whether this browser gets the branded map.
-  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0;
+  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0, glDraw = 0, glPins = [], glCard = null, glCardStop = null;
   const PHOTO_V = A.PHOTO_V; // photo-matching method version; stops checked with an older one are re-checked
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const okLL = s => s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
@@ -92,7 +92,7 @@
     if (pendingSave) flushSave();
     stopGps();
     if (map) { map.remove(); map = null; layer = null; markers.clear(); }
-    glReady = false; glPop = null; cancelAnimationFrame(glAnim);
+    glReady = false; glPop = null; glPins = []; glCard = null; cancelAnimationFrame(glAnim); cancelAnimationFrame(glDraw);
     aiOpen = false; root = null;
   };
 
@@ -964,11 +964,12 @@
   }
   const popHTML = (s, di, si) => `<b>${esc(s.name)}</b>${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.KIND[s.kind] || 'Sight'))}<div class="pop-actions"><button data-pop="${di}:${si}">${esc(t('Details'))}</button><a href="${esc(gdir(s))}" target="_blank" rel="noopener">${esc(t('Navigate'))}</a></div>`;
 
-  // Branded vector map: routes and numbered stops are map layers, so labels make room for each other.
+  // Bump-style map: round photo pins that pop in, street routes drawn as paths of dots that draw themselves in,
+  // a small light travelling the day's route, and a card that slides up when a stop is tapped.
   function drawGL(el) {
     if (!map || map.getContainer() !== el || glLang !== OT.lang) {
       if (map) map.remove();
-      glLang = OT.lang; glReady = false; glPop = null;
+      glLang = OT.lang; glReady = false; glPop = null; glPins.forEach(x => x.remove()); glPins = []; glCard = null;
       const m = map = OT.vmap(el, { center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 });
       m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
       m.addControl(mapButtons(), 'bottom-left');
@@ -993,7 +994,7 @@
         };
         box.querySelector('[data-mp="theme"]').onclick = () => {
           OT.setMapPrefs({ theme: OT.mapPrefs().theme === 'day' ? 'night' : 'day' });
-          if (map) { map.remove(); map = null; glReady = false; }
+          if (map) { map.remove(); map = null; glReady = false; glPins = []; glCard = null; }
           drawMap();
         };
         return box;
@@ -1001,126 +1002,235 @@
       onRemove() { if (box) box.remove(); box = null; }
     };
   }
+  const none = () => ({ type: 'FeatureCollection', features: [] });
   function glLayers(m) {
-    const night = m.otTheme !== 'day', none = { type: 'FeatureCollection', features: [] }, round = { 'line-cap': 'round', 'line-join': 'round' };
-    m.addSource('ot-route', { type: 'geojson', data: none, attribution: OT.ROUTE_CREDIT ? OT.ROUTE_CREDIT() : '' });
-    m.addSource('ot-trail', { type: 'geojson', data: none, lineMetrics: true });
-    m.addSource('ot-stops', { type: 'geojson', data: none });
-    // Routes follow the streets like a sat-nav: a soft glow (night) or shadow (day), a casing, the line in the day's
-    // colour with a lighter core, small chevrons for the direction, and a light that travels from the first stop to
-    // the last. Legs too long to walk are dashed; links from a stop to its street and routes still loading are dotted.
-    const M = v => ['==', ['get', 'm'], v], STREET = ['match', ['get', 'm'], ['walk', 'ride'], true, false];
-    m.addLayer({ id: 'route-glow', type: 'line', source: 'ot-route', filter: STREET, layout: round, paint: night
-      ? { 'line-color': ['get', 'c'], 'line-width': RW.glow, 'line-blur': RW.blur, 'line-opacity': .5 }
-      : { 'line-color': 'rgba(23,63,51,.3)', 'line-width': RW.glow, 'line-blur': RW.blur, 'line-translate': [0, 2] } });
-    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', filter: STREET, layout: round, paint: { 'line-color': night ? '#0a1913' : '#ffffff', 'line-width': RW.case[0] } });
-    m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', filter: STREET, layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': RW.line[0], 'line-opacity': ['match', ['get', 'm'], 'ride', .38, 1] } });
-    m.addLayer({ id: 'route-ride', type: 'line', source: 'ot-route', filter: M('ride'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': RW.line[0], 'line-dasharray': [1.8, 1.2] } });
-    m.addLayer({ id: 'route-core', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': '#ffffff', 'line-width': RW.core, 'line-opacity': night ? .2 : .26, 'line-blur': .6 } });
+    m.addSource('ot-route', { type: 'geojson', data: none(), attribution: OT.ROUTE_CREDIT ? OT.ROUTE_CREDIT() : '' });
+    m.addSource('ot-stops', { type: 'geojson', data: none() });
+    m.addSource('ot-comet', { type: 'geojson', data: none() });
+    const round = { 'line-cap': 'round', 'line-join': 'round' }, M = v => ['==', ['get', 'm'], v];
+    // Walking legs along the streets: a soft glow under a path of dots, each dot ringed in white (ring and dot widths
+    // keep one ratio at every zoom so they stay aligned). Legs too long to walk: dashes. Links from a stop to its
+    // street and routes still loading: small dots.
+    m.addLayer({ id: 'route-glow', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['walk', 'ride'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.glow[0], 'line-blur': 6, 'line-opacity': .22 } });
+    m.addLayer({ id: 'route-ring', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': '#ffffff', 'line-width': BW.ring[0], 'line-dasharray': [0, 1.5] } });
+    m.addLayer({ id: 'route-dots', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.dot[0], 'line-dasharray': [0, 2.4] } });
+    m.addLayer({ id: 'route-ride', type: 'line', source: 'ot-route', filter: M('ride'), layout: { 'line-cap': 'butt', 'line-join': 'round' }, paint: { 'line-color': ['get', 'c'], 'line-width': BW.dot[0], 'line-opacity': .75, 'line-dasharray': [1.6, 1.2] } });
     m.addLayer({ id: 'route-link', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['link', 'wait'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'm'], 'link', 2.6, 3.4], 'line-opacity': ['match', ['get', 'm'], 'link', .95, .7], 'line-dasharray': [0, 2] } });
-    m.addLayer({ id: 'route-pulse', type: 'line', source: 'ot-trail', layout: Object.assign({ visibility: 'none' }, round), paint: { 'line-width': RW.line[0], 'line-blur': .5, 'line-gradient': pulse(-1) } });
-    m.addLayer({ id: 'route-arrows', type: 'symbol', source: 'ot-route', filter: STREET, layout: { 'symbol-placement': 'line', 'symbol-spacing': 110, 'icon-image': 'ot-arrow', 'icon-size': RW.arrow, 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-keep-upright': false, visibility: 'none' }, paint: { 'icon-opacity': .9 } });
-    m.addLayer({ id: 'stop-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 23, 'circle-color': ['get', 'c'], 'circle-opacity': .3 } });
-    m.addLayer({ id: 'stop-shadow', type: 'circle', source: 'ot-stops', paint: night
-      ? { 'circle-radius': 17, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .6 }
-      : { 'circle-radius': 15, 'circle-color': 'rgba(23,63,51,.45)', 'circle-blur': .8, 'circle-translate': [0, 3] } });
-    m.addLayer({ id: 'stop-dot', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 14, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
-    m.addLayer({ id: 'stop-num', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#fff' } });
-    m.addLayer({ id: 'stop-hit', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 22, 'circle-color': '#000', 'circle-opacity': 0 } });
-    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.9, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
+    m.addLayer({ id: 'comet-glow', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 15, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .55 } });
+    m.addLayer({ id: 'comet', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 5.5, 'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3 } });
+    // Names in pills that move or hide so they never overlap (the round pins themselves are HTML, above the map).
+    const night = m.otTheme !== 'day';
+    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 2.8, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
     if (OT.mapPrefs().d3) m.setLayoutProperty('building-3d', 'visibility', 'visible');
-    const open = e => {
+    m.on('click', 'stop-label', e => {
       const p = e.features && e.features[0] && e.features[0].properties;
-      if (!p) return;
-      const di = Number(p.di), si = Number(p.si), s = T.days[di] && T.days[di].stops[si];
-      if (!s) return;
-      if (glPop) glPop.remove();
-      glPop = new maplibregl.Popup({ offset: 18, maxWidth: '260px', focusAfterOpen: false }).setLngLat([Number(s.lon), Number(s.lat)]).setHTML(popHTML(s, di, si)).addTo(m);
-      const b = glPop.getElement().querySelector('[data-pop]');
-      if (b) b.onclick = () => openPlace(di, si);
-      highlight(s.id, false);
-    };
-    let last = 0;
-    ['stop-hit', 'stop-label'].forEach(id => {
-      m.on('click', id, e => { if (e.originalEvent && e.originalEvent.timeStamp === last) return; last = e.originalEvent && e.originalEvent.timeStamp; open(e); });
-      m.on('mouseenter', id, () => { m.getCanvas().style.cursor = 'pointer'; });
-      m.on('mouseleave', id, () => { m.getCanvas().style.cursor = ''; });
+      if (e.originalEvent) e.originalEvent.otStop = true;
+      if (p) openCard(Number(p.di), Number(p.si));
     });
+    m.on('mouseenter', 'stop-label', () => { m.getCanvas().style.cursor = 'pointer'; });
+    m.on('mouseleave', 'stop-label', () => { m.getCanvas().style.cursor = ''; });
+    m.on('click', e => { if (!(e.originalEvent && e.originalEvent.otStop)) closeCard(); });
   }
-  // Route widths by zoom: one day (index 0) is bold, all days (index 1) are slimmer so the colours sit side by side.
-  const ZW = pairs => ['interpolate', ['exponential', 1.5], ['zoom'], ...pairs.flat()];
-  const RW = {
-    line: [ZW([[10, 2.4], [13, 4], [15, 6], [17, 9], [19, 14]]), ZW([[10, 1.7], [13, 2.6], [15, 3.6], [17, 5.4], [19, 8.4]])],
-    case: [ZW([[10, 4.6], [13, 6.8], [15, 9.4], [17, 13.2], [19, 19.5]]), ZW([[10, 3.3], [13, 4.6], [15, 6], [17, 8.2], [19, 12.4]])],
-    core: ZW([[10, .7], [13, 1.1], [15, 1.6], [17, 2.4], [19, 3.8]]),
-    glow: ZW([[10, 9], [13, 13], [15, 18], [17, 26], [19, 38]]),
-    blur: ZW([[10, 5], [13, 7], [15, 9], [17, 13], [19, 18]]),
-    arrow: ['interpolate', ['linear'], ['zoom'], 10, .34, 13, .48, 15, .66, 17, .98, 19, 1.45]
-  };
-  // The travelling light: a soft tail that brightens to a crisp head at k (0 = first stop, 1 = last stop).
-  function pulse(k) {
-    const tail = .16, head = .012, peak = .78, a = x => (x >= k - tail && x <= k ? peak * (x - k + tail) / tail : x > k && x < k + head ? peak * (1 - (x - k) / head) : 0);
-    const xs = [...new Set([0, 1, k - tail, k, k + head].filter(x => x >= 0 && x <= 1).map(x => Math.round(x * 1e4) / 1e4))].sort((p, q) => p - q);
-    return ['interpolate', ['linear'], ['line-progress'], ...xs.flatMap(x => [x, `rgba(255,255,255,${Math.max(0, a(x)).toFixed(3)})`])];
+
+  // Route widths by zoom: one day (index 0) is bold, all days (index 1) slimmer. Ring = dot × 1.6.
+  const ZW = (pairs, k = 1) => ['interpolate', ['exponential', 1.5], ['zoom'], ...pairs.flatMap(([z, w]) => [z, Math.round(w * k * 100) / 100])];
+  const DOT = [[10, 2.6], [13, 3.6], [15, 5], [17, 7], [19, 10]];
+  const BW = { dot: [ZW(DOT), ZW(DOT, .75)], ring: [ZW(DOT, 1.6), ZW(DOT, 1.2)], glow: [ZW(DOT, 2.6), ZW(DOT, 1.8)] };
+  // Street routes for the days on the map (routeData: legs along streets, links, straight dotted lines while
+  // loading). They draw themselves in when the day changes; a route that arrives later just appears.
+  let glSegs = [], glTrails = [];
+  function setRoutes(frac) {
+    const f = Math.max(0, Math.min(1, frac));
+    map.getSource('ot-route').setData({ type: 'FeatureCollection', features: f >= 1 ? glSegs : glSegs.map(x => ({ ...x, geometry: { type: 'LineString', coordinates: x.geometry.coordinates.slice(0, Math.max(2, Math.ceil(x.geometry.coordinates.length * f))) } })) });
   }
-  function glAnimate() {
-    cancelAnimationFrame(glAnim); glAnim = 0;
-    const m = map;
-    if (!GL || !m || !glReady || calm()) return;
-    const one = mapFilter !== 'all', r = one ? 14 : 11;
-    if (!one && !glHl) return;
-    let last = 0;
-    const t0 = performance.now(), LOOP = 4200;
-    const tick = now => {
-      if (map !== m || !glReady) return;
-      glAnim = requestAnimationFrame(tick);
-      if (now - last < 40 || document.hidden || !m.getContainer().clientWidth) return;
-      last = now;
-      // The light crosses the day in about three seconds, then rests a moment before starting again.
-      if (one) m.setPaintProperty('route-pulse', 'line-gradient', pulse(-.04 + 1.3 * (((now - t0) % LOOP) / LOOP)));
-      if (glHl) { const k = (now % 1600) / 1600; m.setPaintProperty('stop-hl', 'circle-radius', r + 4 + 14 * k); m.setPaintProperty('stop-hl', 'circle-opacity', .5 * (1 - k)); }
-    };
-    glAnim = requestAnimationFrame(tick);
-  }
-  // Route lines only (also when a street route arrives later); the camera stays where it is.
-  function glRoutes() {
+  function glRoutes(frac = 1) {
     const m = map;
     if (!m || !glReady) return;
     const R = routeData(mapFilter !== 'all');
-    m.getSource('ot-route').setData({ type: 'FeatureCollection', features: R.segs });
-    m.getSource('ot-trail').setData({ type: 'FeatureCollection', features: R.trails });
+    glSegs = R.segs; glTrails = R.trails;
+    setRoutes(frac);
     askRoutes(R.ask);
+    glAnimate();
   }
   function glUpdate(animate) {
-    const m = map, one = mapFilter !== 'all', pts = [];
+    const m = map, one = mapFilter !== 'all', pts = [], w = one ? 0 : 1;
     T.days.forEach((d, di) => {
       if (one && mapFilter !== String(di)) return;
-      const c = A.dayColor(di), ok = d.stops.map((s, si) => ({ s, si })).filter(x => okLL(x.s));
-      ok.forEach(({ s, si }) => pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }));
+      const c = A.dayColor(di);
+      d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
     });
-    glRoutes();
     m.getSource('ot-stops').setData({ type: 'FeatureCollection', features: pts });
-    // One day: a bold route with glow, chevrons and the travelling light. All days: slimmer lines, one colour per day.
-    const r = one ? 14 : 11, vis = v => (v ? 'visible' : 'none'), w = one ? 0 : 1;
-    m.setLayoutProperty('route-glow', 'visibility', vis(one));
-    m.setLayoutProperty('route-core', 'visibility', vis(one));
-    m.setLayoutProperty('route-pulse', 'visibility', vis(one && !calm()));
-    m.setLayoutProperty('route-arrows', 'visibility', vis(one));
-    m.setPaintProperty('route-casing', 'line-width', RW.case[w]);
-    m.setPaintProperty('route-line', 'line-width', RW.line[w]);
-    m.setPaintProperty('route-ride', 'line-width', RW.line[w]);
-    m.setPaintProperty('route-pulse', 'line-width', RW.line[w]);
-    m.setPaintProperty('stop-dot', 'circle-radius', r);
-    m.setPaintProperty('stop-dot', 'circle-stroke-width', one ? 3 : 2.5);
-    m.setPaintProperty('stop-shadow', 'circle-radius', r + (m.otTheme !== 'day' ? 3 : 1));
-    m.setPaintProperty('stop-hl', 'circle-radius', r + 9);
-    m.setPaintProperty('stop-hl', 'circle-opacity', .3);
-    m.setLayoutProperty('stop-num', 'text-size', one ? 13 : 11);
+    m.setPaintProperty('route-ring', 'line-width', BW.ring[w]);
+    m.setPaintProperty('route-dots', 'line-width', BW.dot[w]);
+    m.setPaintProperty('route-ride', 'line-width', BW.dot[w]);
+    m.setPaintProperty('route-glow', 'line-width', BW.glow[w]);
+    m.setLayoutProperty('stop-label', 'text-radial-offset', one ? 2.8 : 1.9);
     m.setLayerZoomRange('stop-label', one ? 0 : 14.5, 24);
-    m.setFilter('stop-hl', ['==', ['get', 'id'], glHl || '']);
-    if (glPop) { glPop.remove(); glPop = null; }
+    makePins(one);
+    closeCard(true);
+    cancelAnimationFrame(glDraw);
+    if (animate && !calm()) {
+      glRoutes(0);
+      const t0 = performance.now();
+      const step = now => { if (map !== m) return; const k = Math.min(1, (now - t0) / 700); setRoutes(1 - Math.pow(1 - k, 3)); if (k < 1) glDraw = requestAnimationFrame(step); };
+      glDraw = requestAnimationFrame(step);
+    } else glRoutes(1);
     fitMap(animate);
-    glAnimate();
+  }
+  // Round pins: the place's photo (or its icon) in a white ring of the day's colour, with its number.
+  function makePins(one) {
+    glPins.forEach(x => x.remove()); glPins = [];
+    let i = 0;
+    T.days.forEach((d, di) => {
+      if (one && mapFilter !== String(di)) return;
+      const c = A.dayColor(di);
+      d.stops.forEach((s, si) => {
+        if (!okLL(s)) return;
+        const el = document.createElement('div'), img = one ? A.shownImage(s) : null, kind = A.KIND[s.kind] ? s.kind : 'sight';
+        el.className = 'bp' + (one ? '' : ' sm') + (glHl === s.id ? ' hl' : '');
+        el.dataset.id = s.id;
+        el.style.setProperty('--c', c); el.style.setProperty('--i', String(Math.min(i++, 30)));
+        el.innerHTML = `<button type="button" class="bp-pin" aria-label="${esc(`${si + 1}. ${s.name}`)}">${img ? `<img src="${esc(OT.thumb(img, 160))}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="bp-ic">${one ? I(kind) : ''}</span><b>${si + 1}</b></button>`;
+        el.firstChild.onclick = e => { e.stopPropagation(); openCard(di, si); };
+        glPins.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([Number(s.lon), Number(s.lat)]).addTo(map));
+      });
+    });
+  }
+
+  // The travelling light: a small dot gliding along the day's street route (not while it loads, not with reduced motion).
+  function glAnimate() {
+    cancelAnimationFrame(glAnim); glAnim = 0;
+    const m = map;
+    if (!GL || !m || !glReady) return;
+    const src = m.getSource('ot-comet');
+    const tr = mapFilter !== 'all' && glTrails[0];
+    if (!tr || calm()) { src.setData(none()); return; }
+    const path = tr.geometry.coordinates, c = tr.properties.c, cum = [0];
+    for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + OT.km(path[i - 1][1], path[i - 1][0], path[i][1], path[i][0]));
+    const total = cum[cum.length - 1] || 1, period = Math.max(5000, Math.min(14000, total * 1100));
+    let last = 0;
+    const tick = now => {
+      if (map !== m || !glReady) return;
+      glAnim = requestAnimationFrame(tick);
+      if (now - last < 33 || document.hidden || !m.getContainer().clientWidth) return;
+      last = now;
+      const dist = ((now % period) / period) * total;
+      let j = 1; while (j < cum.length - 1 && cum[j] < dist) j++;
+      const k = (dist - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1), a = path[j - 1], b = path[j];
+      src.setData({ type: 'Feature', properties: { c }, geometry: { type: 'Point', coordinates: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] } });
+    };
+    glAnim = requestAnimationFrame(tick);
+  }
+
+  /* ----- the stop card ----- */
+  const SWAP_CHIPS = [['quiet', 'More secluded'], ['local', 'More local'], ['cheap', 'Cheaper'], ['near', 'Closer'], ['romantic', 'Romantic'], ['kids', 'For kids'], ['view', 'With a view'], ['indoor', 'Indoors'], ['famous', 'Better known']];
+  function closeCard(now) {
+    if (!glCard) return;
+    const c = glCard; glCard = null; glCardStop = null;
+    c.classList.remove('open');
+    setTimeout(() => c.remove(), now === true ? 0 : 260);
+  }
+  function openCard(di, si) {
+    const s = T.days[di] && T.days[di].stops[si];
+    if (!s || !map || !GL) return;
+    const box = map.getContainer(), c = A.dayColor(di), kind = A.KIND[s.kind] ? s.kind : 'sight', img = A.shownImage(s);
+    const when = schedule(T.days[di], di).get(s.id), date = dayDate(di), hrs = s.hours ? hoursOn(s.hours, date) : null;
+    const prev = T.days[di].stops[si - 1], leg = prev && okLL(prev) && okLL(s) ? legInfo(prev, s) : null;
+    const meta = [t(A.KIND[kind] || 'Sight'), s.cuisine ? cuisineLabel(s.cuisine) : '', hrs && hrs.closed ? t('Closed on this day') : hrs && hrs.open ? hrs.open : '', leg ? (leg.mode === 'walking' ? t('~{m} min walk', { m: leg.min }) : t('~{m} min by transit', { m: leg.min })) : ''].filter(Boolean);
+    const n = T.days[di].stops.length;
+    let card = glCard;
+    if (!card) { card = document.createElement('div'); card.className = 'mcard'; card.setAttribute('role', 'dialog'); box.appendChild(card); }
+    glCard = card; glCardStop = s.id;
+    card.style.setProperty('--c', c);
+    card.setAttribute('aria-label', s.name);
+    card.innerHTML = `<div class="mcard-ph k-${kind}">${img ? `<img src="${esc(OT.thumb(img, 500))}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${I(kind)}</div>
+      <div class="mcard-b">
+        <div class="mcard-top"><span class="mcard-n">${si + 1}</span><span class="mcard-day">${esc(t('Day {n}', { n: di + 1 }))}${when != null ? ' · ≈' + clockOf(when) : ''}</span><span class="spacer"></span>
+          <button type="button" class="mcard-x" data-mc="prev" ${si ? '' : 'disabled'} aria-label="${esc(t('Previous stop'))}">‹</button><button type="button" class="mcard-x" data-mc="next" ${si < n - 1 ? '' : 'disabled'} aria-label="${esc(t('Next stop'))}">›</button><button type="button" class="mcard-x" data-mc="close" aria-label="${esc(t('Close'))}">${I('x')}</button></div>
+        <h3>${esc(s.name)}</h3>
+        ${s.why || s.summary ? `<p class="mcard-why">${esc(s.why || s.summary)}</p>` : ''}
+        <p class="mcard-meta">${meta.map(esc).join(' · ')}${hrs && hrs.closed ? '' : ''}</p>
+        <div class="mcard-acts"><button type="button" class="btn btn-line btn-sm" data-mc="details">${I('info')}${esc(t('Details'))}</button><a class="btn btn-line btn-sm" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${readOnly ? '' : `<button type="button" class="btn btn-go btn-sm" data-mc="swap">${I('spark')}${esc(t('Swap'))}</button>`}</div>
+        ${readOnly ? '' : `<form class="mcard-swap" hidden>
+          <label class="small"><b>${esc(t('What would you prefer instead?'))}</b><input class="input" name="prefs" maxlength="200" placeholder="${esc(t('e.g. a quiet place with a garden'))}"></label>
+          <div class="mcard-chips">${SWAP_CHIPS.map(([k, l]) => `<button type="button" aria-pressed="false" data-chip="${k}">${esc(t(l))}</button>`).join('')}</div>
+          <button class="btn btn-go btn-sm" type="submit">${I('spark')}${esc(t('Pick a new one'))}</button>
+          <p class="small muted mcard-note">${esc(t('OTATAM picks from real places nearby. Counts as one AI edit.'))}</p>
+        </form>`}
+      </div>`;
+    requestAnimationFrame(() => card.classList.add('open'));
+    card.onclick = e => {
+      const b = e.target.closest('[data-mc],[data-chip]');
+      if (!b) return;
+      if (b.dataset.chip) { b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); return; }
+      const a = b.dataset.mc;
+      if (a === 'close') closeCard();
+      else if (a === 'prev' && si > 0) openCard(di, si - 1);
+      else if (a === 'next' && si < n - 1) openCard(di, si + 1);
+      else if (a === 'details') openPlace(di, si);
+      else if (a === 'swap') { const f = card.querySelector('.mcard-swap'); f.hidden = !f.hidden; if (!f.hidden) f.querySelector('input').focus(); }
+    };
+    const form = card.querySelector('.mcard-swap');
+    if (form) form.onsubmit = e => {
+      e.preventDefault();
+      const chips = [...form.querySelectorAll('[data-chip][aria-pressed="true"]')].map(x => x.dataset.chip);
+      swapStop(di, si, { prefs: form.prefs.value, chips, button: form.querySelector('[type="submit"]') });
+    };
+    highlight(s.id, false);
+    // Bring the stop into view above the card.
+    const h = card.offsetHeight || 220;
+    map.easeTo({ center: [Number(s.lon), Number(s.lat)], offset: [0, -Math.round(Math.min(h, box.clientHeight * .6) / 2)], zoom: Math.max(map.getZoom(), 14.5), duration: calm() ? 0 : 650 });
+  }
+
+  /* ----- swap a stop for another real place the AI picks ----- */
+  const swapTried = new Map();
+  async function swapStop(di, si, { prefs = '', chips = [], button } = {}) {
+    const old = T.days[di] && T.days[di].stops[si];
+    if (!old || readOnly) return;
+    const key = old.id, tried = swapTried.get(key) || [old.name];
+    const label = button && button.innerHTML;
+    if (button) { button.disabled = true; button.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> ${esc(t('OTATAM is choosing…'))}`; }
+    const compact = { destination: { name: T.destination.name, lat: T.destination.lat, lon: T.destination.lon, countryCode: T.destination.countryCode }, startDate: T.startDate, days: T.days.map(d => ({ stops: d.stops.map(x => ({ name: x.name, lat: x.lat, lon: x.lon, role: x.role, kind: x.kind, slot: x.slot, minutes: x.minutes, romantic: !!x.romantic })) })) };
+    try {
+      const r = await OT.api('/api/ai?action=swap', { method: 'POST', body: { trip: compact, day: di, stop: si, prefs, chips, exclude: tried, lang: OT.lang }, timeout: 70000 });
+      if (OT.usage && r.usage) OT.usage.edit = r.usage.used;
+      if (!r.stop) { OT.toast(r.reply || t('I couldn’t find another real place of this kind nearby.'), { bad: true }); return; }
+      const fresh = { ...r.stop, id: OT.uid('s'), added: 'swap', note: old.note || '' };
+      swapTried.set(fresh.id, [...tried, fresh.name]);
+      mutate(tr => { const d = tr.days[di]; const i = d.stops.findIndex(x => x.id === key); if (i >= 0) d.stops.splice(i, 1, fresh); });
+      OT.toast(r.reply || t('Swapped for {x}', { x: fresh.name }), { action: t('Undo'), onAction: () => mutate(tr => { const d = tr.days[di]; const i = d.stops.findIndex(x => x.id === fresh.id); if (i >= 0) d.stops.splice(i, 1, old); }) });
+      // Show the new stop's card on the map (once the map has redrawn).
+      if (GL && map) setTimeout(() => { const f = findStop(fresh.id); if (f) { const pin = glPins.find(x => x.getElement().dataset.id === fresh.id); if (pin) pin.getElement().classList.add('new'); openCard(f.di, f.si); } }, 120);
+    } catch (e) {
+      if (e.code === 'QUOTA') {
+        const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
+        const msg = OT.user ? t('You’ve used all plan edits included this period.') : noAccounts ? t('You’ve made today’s free edits on this device. You can ask again tomorrow.') : t('You’ve used today’s free edits. Create a free account for 25 edits every month.');
+        if (OT.user) A.upgrade(msg); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); } else OT.toast(msg, { bad: true });
+      } else OT.toast(e.message || t('Something went wrong. Please try again.'), { bad: true });
+    } finally {
+      if (button && button.isConnected) { button.disabled = false; button.innerHTML = label; }
+    }
+  }
+  // From the plan list (or a phone without the map open): the same swap in a small sheet.
+  function swapSheet(di, si) {
+    const s = T.days[di] && T.days[di].stops[si];
+    if (!s) return;
+    const m = OT.modal(`<h2>${esc(t('Swap {x}', { x: s.name }))}</h2>
+      <form class="mcard-swap stack" style="gap:12px">
+        <label class="small"><b>${esc(t('What would you prefer instead?'))}</b><input class="input" name="prefs" maxlength="200" placeholder="${esc(t('e.g. a quiet place with a garden'))}"></label>
+        <div class="mcard-chips">${SWAP_CHIPS.map(([k, l]) => `<button type="button" aria-pressed="false" data-chip="${k}">${esc(t(l))}</button>`).join('')}</div>
+        <button class="btn btn-go" type="submit">${I('spark')}${esc(t('Pick a new one'))}</button>
+        <p class="small muted" style="margin:0">${esc(t('OTATAM picks from real places nearby. Counts as one AI edit.'))}</p>
+      </form>`, { label: t('Swap') });
+    const f = m.el.querySelector('form');
+    f.onclick = e => { const b = e.target.closest('[data-chip]'); if (b) b.setAttribute('aria-pressed', String(b.getAttribute('aria-pressed') !== 'true')); };
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const chips = [...f.querySelectorAll('[data-chip][aria-pressed="true"]')].map(x => x.dataset.chip);
+      await swapStop(di, si, { prefs: f.prefs.value, chips, button: f.querySelector('[type="submit"]') });
+      if (!T.days[di] || !T.days[di].stops.some(x => x.id === s.id)) m.close();
+    };
+    setTimeout(() => f.prefs.focus(), 50);
   }
   function stopBounds() {
     let w = 180, so = 90, e = -180, n = -90, any = false;
@@ -1174,8 +1284,7 @@
     if (GL) {
       glHl = id;
       if (map && glReady) {
-        map.setFilter('stop-hl', ['==', ['get', 'id'], id]);
-        glAnimate();
+        glPins.forEach(x => { const e = x.getElement(); e.classList.toggle('hl', e.dataset.id === id); });
         if (pan && !switched && f0 && okLL(f0.s)) map.easeTo({ center: [Number(f0.s.lon), Number(f0.s.lat)], duration: 500 });
       }
       return;
@@ -1458,6 +1567,7 @@
     sheet(s.name, [
       { icon: 'info', label: t('Details'), run: () => openPlace(di, si) },
       { icon: 'note', label: s.note ? t('Edit note') : t('Add a note'), run: () => editNote(di, si) },
+      !readOnly && { icon: 'spark', label: t('Swap for another place'), run: () => swapSheet(di, si) },
       (si > 0 || di > 0) && { icon: 'up', label: t('Move up'), run: () => moveStep(di, si, -1) },
       (si < T.days[di].stops.length - 1 || di < T.days.length - 1) && { icon: 'down', label: t('Move down'), run: () => moveStep(di, si, 1) },
       T.days.length > 1 && { icon: 'calendar', label: t('Move to another day'), run: () => moveToDay(di, si) },

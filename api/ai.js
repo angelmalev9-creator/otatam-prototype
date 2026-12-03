@@ -340,6 +340,94 @@ async function edit(req, res, user) {
   return send(res, 200, { reply: String(out.reply || '').slice(0, 600), changed: true, days, dropped, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
 }
 
+/* ---------------- Swap one stop ---------------- */
+// "Swap this stop": the traveller says what they would prefer (their own words and/or quick choices).
+// OTATAM gathers real places of the same type around that point of the day — restaurants, cafés, bars,
+// shops and viewpoints from OpenStreetMap, sights from Wikipedia — and the AI picks the one that fits
+// best. The AI can only choose from that list, so the new stop is always a real place.
+const SWAP_PREFS = {
+  quiet: 'quieter, fewer crowds, more secluded', local: 'more local and authentic, where locals go', cheap: 'cheaper, good value',
+  near: 'closer to the rest of the day', romantic: 'romantic, for a couple', kids: 'good with children', view: 'with a view',
+  indoor: 'indoors (weather)', famous: 'better known, a classic', different: 'something different from the current place'
+};
+const ROLE_CATS = { lunch: ['restaurant'], dinner: ['restaurant'], breakfast: ['cafe', 'pastry'], coffee: ['cafe', 'pastry'], shopping: ['souvenir', 'market'], sunset: ['viewpoint'], evening: ['bar'] };
+const swapSchema = {
+  type: 'object', additionalProperties: false, required: ['pick', 'why', 'tip', 'reply'],
+  properties: { pick: { type: 'integer' }, why: { type: 'string' }, tip: { type: 'string' }, reply: { type: 'string' } }
+};
+const okLL = s => s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
+
+async function swap(req, res, user) {
+  const places = require('./_lib/places');
+  const b = body(req);
+  const lang = b.lang === 'bg' ? 'bg' : 'en';
+  const trip = b.trip, di = Number(b.day), si = Number(b.stop);
+  const day = trip && Array.isArray(trip.days) && trip.days[di];
+  const cur = day && Array.isArray(day.stops) && day.stops[si];
+  if (!cur || !okLL(cur) || !trip.destination) return fail(res, 400, 'BAD_INPUT', 'Missing trip or stop.');
+  const dest = { name: String(trip.destination.name || '').slice(0, 80), lat: Number(trip.destination.lat), lon: Number(trip.destination.lon), countryCode: String(trip.destination.countryCode || '').toUpperCase() };
+  const prefText = String(b.prefs || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  const chips = [...new Set((Array.isArray(b.chips) ? b.chips : []).filter(k => SWAP_PREFS[k]))].slice(0, 5);
+  const exclude = (Array.isArray(b.exclude) ? b.exclude : []).map(x => String(x).toLowerCase().slice(0, 120)).slice(0, 30);
+  const quota = await plans.check(user, req, 'edit');
+  if (!quota.ok) return fail(res, 429, 'QUOTA', 'Edit limit reached for this period.', { tier: quota.tier, limit: quota.limit });
+
+  const role = ai.ROLES.includes(cur.role) ? cur.role : 'visit';
+  const c = { lat: Number(cur.lat), lon: Number(cur.lon) };
+  const near = chips.includes('near');
+  const used = new Set([...trip.days.flatMap(d => (d.stops || []).map(x => String(x.name || '').toLowerCase())), ...exclude]);
+  const date = trip.startDate ? new Date(Date.parse(trip.startDate + 'T12:00:00Z') + di * 86400000).toISOString().slice(0, 10) : null;
+
+  // Real candidates of the same type around this stop.
+  let cands = [];
+  try {
+    if (ROLE_CATS[role]) {
+      const maxKm = near ? 0.9 : (FILL[role] ? FILL[role].maxKm : 2) * 1.2;
+      cands = (await places.nearby(ROLE_CATS[role], c, { used, maxKm }))
+        .filter(p => !places.CHAINS.test(p.name))
+        .filter(p => !(date && p.hours && (places.hoursOn(p.hours, date) || {}).closed))
+        .map(p => ({ ...p, kind: p.kind || ROLE_KIND[role] }));
+    } else {
+      const list = await geo.wikiNearby(c, near ? 1.5 : 3.5, 50);
+      cands = list.filter(p => !used.has(String(p.name).toLowerCase()) && geo.km(c.lat, c.lon, p.lat, p.lon) > 0.03)
+        .map(p => ({ ...p, km: geo.km(c.lat, c.lon, p.lat, p.lon) }));
+    }
+  } catch (e) { console.error('[ai.swap] candidates:', e.message); }
+  cands = cands.filter(okLL).sort((x, y) => x.km - y.km).slice(0, 18);
+  if (!cands.length) {
+    return send(res, 200, { stop: null, reply: lang === 'bg' ? 'Не намерих друго истинско място от този вид наблизо. Опитай с други предпочитания.' : 'I couldn’t find another real place of this kind nearby. Try other preferences.' });
+  }
+
+  // The AI chooses from the numbered list.
+  const others = day.stops.map((x, i) => `${i + 1}. ${x.name} (${x.role || x.kind || 'visit'})${i === si ? '  ← to replace' : ''}`).join('\n');
+  const listTxt = cands.map((p, i) => `${i}. ${p.name} — ${p.km.toFixed(1)} km from the current stop; ${[p.kind, p.cuisine, p.summary, p.hours && date ? (places.hoursOn(p.hours, date) || {}).open : '', p.website ? 'has a website' : '', p.wikidata ? 'documented on Wikidata' : ''].filter(Boolean).join('; ')}`).join('\n');
+  const wants = [...chips.map(k => SWAP_PREFS[k]), prefText].filter(Boolean).join('; ') || 'a good alternative of the same kind';
+  const system = `You are OTATAM's travel planner. Replace one stop of a day plan with the single best place from a numbered list of real places. Choose only from the list. Respect what the traveller prefers; otherwise keep the day's flow (similar distance, same purpose: a meal stays a meal). Never invent facts that are not in the list (no prices, ratings, awards or opening hours). Write "why" (one sentence, why it fits what they asked) and "tip" (one short practical tip) and "reply" (one short friendly sentence) in ${lang === 'bg' ? 'Bulgarian' : 'English'}.`;
+  const prompt = `Destination: ${dest.name}${date ? `, day ${di + 1} (${date})` : `, day ${di + 1}`}.\nThe day:\n${others}\n\nStop to replace: ${cur.name} — purpose: ${role}${cur.kind ? `, kind: ${cur.kind}` : ''}.\nThe traveller prefers: ${wants}.\n\nReal places to choose from:\n${listTxt}\n\nReturn JSON with "pick" = the number of the chosen place.`;
+  let pick = null, why = '', tip = '', reply = '';
+  try {
+    const out = await ai.chatJSON(req, { system, user: prompt, schema: swapSchema, name: 'stop_swap', maxTokens: 700, temperature: 0.4, timeout: 25000, model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
+    if (out && Number.isInteger(out.pick) && cands[out.pick]) { pick = cands[out.pick]; why = String(out.why || ''); tip = String(out.tip || ''); reply = String(out.reply || ''); }
+  } catch (e) { console.error('[ai.swap] AI failed:', e.message); }
+  if (!pick) {
+    // Without the AI: closest well-documented place (or the best known one when asked for a classic).
+    const famous = chips.includes('famous');
+    pick = cands.slice().sort((x, y) => famous ? ((y.views || 0) - (x.views || 0)) : (x.km - (x.website ? 0.3 : 0) - (x.wikidata ? 0.4 : 0)) - (y.km - (y.website ? 0.3 : 0) - (y.wikidata ? 0.4 : 0)))[0];
+    why = pick.summary || '';
+  }
+
+  const s = cleanStop({
+    ...pick, id: rid('s'), role, slot: cur.slot, minutes: cur.minutes, romantic: chips.includes('romantic') || !!cur.romantic,
+    why: why || pick.summary || '', tip, verified: pick.wiki ? 'wikipedia' : 'osm', q: `${pick.name}, ${dest.name}`,
+    kind: pick.kind || cur.kind
+  }, si, lang);
+  try { await places.details([s]); } catch {}
+  await geo.enrichImages([s], { budgetMs: 8000 });
+  await plans.commit(quota, 'edit');
+  track('ai_swap', { user, props: { dest: dest.name, role, chips: chips.join(','), ai: !!reply } });
+  return send(res, 200, { stop: s, reply: reply.slice(0, 300), usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return fail(res, 405, 'METHOD', 'POST only');
   if (!sameOrigin(req)) return fail(res, 403, 'ORIGIN', 'Cross-site request blocked');
@@ -348,6 +436,7 @@ module.exports = async function handler(req, res) {
     const action = q(req, 'action') || 'generate';
     if (action === 'generate') return await generate(req, res, user);
     if (action === 'edit') return await edit(req, res, user);
+    if (action === 'swap') return await swap(req, res, user);
     return fail(res, 404, 'UNKNOWN', 'Unknown action');
   } catch (e) {
     return fail(res, 500, 'SERVER', 'Something went wrong. Please try again.');
