@@ -94,13 +94,13 @@ async function weather(lat, lon, start, days) {
   const jobs = [];
   if (startISO <= horizon && end >= today) {
     const s = startISO < today ? today : startISO, e = end > horizon ? horizon : end;
-    jobs.push(getJSON(`https://api.open-meteo.com/v1/forecast?${base}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&start_date=${s}&end_date=${e}`, { timeout: 7000 })
+    jobs.push(getJSON(`https://api.open-meteo.com/v1/forecast?${base}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunset&start_date=${s}&end_date=${e}`, { timeout: 7000 })
       .then(d => {
         out.mode = e < end || s > startISO ? 'partial' : 'forecast';
         const c = d.current || {};
         out.current = { temp: c.temperature_2m, feels: c.apparent_temperature, code: c.weather_code, wind: c.wind_speed_10m };
         const D = d.daily || {};
-        out.daily = (D.time || []).map((t, i) => ({ date: t, max: D.temperature_2m_max?.[i], min: D.temperature_2m_min?.[i], code: D.weather_code?.[i], pop: D.precipitation_probability_max?.[i], source: 'forecast' }));
+        out.daily = (D.time || []).map((t, i) => ({ date: t, max: D.temperature_2m_max?.[i], min: D.temperature_2m_min?.[i], code: D.weather_code?.[i], pop: D.precipitation_probability_max?.[i], sunset: D.sunset?.[i] || null, source: 'forecast' }));
       }).catch(() => {}));
   } else {
     jobs.push(getJSON(`https://api.open-meteo.com/v1/forecast?${base}&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m`, { timeout: 6000 })
@@ -108,11 +108,11 @@ async function weather(lat, lon, start, days) {
     if (startISO > horizon) {
       const ly = s => (Number(s.slice(0, 4)) - 1) + s.slice(4);
       const lyEnd = ly(end) > addDays(today, -6) ? addDays(today, -6) : ly(end);
-      jobs.push(getJSON(`https://archive-api.open-meteo.com/v1/archive?${base}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum&start_date=${ly(startISO)}&end_date=${lyEnd}`, { timeout: 8000 })
+      jobs.push(getJSON(`https://archive-api.open-meteo.com/v1/archive?${base}&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,sunset&start_date=${ly(startISO)}&end_date=${lyEnd}`, { timeout: 8000 })
         .then(d => {
           const D = d.daily || {};
           if ((D.time || []).length) out.mode = 'last-year';
-          out.daily = (D.time || []).map((t, i) => ({ date: addDays(startISO, i), refDate: t, max: D.temperature_2m_max?.[i], min: D.temperature_2m_min?.[i], code: D.weather_code?.[i], rain: D.precipitation_sum?.[i], source: 'last-year' }));
+          out.daily = (D.time || []).map((t, i) => ({ date: addDays(startISO, i), refDate: t, max: D.temperature_2m_max?.[i], min: D.temperature_2m_min?.[i], code: D.weather_code?.[i], rain: D.precipitation_sum?.[i], sunset: D.sunset?.[i] ? D.sunset[i].replace(/^\d{4}-\d{2}-\d{2}/, addDays(startISO, i)) : null, source: 'last-year' }));
         }).catch(() => {}));
     }
   }
@@ -183,15 +183,29 @@ async function pool(items, n, fn) {
  * Verify AI-proposed stops against Wikipedia coordinates, then OpenStreetMap (Photon).
  * Unverifiable stops are dropped — OTATAM never shows a place it cannot locate.
  */
+/** The planner's own coordinates are only a hint: ignore them when they are far from the destination
+ *  (and fix them when latitude and longitude came back swapped). */
+function guessOf(s, dest, maxKm) {
+  let a = num(s.lat), b = num(s.lon);
+  if (a == null || b == null) return [null, null];
+  if (km(dest.lat, dest.lon, a, b) <= maxKm) return [a, b];
+  if (Math.abs(b) <= 90 && km(dest.lat, dest.lon, b, a) <= maxKm) return [b, a];
+  return [null, null];
+}
+
+const nameList = s => [s.name, s.wiki, String(s.q || '').split(',')[0]].filter(Boolean);
+
 async function verifyStops(stops, dest, { maxKm = 70 } = {}) {
   const wiki = await wikiBatch(stops.map(s => s.wiki));
   const results = await pool(stops, 6, async s => {
-    const gLat = num(s.lat), gLon = num(s.lon);
+    const [gLat, gLon] = guessOf(s, dest, maxKm);
     const w = s.wiki ? wiki.get(String(s.wiki).trim()) : null;
     if (w && w.lat != null) {
       const fromDest = km(dest.lat, dest.lon, w.lat, w.lon);
       const fromGuess = gLat != null ? km(gLat, gLon, w.lat, w.lon) : 0;
-      if (fromDest <= maxKm && fromGuess <= 6) {
+      // The article is the strongest evidence: accept it anywhere around the destination; the planner's
+      // coordinates only decide between same-named articles further than 15 km apart.
+      if (fromDest <= maxKm && (fromGuess <= 15 || gLat == null || nameList(s).some(n => nameMatch(w.title, n)))) {
         return { ...s, lat: w.lat, lon: w.lon, image: w.image, wikidata: w.wikidata, wiki: w.title, summary: w.description, verified: 'wikipedia' };
       }
     }
@@ -202,6 +216,7 @@ async function verifyStops(stops, dest, { maxKm = 70 } = {}) {
     // or a hit for this exact query sitting right where the planner said the place is.
     const names = [s.name, s.wiki, String(s.q || '').split(',')[0]].filter(Boolean);
     const near = h => gLat != null && km(gLat, gLon, h.lat, h.lon) <= 0.35;
+    if (!hits.length && gLat == null) { try { hits = await photon(query, dest.lat, dest.lon, 6); } catch {} }
     const best = hits.find(h => {
       if (km(dest.lat, dest.lon, h.lat, h.lon) > maxKm) return false;
       if (gLat != null && km(gLat, gLon, h.lat, h.lon) > 3.5) return false;

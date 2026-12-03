@@ -67,11 +67,12 @@ async function chatJSON(req, { system, user, schema, name = 'result', maxTokens 
 
 const KINDS = ['sight', 'museum', 'food', 'cafe', 'park', 'viewpoint', 'nightlife', 'shopping', 'experience', 'beach', 'nature', 'neighbourhood'];
 const SLOTS = ['morning', 'lunch', 'afternoon', 'evening'];
+const ROLES = ['visit', 'breakfast', 'lunch', 'coffee', 'shopping', 'sunset', 'dinner', 'evening'];
 
 const stopSchema = {
   type: 'object',
   additionalProperties: false,
-  required: ['name', 'wiki', 'q', 'lat', 'lon', 'kind', 'slot', 'minutes', 'why', 'tip', 'book'],
+  required: ['name', 'wiki', 'q', 'lat', 'lon', 'kind', 'role', 'romantic', 'slot', 'minutes', 'why', 'tip', 'book'],
   properties: {
     name: { type: 'string' },
     wiki: { type: ['string', 'null'] },
@@ -79,6 +80,8 @@ const stopSchema = {
     lat: { type: 'number' },
     lon: { type: 'number' },
     kind: { type: 'string', enum: KINDS },
+    role: { type: 'string', enum: ROLES },
+    romantic: { type: 'boolean' },
     slot: { type: 'string', enum: SLOTS },
     minutes: { type: 'integer' },
     why: { type: 'string' },
@@ -109,7 +112,7 @@ const planSchema = {
 const editStop = {
   type: 'object',
   additionalProperties: false,
-  required: ['keep', 'name', 'wiki', 'q', 'lat', 'lon', 'kind', 'slot', 'minutes', 'why', 'tip', 'book'],
+  required: ['keep', 'name', 'wiki', 'q', 'lat', 'lon', 'kind', 'role', 'romantic', 'slot', 'minutes', 'why', 'tip', 'book'],
   properties: { keep: { type: ['string', 'null'] }, ...stopSchema.properties }
 };
 
@@ -141,13 +144,32 @@ const RULES = `Hard rules:
 - Group each day geographically so stops are walkable or one short ride apart, ordered as a sensible walking route; name the area in "area".
 - Reflect the traveller's interests strongly. No generic filler: no universities, government buildings, sports federations, hotels, or whole districts as stops unless the traveller asked.
 - Never state prices, ticket costs or opening hours. "book" = true only when the place usually needs advance tickets or reservations.
-- "why" (max 22 words) says why this stop suits THIS traveller. "tip" (max 22 words) is one concrete, practical insider tip (best time, what to see/order, how to avoid queues) — never a price or opening hour.
+- "why" (max 22 words) says why this stop suits THIS traveller. "tip" (max 22 words) is one concrete, practical insider tip (best time, what to see, the dish to order, what to buy, how to avoid queues) — never a price or opening hour.
+- "role" says what the stop is in the day: visit (sightseeing), breakfast, lunch, coffee (coffee, pastry or dessert break), shopping (market, souvenir, craft or local food shop), sunset (a place to watch the sunset or the evening light), dinner, evening (live music, a bar, a show or a night walk). "romantic" = true for places that are especially lovely for a couple.
 - Day trips outside the city are fine for longer stays if they are classic and reachable.
 - All human-readable text (title, summary, tips, day titles, area, why, tip, reply) must be in the requested language. Keep "name" in its common English or official local form in Latin script (e.g. "Charles Bridge", not a translation).`;
 
+const PARTY_NOTE = {
+  couple: 'A couple: every day include at least one romantic moment (a sunset viewpoint, a garden or riverside walk, a wine bar or a special dinner) with romantic=true, and pick atmospheric restaurants.',
+  family: 'A family with children: kid-friendly sights, short walks, playgrounds or parks, restaurants that welcome children, no late nights; skip "evening" stops.',
+  friends: 'Friends: lively food spots, markets, rooftop or local bars and one "evening" stop most days.',
+  solo: 'A solo traveller: easy-to-join experiences, food markets and counters, safe and lively areas in the evening.'
+};
+
 function planPrompt(p) {
   const per = { relaxed: 3, balanced: 4, fast: 5 }[p.pace] || 4;
-  const system = `You are OTATAM's senior local trip planner. You design day-by-day itineraries the way a well-travelled local friend would.\n${RULES}\n- Plan ${per} stops per day (${p.pace} pace). If the traveller likes food, include a lunch or dinner stop most days (it counts toward the total).\nReturn only JSON that matches the schema.`;
+  const shops = Math.max(1, Math.ceil(p.days / 2));
+  const party = PARTY_NOTE[p.party] || '';
+  const system = `You are OTATAM's senior local trip planner and tour operator. You build complete days, the way a great local guide plans a trip for a client: what to see, where to eat, where to have coffee, where to watch the sunset, where to shop and what to do in the evening.\n${RULES}
+Day structure (stops in time order):
+- ${per} sightseeing stops (role "visit") per day, grouped by area as a walking route (${p.pace} pace).
+- Lunch (role "lunch", slot "lunch") and dinner (role "dinner", slot "evening") EVERY day, at named, real, well-reviewed local restaurants close to that part of the route. No chains or tourist traps. The "tip" names the dish to order.
+- One coffee, pastry or dessert break (role "coffee") most days at a known local café, bakery or pastry shop on the route.
+- A sunset or evening-light spot (role "sunset", slot "evening") on most days, placed before dinner.
+- ${p.party === 'family' ? 'No late evening stops.' : 'An evening stop (role "evening") on some days if it suits the travellers.'}
+- At least ${shops} shopping stop(s) across the trip (role "shopping"): a local market, a souvenir or craft shop, or a shop for local food and drink. The "tip" says what to buy there.
+- Restaurants, cafés and shops must be long-established, well-known places you are confident still exist; prefer ones with an English Wikipedia article or a strong reputation.
+${party ? '- ' + party + '\n' : ''}Return only JSON that matches the schema.`;
   const user = [
     `Destination: ${p.dest.searchName && p.dest.searchName !== p.dest.name ? `${p.dest.searchName} (${p.dest.name})` : p.dest.name}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)})`,
     `Days: ${p.days}${p.startDate ? `, starting ${p.startDate}` : ''}`,
@@ -164,7 +186,7 @@ function planPrompt(p) {
 }
 
 function editPrompt({ trip, instruction, lang }) {
-  const lines = (trip.days || []).map((d, i) => `Day ${i + 1}: title="${d.title}" area="${d.area || ''}"\n` + (d.stops || []).map(s => `  [${s.id}] ${s.name} · ${s.kind} · ${s.slot || ''} · ${s.minutes || 60}min`).join('\n')).join('\n');
+  const lines = (trip.days || []).map((d, i) => `Day ${i + 1}: title="${d.title}" area="${d.area || ''}"\n` + (d.stops || []).map(s => `  [${s.id}] ${s.name} · ${s.kind} · ${s.role || 'visit'} · ${s.slot || ''} · ${s.minutes || 60}min`).join('\n')).join('\n');
   const system = `You are OTATAM's trip-planning assistant editing an existing itinerary at the traveller's request.\n${RULES}\nEditing rules:
 - Return the COMPLETE updated itinerary in "days", with the same number of days unless the traveller asks otherwise.
 - To keep an existing stop, set "keep" to its id in brackets (e.g. "s_ab12") and copy its name; the other fields of kept stops may be rough.
@@ -173,7 +195,7 @@ function editPrompt({ trip, instruction, lang }) {
 - "reply" briefly tells the traveller what you changed (max 45 words), in the requested language. If the request is unrelated to the trip, set "changed" to false, explain briefly, and return the days unchanged.
 Return only JSON that matches the schema.`;
   const user = `Destination: ${trip.destination?.name}${trip.destination?.country ? ', ' + trip.destination.country : ''} (${Number(trip.destination?.lat).toFixed(4)}, ${Number(trip.destination?.lon).toFixed(4)})
-Travellers: ${trip.travellers || 2}; pace: ${trip.pace || 'balanced'}; interests: ${(trip.interests || []).join(', ')}
+Travellers: ${trip.travellers || 2}${trip.party ? ' (' + trip.party + ')' : ''}; pace: ${trip.pace || 'balanced'}; interests: ${(trip.interests || []).join(', ')}
 Current itinerary:
 ${lines}
 
@@ -182,4 +204,4 @@ Language for all text: ${LANG_NAME[lang] || 'English'}`;
   return { system, user };
 }
 
-module.exports = { chatJSON, planPrompt, editPrompt, planSchema, editSchema, MODEL, PRO_MODEL, KINDS, SLOTS, credential };
+module.exports = { chatJSON, planPrompt, editPrompt, planSchema, editSchema, MODEL, PRO_MODEL, KINDS, SLOTS, ROLES, credential };
