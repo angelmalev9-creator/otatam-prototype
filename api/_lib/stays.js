@@ -89,6 +89,13 @@ async function staysNear(c, { limit = 30 } = {}) {
   list = list.slice(0, limit);
   const need = [...new Set(list.filter(x => !x.image && x.wikidata).map(x => x.wikidata))].slice(0, 40);
   try { const imgs = await wikidataImages(need); list.forEach(x => { if (!x.image && x.wikidata && imgs.has(x.wikidata)) x.image = imgs.get(x.wikidata); }); } catch {}
+  // Same safety check as every other photo; an image that can't be checked is dropped.
+  const withImg = list.filter(x => x.image);
+  if (withImg.length) {
+    let ok = new Set();
+    try { ok = new Set(await require('./photos').safeUrls(withImg.map(x => x.image), 'p18')); } catch {}
+    withImg.forEach(x => { if (!ok.has(x.image)) x.image = null; });
+  }
   if (CACHE.size > 300) CACHE.clear();
   if (list.length) CACHE.set(key, { at: Date.now(), list });
   return list;

@@ -128,6 +128,11 @@ module.exports = async function handler(req,res){
     let reverse=null;
     if(!p.prefetch && !p.address) reverse=await reverseGeo(Number(p.lat),Number(p.lon));
     const reverseOsm=reverse?.osm_type&&reverse?.osm_id?{url:`https://www.openstreetmap.org/${reverse.osm_type}/${reverse.osm_id}`,type:reverse.osm_type,id:reverse.osm_id}:null;
+    // Every photo passes the shared safety check (no people at events, press photos, nudity or violence).
+    try{
+      const ok=new Set(await require('./_lib/photos').safeUrls(photos,'lead'));
+      for(let i=photos.length-1;i>=0;i--) if(!ok.has(photos[i])){ photos.splice(i,1); sources.splice(i,1); }
+    }catch(e){ photos.length=0; sources.length=0; }
     const exactPhotoCount=uniq(photos).length;
     res.setHeader('Cache-Control','s-maxage=3600, stale-while-revalidate=86400');
     return res.status(200).json({

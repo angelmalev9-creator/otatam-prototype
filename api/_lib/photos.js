@@ -40,10 +40,20 @@ const BUSINESS_KINDS = new Set(['food', 'cafe', 'nightlife', 'shopping']);
 const BUSINESS_ROLES = new Set(['breakfast', 'lunch', 'dinner', 'coffee', 'evening', 'shopping']);
 const isBusiness = s => BUSINESS_KINDS.has(s.kind) || BUSINESS_ROLES.has(s.role);
 // Photos of people (portraits, officials, award ceremonies, press events) are never a photo of a place.
-const PEOPLE = /\b(portraits?|people of|men of|women of|politicians?|presidents? of|prime ministers?|ministers? of|journalists?|actors?|actresses|singers?|musicians?|athletes|footballers?|players|recipients of|awards?|award ceremon\w*|ceremon(y|ies)|press conferences?|meetings? (with|of)|official visits?|state visits?|delegations?|inaugurations?)\b/;
+const PEOPLE = /\b(portraits?|people of|men of|women of|politicians?|presidents? of|prime ministers?|ministers? of|journalists?|actors?|actresses|singers?|musicians?|athletes|footballers?|(football|basketball|tennis|hockey|volleyball) players|recipients of|awards?|award ceremon\w*|ceremon(y|ies)|press conferences?|meetings? (with|of)|official visits?|state visits?|delegations?|inaugurations?)\b/;
 // Official press-office photos (such as kremlin.ru) show officials, not places.
 const PRESS = /press[- ]?(service|office)|пресс-служб|прес-служб|presidential executive office|kremlin\.ru|government press/i;
-const PHOTO_V = 4;
+// Never shown, from any source: nudity or sexual content, and violence, injury or death.
+const NSFW = /\b(nud(e|es|ity|ism|ist|ists)|naked|topless|bare breasts?|breasts?|nipples?|genitals?|penis|vagina|vulva|buttocks|erotic|erotica|porn\w*|sex|sexual|sexuality|lingerie|bikinis?|swimwear|underwear|strippers?|striptease|brothels?|prostitut\w*|fetish\w*|bdsm)\b|голот|гола жена|голи жени|гол мъж|еротик|порн|секс|бельо/;
+const GORE = /\b(corpses?|dead bod(y|ies)|cadavers?|bloody|gore|wounded|injur(y|ies|ed)|mutilat\w*|executions?|executed|beheading|massacres?|war crimes?|atrocit(y|ies)|genocide|mass graves?|autopsy|car crash(es)?|accident victims?|terror(ist)? attacks?|bombing victims?|murder(ed|s)?|killed)\b|труп|обезглав|убит|убийств|кръвопрол|масово убийство/;
+const PHOTO_V = 5;
+/** Why a file must not be shown ('unsafe' for anyone, 'people' for photos of people), or '' when it's fine. */
+function unsafe(f, source) {
+  const text = norm(String(f.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '')) + ' ' + norm(String(f.cats || '').replace(/\|/g, ' / '));
+  if (NSFW.test(text) || GORE.test(text) || PRESS.test((f.by || '') + ' ' + (f.title || ''))) return 'unsafe';
+  if (PEOPLE.test(text)) return source === 'p18' || source === 'lead' ? 'people-ok' : 'people';
+  return '';
+}
 const CITY_VIEW = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|cityscape|overview|seen from|old town|rooftops|bird s eye|vista|veduta|blick|pohled|vedere|изглед)\b/;
 const ONE_BUILDING = /\b(cathedral|cathedrale|catedral|duomo|church|igreja|iglesia|chiesa|eglise|kirche|kostel|biserica|crkva|basilica|chapel|capela|mosque|synagogue|facade|portal|door|window|altar|tomb|statue|monument|museum|station|hotel|restaurant)\b/;
 const REGION = /\b(province|provincia|region|oblast|county|district|municipality|surroundings|near)\b/;
@@ -72,9 +82,42 @@ async function claim(qid, prop) {
 
 /** File name of a Commons upload URL (thumbnail or original), or null for local/non-Commons files. */
 function commonsFile(url) {
-  const m = String(url || '').match(/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/i);
+  const u = String(url || '');
+  const m = u.match(/(?:upload|thumb)\.wikimedia\.org\/wikipedia\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/?#]+)/i)
+    || u.match(/commons\.wikimedia\.org\/wiki\/(?:Special:FilePath\/|File:)([^/?#]+)/i);
   if (!m) return null;
-  try { return decodeURIComponent(m[1]).replace(/_/g, ' '); } catch { return null; }
+  try { return decodeURIComponent(m[1]).replace(/_/g, ' ').replace(/^File:/i, ''); } catch { return null; }
+}
+
+/**
+ * Safety of image URLs: true (fine to show), false (must not be shown) or null (couldn't be checked now).
+ * Commons files are judged by title, categories and author. Images hosted by a Wikipedia itself (article
+ * lead images, curated by its editors) pass; images from any other host don't.
+ */
+async function urlStatus(urls, source = 'search') {
+  const names = urls.map(commonsFile);
+  const titles = [...new Set(names.filter(Boolean).map(n => 'File:' + n))];
+  const meta = new Map(), failed = new Set();
+  for (let i = 0; i < titles.length; i += 40) {
+    const part = titles.slice(i, i + 40);
+    const fs = await files({ titles: part.join('|') }).catch(() => null);
+    if (!fs) { part.forEach(t => failed.add(norm(t))); continue; }
+    fs.forEach(f => meta.set(norm(f.title), f));
+  }
+  return urls.map((u, i) => {
+    if (!names[i]) return /^https:\/\/upload\.wikimedia\.org\/wikipedia\/[a-z-]+\//.test(String(u)) && !/\/wikipedia\/commons\//.test(String(u));
+    const k = norm('File:' + names[i]);
+    if (failed.has(k)) return null;
+    const f = meta.get(k);
+    if (!f) return false;
+    const bad = unsafe(f, source);
+    return bad === '' || bad === 'people-ok';
+  });
+}
+/** Only the URLs that are safe to show; anything that couldn't be checked is left out. */
+async function safeUrls(urls, source = 'search') {
+  const st = await urlStatus(urls, source);
+  return urls.filter((u, i) => st[i] === true);
 }
 
 function score(f, ctx) {
@@ -96,7 +139,9 @@ function score(f, ctx) {
   if (STATUE.test(title) && !ctx.isStatue) s -= 4;
   if (INTERIOR.test(title) || /\binteriors? of\b/.test(cats)) s -= ctx.indoorOk ? 1 : 4;
   if (EVENT.test(title)) s -= 3;
-  if (PEOPLE.test(title) || PEOPLE.test(cats) || PRESS.test(f.by + ' ' + f.title)) { if (f.source === 'search' || f.source === 'cat') return -99; s -= 4; }
+  const bad = unsafe(f, f.source);
+  if (bad === 'unsafe' || bad === 'people') return -99;
+  if (bad === 'people-ok') s -= 4;
   if (COLLAGE.test(title)) s -= 9;
   if (WORKS.test(text)) s -= 4;
   if (OLD.test(cats)) s -= 5;
@@ -173,25 +218,29 @@ async function bestPhoto(s, { debug = false } = {}) {
   ]);
   // A Commons category is only trusted when it is plainly about this place.
   ctx.cat = cat && (toks.some(k => norm(cat).includes(k)) || latin.some(n => norm(cat).includes(norm(n)) || norm(n).includes(norm(cat)))) ? cat : null;
-  const lead = trustedImage(s) ? commonsFile(s.image) : null;
-  const named = [p18 && 'File:' + p18, lead && 'File:' + lead].filter(Boolean);
+  const cur = commonsFile(s.image), lead = trustedImage(s) ? cur : null;
+  const named = [p18 && 'File:' + p18, cur && 'File:' + cur].filter(Boolean);
   const [fixed, inCat] = await Promise.all([
     named.length ? files({ titles: [...new Set(named)].join('|') }).catch(() => []) : [],
     ctx.cat ? search(`incategory:"${ctx.cat.replace(/"/g, '')}" filetype:bitmap`, 30).catch(() => []) : []
   ]);
-  const p18Title = p18 && norm('File:' + p18), leadTitle = lead && norm('File:' + lead);
+  const p18Title = p18 && norm('File:' + p18), leadTitle = lead && norm('File:' + lead), curTitle = cur && norm('File:' + cur);
+  // The photo the stop shows now: if it is unsafe it goes, whatever else is found.
+  const curFile = curTitle && fixed.find(f => norm(f.title) === curTitle);
+  const curBad = !!(curFile && unsafe(curFile, lead ? 'lead' : 'search') === 'unsafe');
   const cands = [
-    ...fixed.map(f => ({ ...f, source: norm(f.title) === p18Title ? 'p18' : norm(f.title) === leadTitle ? 'lead' : 'p18' })),
+    ...fixed.filter(f => norm(f.title) === p18Title || (lead && norm(f.title) === leadTitle)).map(f => ({ ...f, source: norm(f.title) === p18Title ? 'p18' : 'lead' })),
     ...inCat.map(f => ({ ...f, source: 'cat' })),
     ...rated.map(f => ({ ...f, source: 'search' })),
     ...hits.map(f => ({ ...f, source: 'search' }))
   ];
   const ranked = best(cands, ctx);
-  if (debug) return { term, toks, business, searchable, cat: ctx.cat, p18, lead, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
+  if (debug) return { term, toks, business, searchable, cat: ctx.cat, p18, lead, curBad, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
   const top = ranked[0];
-  if (!top || top.score < (top.source === 'search' ? 1 : -3)) return null;
+  if (!top || top.score < (top.source === 'search' ? 1 : -3)) return curBad ? NONE() : null;
   return out(top);
 }
+const NONE = () => ({ image: null, imageSource: null, imagePage: null, imageBy: null, imgV: PHOTO_V });
 
 /** Most beautiful wide photo of a whole city or region, for trip covers. d: { name, country, lat, lon, wikidata } */
 async function destPhoto(d, { debug = false } = {}) {
@@ -232,4 +281,4 @@ async function destPhoto(d, { debug = false } = {}) {
   return out(top);
 }
 
-module.exports = { bestPhoto, destPhoto, commonsFile, isBusiness, trustedImage, PHOTO_V };
+module.exports = { bestPhoto, destPhoto, commonsFile, isBusiness, trustedImage, safeUrls, urlStatus, unsafe, files, PHOTO_V };

@@ -11,10 +11,35 @@
   A.dayColor = i => A.DAYC[i % A.DAYC.length];
   A.KIND = { sight: 'Sight', museum: 'Museum', food: 'Food', cafe: 'Café', park: 'Park', viewpoint: 'Viewpoint', nightlife: 'Nightlife', shopping: 'Shopping', experience: 'Experience', beach: 'Beach', nature: 'Nature', neighbourhood: 'Neighbourhood' };
   A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
+  // Photo safety. PHOTO_V is the server's photo-matching method; a stop photo picked by an older guessing method
+  // (text search, nearby photo, category) stays hidden until the server has re-checked it.
+  A.PHOTO_V = 5;
+  A.shownImage = s => (s && s.image && (s.imgV === A.PHOTO_V || !['search', 'nearby', 'cat'].includes(s.imageSource)) ? s.image : null);
+  // Asks the server once per photo whether it is safe to show (covers chosen before the current rules);
+  // answers are kept on this device. Returns { url: true|false } for the URLs it knows about.
+  const SAFE_KEY = 'otatam_photo_ok_v' + A.PHOTO_V;
+  A.checkPhotos = async urls => {
+    const memo = OT.LS.get(SAFE_KEY, {}) || {};
+    const ask = [...new Set(urls.filter(u => u && !(u in memo)))].slice(0, 24);
+    if (ask.length) {
+      try {
+        const r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: [], covers: ask }, timeout: 20000 });
+        Object.entries(r.coverOk || {}).forEach(([u, ok]) => { if (ok === true || ok === false) memo[u] = ok ? 1 : 0; });
+        const keys = Object.keys(memo);
+        if (keys.length > 400) keys.slice(0, keys.length - 400).forEach(k => delete memo[k]);
+        OT.LS.set(SAFE_KEY, memo);
+      } catch {}
+    }
+    const out = {};
+    urls.forEach(u => { if (u && u in memo) out[u] = !!memo[u]; });
+    return out;
+  };
+  A.photoBad = u => { const m = OT.LS.get(SAFE_KEY, {}) || {}; return !!u && m[u] === 0; };
+
   // Trip cover: the city photo chosen when the plan was made, else the best-rated stop photo.
   A.coverOf = trip => {
-    if (trip.destination && trip.destination.image) return trip.destination.image;
-    const st = (trip.days || []).flatMap(d => d.stops || []).filter(s => s.image);
+    if (trip.destination && trip.destination.image && !A.photoBad(trip.destination.image)) return trip.destination.image;
+    const st = (trip.days || []).flatMap(d => d.stops || []).filter(s => A.shownImage(s) && !A.photoBad(s.image));
     return (st.slice().sort((a, b) => (Number(b.imageScore) || 0) - (Number(a.imageScore) || 0))[0] || {}).image || null;
   };
   A.destName = d => (OT.lang === 'bg' && d && d.localName) || (d && d.name) || '';
@@ -143,6 +168,7 @@
     const cfg = await OT.config();
     let trips = [];
     try { trips = await Store.list(); } catch (e) { OT.toast(e.message, { bad: true }); }
+    trips.forEach(x => { if (A.photoBad(x.cover)) x.cover = null; });
     const today = OT.today();
     const upcoming = trips.filter(x => x.startDate && x.startDate >= today).sort((a, b) => a.startDate.localeCompare(b.startDate))[0];
     const daysTo = upcoming ? Math.round((new Date(upcoming.startDate + 'T12:00:00') - new Date(today + 'T12:00:00')) / 86400000) : null;
@@ -168,6 +194,19 @@
       im.onload = () => im.classList.add('ok'); im.src = ph.src; box.appendChild(im);
     });
     const su = $('[data-signup]', v); if (su) su.onclick = async () => { if (await OT.authModal({ mode: 'signup' })) afterAuth(); };
+    // Covers chosen before the current photo rules are checked once; an unsafe one is removed and the list redrawn.
+    const shown = trips.map(x => x.cover).filter(Boolean);
+    if (shown.length) A.checkPhotos(shown).then(ok => {
+      const bad = shown.filter(u => ok[u] === false);
+      if (!bad.length) return;
+      const m = Store.local(); let ch = false;
+      Object.values(m).forEach(tr => {
+        if (tr.destination && bad.includes(tr.destination.image)) { delete tr.destination.image; ch = true; }
+        (tr.days || []).forEach(d => (d.stops || []).forEach(s => { if (bad.includes(s.image)) { Object.assign(s, { image: null, imageSource: null, imagePage: null, imageBy: null }); ch = true; } }));
+      });
+      if (ch) { try { Store.writeLocal(m); } catch {} }
+      if (v.isConnected && (location.hash.slice(1) || '/').split('?')[0] === '/') dashboard();
+    });
     $$('[data-del]', v).forEach(b => b.onclick = async e => {
       e.preventDefault(); e.stopPropagation();
       if (!(await A.confirm(t('Delete this trip?'), t('This removes the trip and its notes, budget and checklist. It can’t be undone.')))) return;
@@ -214,6 +253,7 @@
         const m = img.source.match(/\/commons\/(?:thumb\/)?[0-9a-f]\/[0-9a-f]{2}\/([^/]+)/);
         const th = j.thumbnail;
         const src = j.originalimage && j.originalimage.width > 960 && th && /\/\d+px-/.test(th.source) ? th.source.replace(/\/\d+px-/, '/960px-') : img.source;
+        if ((await A.checkPhotos([src]))[src] !== true) continue; // same safety check as every other photo
         photoCache[key] = { src, page: m ? 'https://commons.wikimedia.org/wiki/File:' + m[1] : (j.content_urls && j.content_urls.desktop.page), by: 'Wikimedia Commons' };
         return photoCache[key];
       } catch {}

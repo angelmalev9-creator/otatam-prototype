@@ -551,10 +551,10 @@ async function photoFor(s) {
   if (!P.isBusiness(s)) {
     try {
       const toks = [...new Set([s.wiki, s.name, String(s.q || '').split(',')[0]].filter(Boolean).flatMap(tokens))].filter(k => k.length >= 5);
-      const near = toks.length ? await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' }) : [];
-      // Only a photo whose title names the place: the nearest random photo can show anything.
-      const best = near.find(h => { const t = norm(h.title); return toks.some(k => t.includes(k)); });
-      if (best) return { image: best.info.thumburl, imageSource: 'nearby', imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(best.title.replace(/ /g, '_')), imageBy: null, imgV: V };
+      const near = toks.length ? await P.files({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' }) : [];
+      // Only a photo whose title names the place, and never an unsafe one: the nearest random photo can show anything.
+      const best = near.find(h => { const t = norm(h.title); return h.w >= 400 && !BAD_IMAGE.test(h.title) && !P.unsafe(h, 'nearby') && toks.some(k => t.includes(k)); });
+      if (best) return { image: best.url, imageSource: 'nearby', imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(best.title.replace(/ /g, '_')), imageBy: [best.by, best.license].filter(Boolean).join(' · ').slice(0, 120) || null, imgV: V };
     } catch {}
   }
   // An earlier guess (text search or nearest photo) that no longer passes is removed.

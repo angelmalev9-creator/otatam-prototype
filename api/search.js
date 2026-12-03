@@ -23,11 +23,17 @@ module.exports = async function handler(req, res) {
     const items = (Array.isArray(b.items) ? b.items : []).slice(0, 24)
       .map(x => ({ id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: geo.num(x.lat), lon: geo.num(x.lon), wikidata: /^Q\d+$/.test(x.wikidata || '') ? x.wikidata : null, wiki: x.wiki ? String(x.wiki).slice(0, 160) : null, q: x.q ? String(x.q).slice(0, 160) : null, kind: String(x.kind || '').slice(0, 20), role: String(x.role || '').slice(0, 20), imageSource: ['lead', 'p18', 'cat', 'search', 'nearby'].includes(x.imageSource) ? x.imageSource : null, image: /^https:\/\/(upload|thumb)\.wikimedia\.org\//.test(x.image || '') ? String(x.image).slice(0, 400) : null }))
       .filter(x => x.id && x.name && x.lat != null && x.lon != null);
-    await geo.enrichImages(items, { budgetMs: 9000 });
-    const photos = {};
-    const V = require('./_lib/photos').PHOTO_V;
+    // Trip covers (city photos) get the same safety check: true = fine, false = remove, null = try later.
+    const covers = [...new Set((Array.isArray(b.covers) ? b.covers : []).filter(u => typeof u === 'string' && /^https:\/\//.test(u)).map(u => u.slice(0, 500)))].slice(0, 24);
+    const P = require('./_lib/photos'), V = P.PHOTO_V;
+    const [, coverSt] = await Promise.all([
+      items.length ? geo.enrichImages(items, { budgetMs: 9000 }) : null,
+      covers.length ? P.urlStatus(covers, 'p18').catch(() => covers.map(() => null)) : []
+    ]);
+    const photos = {}, coverOk = {};
     items.forEach(x => { if (x.imgV === V) photos[x.id] = { image: x.image || null, imageSource: x.imageSource || null, imagePage: x.imagePage || null, imageBy: x.imageBy || null, imgV: V }; });
-    return send(res, 200, { photos });
+    covers.forEach((u, i) => { coverOk[u] = coverSt[i]; });
+    return send(res, 200, { photos, coverOk, v: V });
   }
   if (req.method !== 'GET') return fail(res, 405, 'METHOD', 'GET only');
   if (!memoryLimit(ipKey(req) + ':search', 120, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
