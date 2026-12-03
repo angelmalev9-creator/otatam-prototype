@@ -236,6 +236,7 @@ async function generate(req, res, user) {
     createdAt: now, updatedAt: now
   };
   track('trip_generated', { user, props: { dest: dest.name, days: wantDays, by: generatedBy, ms: Date.now() - t0, stops: days.reduce((n, d) => n + d.stops.length, 0) } });
+  if (req.query && req.query.xsum && process.env.VERCEL_ENV === 'preview') return send(res, 200, { ms: Date.now() - t0, by: generatedBy, days: trip.days.map(d => [d.title, ...d.stops.map(s => `${s.role}${s.filled ? '*' : ''}${s.romantic ? '♥' : ''} | ${s.name} | ${s.kind} | ${s.cuisine || ''} | ${s.hours || ''} | ${s.tip || ''}`)]) }); // XDIAG
   return send(res, 200, { trip, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
 }
 
