@@ -6,6 +6,10 @@
 
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
   let map = null, layer = null, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
+  // Vector map state: GL is null until we know whether this browser gets the branded map.
+  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '';
+  const okLL = s => s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
+  const mapResize = () => { if (map) { if (map.invalidateSize) map.invalidateSize(); else map.resize(); } };
   let saveTimer = null, saveState = 'saved', pendingSave = false;
   let undo = null, chat = [], gpsWatch = null, aiOpen = false;
 
@@ -86,6 +90,7 @@
     if (pendingSave) flushSave();
     stopGps();
     if (map) { map.remove(); map = null; layer = null; markers.clear(); }
+    glReady = false; glPop = null;
     aiOpen = false; root = null;
   };
 
@@ -154,7 +159,7 @@
     setSave(offline ? 'offline' : 'saved');
     renderMain();
     drawMap();
-    if (tab === 'map') requestAnimationFrame(() => { setMapTop(); if (map) map.invalidateSize(); });
+    if (tab === 'map') requestAnimationFrame(() => { setMapTop(); mapResize(); });
     if (aiOpen) openAI();
     backfillPhotos();
   }
@@ -203,7 +208,7 @@
     if (innerWidth <= 980) { scrollTo(0, 0); setMapTop(); }
     root.classList.toggle('show-map', k === 'map');
     if (k !== 'map') renderMain();
-    if (map) setTimeout(() => { map.invalidateSize(); fitMap(); }, 60);
+    if (map) setTimeout(() => { mapResize(); fitMap(); }, 60);
     if (k !== 'today') stopGps();
   }
 
@@ -214,7 +219,7 @@
     const above = tabs && getComputedStyle(tabs).position !== 'fixed' ? tabs : head;
     if (above) root.style.setProperty('--map-top', Math.max(0, Math.round(above.getBoundingClientRect().bottom)) + 'px');
   }
-  addEventListener('resize', () => { if (root && root.isConnected && tab === 'map') { setMapTop(); if (map) map.invalidateSize(); } });
+  addEventListener('resize', () => { if (root && root.isConnected && tab === 'map') { setMapTop(); mapResize(); } });
 
   // A field edited right before a click commits on blur; re-rendering then would swallow the click,
   // so while a pointer is down the redraw waits until the click has been handled.
@@ -863,7 +868,15 @@
     if (!root) return;
     const el = $('#tmap', root);
     if (!el) return;
-    if (!window.L) { setTimeout(drawMap, 300); return; }
+    if (GL === null) {
+      if (!glWait) { glWait = true; OT.mapLib().then(lib => { GL = !!lib; glWait = false; drawMap(); }); }
+      return;
+    }
+    if (!GL && !window.L) { setTimeout(drawMap, 300); return; }
+    const f = $('.map-filter', root);
+    f.innerHTML = `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
+    $$('[data-filter]', f).forEach(b => b.onclick = () => { mapFilter = b.dataset.filter; mapAuto = false; drawMap(); });
+    if (GL) { drawGL(el); return; }
     if (!map || map.getContainer() !== el) {
       if (map) map.remove();
       map = L.map(el, { zoomControl: false, scrollWheelZoom: true });
@@ -872,9 +885,6 @@
       layer = L.layerGroup().addTo(map);
     }
     layer.clearLayers(); markers.clear();
-    const f = $('.map-filter', root);
-    f.innerHTML = `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
-    $$('[data-filter]', f).forEach(b => b.onclick = () => { mapFilter = b.dataset.filter; mapAuto = false; drawMap(); });
     const one = mapFilter !== 'all';
     T.days.forEach((d, di) => {
       if (one && mapFilter !== String(di)) return;
@@ -888,15 +898,107 @@
         const icon = L.divIcon({ className: '', html: `<div class="map-pin${one ? '' : ' sm'}" style="--c:${c}">${si + 1}</div>`, iconSize: [size, size], iconAnchor: [size / 2, size / 2] });
         const m = L.marker([s.lat, s.lon], { icon, title: s.name, riseOnHover: true }).addTo(layer);
         m.bindTooltip(esc(s.name), { permanent: one, direction: 'right', offset: [size / 2 + 2, 0], className: 'pin-label', opacity: 1 });
-        m.bindPopup(`<b>${esc(s.name)}</b>${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.KIND[s.kind] || 'Sight'))}<div class="pop-actions"><button data-pop="${di}:${si}">${esc(t('Details'))}</button><a href="${esc(gdir(s))}" target="_blank" rel="noopener">${esc(t('Navigate'))}</a></div>`);
+        m.bindPopup(popHTML(s, di, si));
         m.on('popupopen', e => { const b = e.popup.getElement().querySelector('[data-pop]'); if (b) b.onclick = () => openPlace(di, si); highlight(s.id, false); });
         markers.set(s.id, m);
       });
     });
     fitMap();
   }
-  function fitMap() {
+  const popHTML = (s, di, si) => `<b>${esc(s.name)}</b>${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.KIND[s.kind] || 'Sight'))}<div class="pop-actions"><button data-pop="${di}:${si}">${esc(t('Details'))}</button><a href="${esc(gdir(s))}" target="_blank" rel="noopener">${esc(t('Navigate'))}</a></div>`;
+
+  // Branded vector map: routes and numbered stops are map layers, so labels make room for each other.
+  function drawGL(el) {
+    if (!map || map.getContainer() !== el || glLang !== OT.lang) {
+      if (map) map.remove();
+      glLang = OT.lang; glReady = false; glPop = null;
+      const m = map = OT.vmap(el, { center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 });
+      m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
+      m.on('load', () => { if (map !== m) return; glLayers(m); glReady = true; glUpdate(false); });
+      return;
+    }
+    if (glReady) glUpdate(true);
+  }
+  function glLayers(m) {
+    const none = { type: 'FeatureCollection', features: [] }, round = { 'line-cap': 'round', 'line-join': 'round' };
+    m.addSource('ot-route', { type: 'geojson', data: none });
+    m.addSource('ot-stops', { type: 'geojson', data: none });
+    m.addLayer({ id: 'route-shadow', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': 'rgba(23,63,51,.28)', 'line-width': 16, 'line-blur': 7, 'line-translate': [0, 3] } });
+    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': '#fff', 'line-width': 12 } });
+    m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 7 } });
+    m.addLayer({ id: 'route-arrows', type: 'symbol', source: 'ot-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'ot-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, .6, 17, .8], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false } });
+    m.addLayer({ id: 'stop-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 23, 'circle-color': ['get', 'c'], 'circle-opacity': .28 } });
+    m.addLayer({ id: 'stop-shadow', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 15, 'circle-color': 'rgba(23,63,51,.45)', 'circle-blur': .8, 'circle-translate': [0, 3] } });
+    m.addLayer({ id: 'stop-dot', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 14, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
+    m.addLayer({ id: 'stop-num', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#fff' } });
+    m.addLayer({ id: 'stop-hit', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 22, 'circle-color': '#000', 'circle-opacity': 0 } });
+    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.9, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': '#1d3a31' } });
+    const open = e => {
+      const p = e.features && e.features[0] && e.features[0].properties;
+      if (!p) return;
+      const di = Number(p.di), si = Number(p.si), s = T.days[di] && T.days[di].stops[si];
+      if (!s) return;
+      if (glPop) glPop.remove();
+      glPop = new maplibregl.Popup({ offset: 18, maxWidth: '260px', focusAfterOpen: false }).setLngLat([Number(s.lon), Number(s.lat)]).setHTML(popHTML(s, di, si)).addTo(m);
+      const b = glPop.getElement().querySelector('[data-pop]');
+      if (b) b.onclick = () => openPlace(di, si);
+      highlight(s.id, false);
+    };
+    let last = 0;
+    ['stop-hit', 'stop-label'].forEach(id => {
+      m.on('click', id, e => { if (e.originalEvent && e.originalEvent.timeStamp === last) return; last = e.originalEvent && e.originalEvent.timeStamp; open(e); });
+      m.on('mouseenter', id, () => { m.getCanvas().style.cursor = 'pointer'; });
+      m.on('mouseleave', id, () => { m.getCanvas().style.cursor = ''; });
+    });
+  }
+  function glUpdate(animate) {
+    const m = map, one = mapFilter !== 'all', lines = [], pts = [];
+    T.days.forEach((d, di) => {
+      if (one && mapFilter !== String(di)) return;
+      const c = A.dayColor(di), ok = d.stops.map((s, si) => ({ s, si })).filter(x => okLL(x.s));
+      if (ok.length > 1) lines.push({ type: 'Feature', properties: { c }, geometry: { type: 'LineString', coordinates: ok.map(x => [Number(x.s.lon), Number(x.s.lat)]) } });
+      ok.forEach(({ s, si }) => pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }));
+    });
+    m.getSource('ot-route').setData({ type: 'FeatureCollection', features: lines });
+    m.getSource('ot-stops').setData({ type: 'FeatureCollection', features: pts });
+    // One day: a bold route with direction arrows, like a sat-nav. All days: lighter dotted lines.
+    const r = one ? 14 : 11;
+    m.setLayoutProperty('route-shadow', 'visibility', one ? 'visible' : 'none');
+    m.setLayoutProperty('route-arrows', 'visibility', one ? 'visible' : 'none');
+    m.setPaintProperty('route-casing', 'line-width', one ? 12 : 7);
+    m.setPaintProperty('route-line', 'line-width', one ? 7 : 3.5);
+    m.setPaintProperty('route-line', 'line-opacity', one ? 1 : .85);
+    m.setPaintProperty('route-line', 'line-dasharray', one ? null : [.01, 2.2]);
+    m.setPaintProperty('stop-dot', 'circle-radius', r);
+    m.setPaintProperty('stop-dot', 'circle-stroke-width', one ? 3 : 2.5);
+    m.setPaintProperty('stop-shadow', 'circle-radius', r + 1);
+    m.setPaintProperty('stop-hl', 'circle-radius', r + 9);
+    m.setLayoutProperty('stop-num', 'text-size', one ? 13 : 11);
+    m.setLayerZoomRange('stop-label', one ? 0 : 14.5, 24);
+    m.setFilter('stop-hl', ['==', ['get', 'id'], glHl || '']);
+    if (glPop) { glPop.remove(); glPop = null; }
+    fitMap(animate);
+  }
+  function stopBounds() {
+    let w = 180, so = 90, e = -180, n = -90, any = false;
+    T.days.forEach((d, di) => {
+      if (mapFilter !== 'all' && mapFilter !== String(di)) return;
+      d.stops.forEach(x => { if (!okLL(x)) return; const lo = Number(x.lon), la = Number(x.lat); any = true; w = Math.min(w, lo); e = Math.max(e, lo); so = Math.min(so, la); n = Math.max(n, la); });
+    });
+    return any ? [[w, so], [e, n]] : null;
+  }
+  function fitMap(animate) {
     if (!map) return;
+    if (GL) {
+      if (!glReady) return;
+      const el = map.getContainer(), w = el.clientWidth, h = el.clientHeight;
+      if (w < 60 || h < 60) return;
+      const b = stopBounds();
+      if (!b) { map.jumpTo({ center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 }); return; }
+      const p = Math.round(Math.min(56, w / 6, h / 6));
+      map.fitBounds(b, { padding: { top: Math.round(Math.min(p + 44, h / 3)), bottom: p, left: p, right: p }, maxZoom: 16, duration: animate ? 800 : 0 });
+      return;
+    }
     const pts = [];
     T.days.forEach((d, di) => { if (mapFilter === 'all' || mapFilter === String(di)) d.stops.forEach(s => pts.push([s.lat, s.lon])); });
     if (pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 16 });
@@ -917,10 +1019,19 @@
   }
   function highlight(id, pan = true) {
     const f0 = findStop(id);
-    if (f0 && mapFilter !== 'all' && mapFilter !== String(f0.di)) { mapFilter = String(f0.di); drawMap(); }
+    const switched = !!(f0 && mapFilter !== 'all' && mapFilter !== String(f0.di));
+    if (switched) { mapFilter = String(f0.di); drawMap(); }
     $$('.stop-card.hl', root).forEach(x => x.classList.remove('hl'));
     const card = root && $(`#stop-${CSS.escape(id)} .stop-card`, root);
     if (card) card.classList.add('hl');
+    if (GL) {
+      glHl = id;
+      if (map && glReady) {
+        map.setFilter('stop-hl', ['==', ['get', 'id'], id]);
+        if (pan && !switched && f0 && okLL(f0.s)) map.easeTo({ center: [Number(f0.s.lon), Number(f0.s.lat)], duration: 500 });
+      }
+      return;
+    }
     $$('.map-pin.hl').forEach(x => x.classList.remove('hl'));
     const m = markers.get(id);
     if (m) { const el = m.getElement(); if (el) el.firstChild.classList.add('hl'); if (pan) map.panTo(m.getLatLng(), { animate: true }); }
@@ -1114,10 +1225,31 @@
   }
 
   /* ---------------- modals ---------------- */
+  // The small map in a place sheet: same branded style, one pin with the place's icon.
+  async function placeMap(box, s, kind) {
+    if (!box || !okLL(s)) return null;
+    const lib = await OT.mapLib();
+    if (!box.isConnected) return null;
+    const ll = [Number(s.lon), Number(s.lat)];
+    if (lib) {
+      const pm = OT.vmap(box, { center: ll, zoom: 15.6, scrollZoom: false });
+      pm.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+      const el = document.createElement('div');
+      el.innerHTML = `<div class="map-pin big" style="--c:var(--brand)">${I(kind)}</div>`;
+      new lib.Marker({ element: el }).setLngLat(ll).addTo(pm);
+      return pm;
+    }
+    if (!window.L) return null;
+    const pm = L.map(box, { zoomControl: true, scrollWheelZoom: false }).setView([ll[1], ll[0]], 16);
+    L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(pm);
+    L.marker([ll[1], ll[0]]).addTo(pm);
+    return pm;
+  }
   async function openPlace(di, si) {
     const s = T.days[di] && T.days[di].stops[si];
     if (!s) return;
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
+    let pm = null, gone = false;
     const m = OT.modal(`
       <div class="k-${kind}">${OT.photo(s.image, kind, { cls: 'place-hero', sizes: '860px', big: true })}</div>
       ${s.image ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
@@ -1130,11 +1262,11 @@
       <p class="gps-line" data-gps2 hidden style="color:var(--ok)"></p>
       <div class="row"><a class="btn btn-ink" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-gpsbtn>${I('target')}${esc(t('Distance from me'))}</button>
       ${readOnly ? '' : `<select class="select" data-move style="width:auto;min-height:44px" aria-label="${esc(t('Move to day'))}"><option value="">${esc(t('Move to…'))}</option>${T.days.map((d, i) => i === di ? '' : `<option value="${i}">${esc(t('Day {n}', { n: i + 1 }))}</option>`).join('')}</select>`}</div>
-      <div class="place-map" data-map></div>`, { wide: true, label: s.name, onClose: stopGps });
+      <div class="place-map" data-map></div>`, { wide: true, label: s.name, onClose: () => { gone = true; stopGps(); if (pm) { pm.remove(); pm = null; } } });
     m.el.querySelector('[data-gpsbtn]').onclick = () => startGps(s, m.el.querySelector('[data-gps2]'));
     const mv = m.el.querySelector('[data-move]');
     if (mv) mv.onchange = () => { const to = Number(mv.value); if (mv.value === '') return; m.close(); mutate(tr => { const [x] = tr.days[di].stops.splice(si, 1); tr.days[to].stops.push(x); }); OT.toast(t('Moved to day {n}', { n: to + 1 })); };
-    setTimeout(() => { if (window.L) { const pm = L.map(m.el.querySelector('[data-map]'), { zoomControl: true, scrollWheelZoom: false }).setView([s.lat, s.lon], 16); L.tileLayer(TILE, { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(pm); L.marker([s.lat, s.lon]).addTo(pm); } }, 60);
+    setTimeout(() => placeMap(m.el.querySelector('[data-map]'), s, kind).then(x => { if (gone) { if (x) x.remove(); } else pm = x; }), 60);
     try {
       const d = await OT.api('/api/place', { method: 'POST', body: { name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wikipedia: s.wiki ? 'en:' + s.wiki : null, image: s.image, address: s.address } });
       const desc = m.el.querySelector('[data-desc]');
