@@ -46,7 +46,7 @@ const PRESS = /press[- ]?(service|office)|пресс-служб|прес-слу�
 // Never shown, from any source: nudity or sexual content, and violence, injury or death.
 const NSFW = /\b(nud(e|es|ity|ism|ist|ists)|naked|topless|bare breasts?|breasts?|nipples?|genitals?|penis|vagina|vulva|buttocks|erotic|erotica|porn\w*|sex|sexual|sexuality|lingerie|bikinis?|swimwear|underwear|strippers?|striptease|brothels?|prostitut\w*|fetish\w*|bdsm)\b|голот|гола жена|голи жени|гол мъж|еротик|порн|секс|бельо/;
 const GORE = /\b(corpses?|dead bod(y|ies)|cadavers?|bloody|gore|wounded|injur(y|ies|ed)|mutilat\w*|executions?|executed|beheading|massacres?|war crimes?|atrocit(y|ies)|genocide|mass graves?|autopsy|car crash(es)?|accident victims?|terror(ist)? attacks?|bombing victims?|murder(ed|s)?|killed)\b|труп|обезглав|убит|убийств|кръвопрол|масово убийство/;
-const PHOTO_V = 6; // 6: places without a Wikimedia photo also get one from their OSM entry, website or chain
+const PHOTO_V = 7; // 6: photos from a place's OSM entry or website; 7: stricter website photos, no chain photos
 /** Why a file must not be shown ('unsafe' for anyone, 'people' for photos of people), or '' when it's fine. */
 function unsafe(f, source) {
   const text = norm(String(f.title || '').replace(/^File:/i, '').replace(/\.[a-z0-9]+$/i, '')) + ' ' + norm(String(f.cats || '').replace(/\|/g, ' / '));

@@ -13,8 +13,10 @@
   A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
   // Photo safety. PHOTO_V is the server's photo-matching method; a stop photo picked by an older guessing method
   // (text search, nearby photo, category) stays hidden until the server has re-checked it.
-  A.PHOTO_V = 6;
-  A.shownImage = s => (s && s.image && (s.imgV === A.PHOTO_V || !['search', 'nearby', 'cat'].includes(s.imageSource)) ? s.image : null);
+  A.PHOTO_V = 7;
+  // A stop's photo, when it may be shown: chain photos never (they show another branch); photos from a guessing
+  // method or a website stay hidden until re-checked under the current rules.
+  A.shownImage = s => (s && s.image && s.imageSource !== 'brand' && (s.imgV === A.PHOTO_V || !['search', 'nearby', 'cat', 'site'].includes(s.imageSource)) ? s.image : null);
   // Asks the server once per photo whether it is safe to show (covers chosen before the current rules);
   // answers are kept on this device. Returns { url: true|false } for the URLs it knows about.
   const SAFE_KEY = 'otatam_photo_ok_v' + A.PHOTO_V;
@@ -44,17 +46,15 @@
     const s = String(u || ''), m = s.match(/\/wikipedia\/[a-z-]+\/(?:thumb\/)?([0-9a-f]\/[0-9a-f]{2}\/[^/?#]+)/i);
     try { return decodeURIComponent(m ? m[1] : s).toLowerCase(); } catch { return (m ? m[1] : s).toLowerCase(); }
   };
-  const nearNote = n => t('Nearby: {x} · {d}', { x: (OT.lang === 'bg' && n.titleBg) || n.title, d: A.dist(n.dist) });
-  const nearList = s => (Array.isArray(s && s.near) ? s.near : s && s.near ? [s.near] : []).filter(n => n && n.image);
   // How strongly a photo belongs to its stop: a shared photo stays with the stop it belongs to most.
-  const RANK = { p18: 6, lead: 6, cat: 5, osm: 5, site: 4, search: 3, nearby: 2, brand: 1 };
-  // Photos across a whole trip: no picture appears on more than one stop. Own photos first (a shared one stays
-  // with the stronger source, then the earlier stop); the stops left without one share out the nearby places'
-  // photos so that no two show the same. Map(stop id → { url, own, note, near }).
+  const RANK = { p18: 6, lead: 6, cat: 5, osm: 5, site: 4, search: 3, nearby: 2 };
+  // Photos across a whole trip: only photos of the place itself, and none on more than one stop (a shared one
+  // stays with the stronger source, then the earlier stop). A stop left without one shows a 3D view of its
+  // exact spot instead (OT.hydrateShots). Map(stop id → { url, own: true }).
   let picMemo = null;
   A.tripPics = trip => {
     const stops = ((trip && trip.days) || []).flatMap(d => d.stops || []);
-    const sig = OT.lang + stops.map(s => `${s.id}|${s.image || ''}|${s.imgV || ''}|${s.imageSource || ''}|${nearList(s).map(n => n.image).join(',')}`).join(';');
+    const sig = stops.map(s => `${s.id}|${s.image || ''}|${s.imgV || ''}|${s.imageSource || ''}`).join(';');
     if (picMemo && picMemo.trip === trip && picMemo.sig === sig) return picMemo.map;
     const map = new Map(), used = new Set();
     stops.map((s, i) => ({ s, i, url: A.shownImage(s) })).filter(x => x.url && !A.photoBad(x.url))
@@ -63,38 +63,19 @@
         const k = A.picKey(url);
         if (used.has(k)) return;
         used.add(k);
-        map.set(s.id, { url, own: true, note: s.imageSource === 'brand' ? t('Photo of the chain') : '' });
+        map.set(s.id, { url, own: true, note: '' });
       });
-    // Nearby photos: as many stops as possible get one (a matching: a stop may hand its nearest photo to a stop
-    // that has no other choice and take its next one), each the nearest it can have.
-    const need = stops.filter(s => !map.has(s.id)).map(s => ({ s, c: nearList(s).filter(x => !used.has(A.picKey(x.image)) && !A.photoBad(x.image)) }));
-    const owner = new Map(), pick = need.map(() => null);
-    const take = (i, x, k) => { owner.set(k, i); pick[i] = x; return true; };
-    const place = (i, seen) => {
-      // The nearest photo nobody has yet; only failing that, ask a stop to move to another of its photos.
-      for (const x of need[i].c) { const k = A.picKey(x.image); if (!owner.has(k) && !seen.has(k)) { seen.add(k); return take(i, x, k); } }
-      for (const x of need[i].c) {
-        const k = A.picKey(x.image);
-        if (seen.has(k) || !owner.has(k)) continue;
-        seen.add(k);
-        if (place(owner.get(k), seen)) return take(i, x, k);
-      }
-      return false;
-    };
-    need.forEach((_, i) => place(i, new Set()));
-    need.forEach(({ s }, i) => { const n = pick[i]; if (n) map.set(s.id, { url: n.image, own: false, near: n, note: nearNote(n) }); });
     picMemo = { trip, sig, map };
     return map;
   };
-  // The picture a stop shows within its trip (or, without a trip, on its own).
+  // The photo a stop shows within its trip (or, without a trip, on its own): always a photo of the place itself.
   A.stopPic = (s, trip) => {
     if (!s) return null;
     if (trip) return A.tripPics(trip).get(s.id) || null;
     const own = A.shownImage(s);
-    if (own) return { url: own, own: true, note: s.imageSource === 'brand' ? t('Photo of the chain') : '' };
-    const n = nearList(s)[0];
-    return n ? { url: n.image, own: false, near: n, note: nearNote(n) } : null;
+    return own ? { url: own, own: true, note: '' } : null;
   };
+
 
   // Trip cover: the city photo chosen when the plan was made, else the best-rated stop photo.
   A.coverOf = trip => {

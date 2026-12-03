@@ -1,22 +1,22 @@
 // More real photos for places that have none on Wikimedia (most cafés, restaurants, bars and shops).
 //
-// ownPhoto: photos that belong to the place itself, in this order:
+// ownPhoto: photos of the place itself, accurate and good-looking, in this order:
 //   1. its OpenStreetMap entry: a Commons file or category (wikimedia_commons), an image link (image) or
 //      a Wikidata item with an image (wikidata);
 //   2. the preview picture its own website publishes for sharing (og:image / twitter:image), the image
 //      link previews in chat apps show. Social networks, delivery and booking sites are not its website.
-//      Only a real landscape photo passes (no logos, icons or small pictures), and never one whose page
-//      or file name points to nudity, violence or a press office;
-//   3. its chain (brand:wikidata) when it has one: a photo of the chain, labelled as such in the app.
-// nearPhoto: when the place has no photo at all, the nearest Wikipedia place with a free photo (within 1 km).
-// The app labels it with that place's name and distance, so it never passes for the place itself.
+//      Only a real, sharp landscape photo passes: at least 800×420, JPEG or WebP, enough detail per pixel
+//      to be a photograph rather than a graphic, no logos, icons, menus, flyers or offers, and never one
+//      whose page or file name points to nudity, violence or a press office.
+// No chain photos and no photos of other places nearby: they don't show this place. A stop without a photo
+// of its own shows a 3D view of its exact spot in the app instead.
 // Every Commons photo goes through the same safety check as the rest of the app (photos.urlStatus).
 const { getJSON } = require('./http');
 const P = require('./photos');
 
 const UA = 'OTATAM/2.0 (+https://otatam-prod.vercel.app)';
 const BAD_HOST = /(^|\.)(facebook|fb|instagram|tiktok|twitter|x|threads|linktr|linkin|tripadvisor|booking|google|goo|g|yelp|zomato|talabat|deliveroo|ubereats|wolt|glovo|foodpanda|careem|noon|foursquare|wa|t|telegram|youtube|youtu|bit|tinyurl|linkedin|pinterest|vk|ok|airbnb|expedia|thefork|opentable|happycow|quandoo|bolt|uber|doordash|grubhub|justeat|takeaway|lieferando|sites|wixsite|business)\.[a-z.]+$/i;
-const NOT_PICTURE = /(logo|favicon|apple-touch|icon[-_.]|[-_/]icons?[-_./]|placeholder|no[-_]?image|default[-_]?(og|share|image|thumb)|share[-_]?default|og[-_]?default|sprite|avatar|badge|qr[-_]?code|\.svg|\.gif)/i;
+const NOT_PICTURE = /(logo|favicon|apple-touch|icon[-_.]|[-_/]icons?[-_./]|placeholder|no[-_]?image|default[-_]?(og|share|image|thumb)|share[-_]?default|og[-_]?default|sprite|avatar|badge|qr[-_]?code|\.svg|\.gif|\.png(\?|$)|menu|flyer|poster|promo|offer|discount|sale[-_.]|voucher|coupon|gift[-_]?card|price|deal[-_s.]|banner[-_]?text|text[-_]?banner|screenshot|map[-_.])/i;
 const NO_PROMO = new Set(['stripclub', 'brothel', 'love_hotel', 'swingerclub', 'casino', 'gambling', 'adult_gaming_centre', 'erotic', 'sex']);
 
 // A web address we may fetch: http(s), a real host name (not an IP address, not this machine), default port.
@@ -49,7 +49,8 @@ async function fetchCapped(url, { accept, max, ms, range } = {}) {
         if (accept.startsWith('text') && Buffer.concat(chunks).toString('latin1').includes('</head>')) break;
       }
       try { rd.cancel(); } catch {}
-      return { url: u.href, type: String(r.headers.get('content-type') || '').toLowerCase(), body: Buffer.concat(chunks).subarray(0, max) };
+      const cr = String(r.headers.get('content-range') || ''), total = Number((cr.match(/\/(\d+)$/) || [])[1] || (r.status === 200 ? r.headers.get('content-length') : 0)) || 0;
+      return { url: u.href, type: String(r.headers.get('content-type') || '').toLowerCase(), total, body: Buffer.concat(chunks).subarray(0, max) };
     } catch { return null; } finally { clearTimeout(timer); }
   }
   return null;
@@ -102,11 +103,13 @@ function metaTags(html) {
 async function webPicture(url, text = '') {
   if (!okUrl(url) || NOT_PICTURE.test(url) || P.unsafeText(text + ' ' + url)) return null;
   const r = await fetchCapped(url, { accept: 'image/webp,image/jpeg,image/png;q=0.9,*/*;q=0.5', max: 98304, ms: 4500, range: true });
-  if (!r || (r.type && !/^image\/(jpeg|jpg|pjpeg|png|webp)/.test(r.type))) return null;
+  if (!r || (r.type && !/^image\/(jpeg|jpg|pjpeg|webp)/.test(r.type))) return null; // PNGs are mostly graphics
   const d = dims(r.body);
-  if (!d || d.w < 480 || d.h < 270) return null;
+  if (!d || d.t === 'png' || d.w < 800 || d.h < 420) return null;
   const ratio = d.w / d.h;
-  if (ratio < 1.05 || ratio > 2.6) return null; // square and tall pictures are mostly logos and posters
+  if (ratio < 1.2 || ratio > 2.2) return null; // square, tall and very wide pictures are mostly logos, posters and banners
+  // A photograph carries far more detail per pixel than a flat graphic with text (when the size is known).
+  if (r.total && (r.total * 8) / (d.w * d.h) < (d.t === 'webp' ? .55 : .8)) return null;
   return { url: r.url, w: d.w, h: d.h };
 }
 
@@ -153,9 +156,9 @@ async function osmTags(stops) {
 }
 
 /**
- * A photo that belongs to the place: from its OpenStreetMap entry, its own website or its chain.
+ * A photo of the place itself: from its OpenStreetMap entry or its own website.
  * s: a stop ({ name, kind, wikidata, website, osm }); tags: its OSM extratags (or {}).
- * Returns { image, imageSource ('osm' | 'p18' | 'site' | 'brand'), imagePage, imageBy, imageScore, imgV } or null.
+ * Returns { image, imageSource ('osm' | 'p18' | 'site'), imagePage, imageBy, imageScore, imgV } or null.
  */
 async function ownPhoto(s, tags = {}) {
   if (NO_PROMO.has(String(tags._type || '').toLowerCase()) || NO_PROMO.has(String(tags.amenity || tags.shop || '').toLowerCase())) return null;
@@ -186,44 +189,7 @@ async function ownPhoto(s, tags = {}) {
     const p = await sitePhoto(site).catch(() => null);
     if (p) return Object.assign(p, { imageSource: 'site', imageScore: -2, imgV: P.PHOTO_V });
   }
-  // 3. Its chain.
-  const brand = /^Q\d+$/.test(tags['brand:wikidata'] || '') ? tags['brand:wikidata'] : null;
-  if (brand) {
-    const d = await getJSON(`https://www.wikidata.org/w/api.php?action=wbgetclaims&format=json&property=P18&entity=${brand}`, { timeout: 4000 }).catch(() => null);
-    const p18 = d && d.claims && d.claims.P18 && d.claims.P18[0] && d.claims.P18[0].mainsnak.datavalue && d.claims.P18[0].mainsnak.datavalue.value;
-    if (p18) { const f = await commonsTitle(p18, 'search'); if (f) return Object.assign(commonsOut(f, 'brand', String(tags.brand || '').slice(0, 40)), { imageScore: -4 }); }
-  }
   return null;
 }
 
-/**
- * Wikipedia places with a free photo near a stop (within 1.5 km), nearest first, up to 6:
- * [{ image, title, titleBg, dist (m), page }]. Several, so that the app can give every stop a different one.
- * Shown only with the place's name and distance, for stops that have no photo of their own.
- */
-async function nearPhoto(s) {
-  const lat = Number(s.lat), lon = Number(s.lon);
-  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-  const d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
-    action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${lat}|${lon}`, ggsradius: '1500', ggslimit: '40',
-    prop: 'pageimages|coordinates|pageprops|langlinks', piprop: 'thumbnail|name', pithumbsize: '960', pilicense: 'free', ppprop: 'wikibase_item', lllang: 'bg', lllimit: '25', origin: '*'
-  }), { timeout: 5000 }).catch(() => null);
-  const own = P.isBusiness(s) ? '' : String(s.wiki || '').toLowerCase();
-  const pages = ((d && d.query && d.query.pages) || [])
-    .filter(p => p.thumbnail && p.coordinates && p.coordinates[0] && p.pageimage && !/\b(map|locator|logo|flag|coat of arms|seal|emblem|location|svg)\b|\.svg$/i.test(p.pageimage.replace(/_/g, ' ')))
-    .filter(p => !/^(list|lists|timeline|history) of\b/i.test(p.title) && p.thumbnail.width / p.thumbnail.height >= 0.72)
-    .filter(p => !(s.wikidata && p.pageprops && p.pageprops.wikibase_item === s.wikidata) && p.title.toLowerCase() !== own)
-    .map(p => ({ p, m: Math.round(P.km(lat, lon, p.coordinates[0].lat, p.coordinates[0].lon) * 1000) }))
-    .sort((a, b) => a.m - b.m);
-  // One photo per Wikipedia place, and one place per photo (two articles can share a picture).
-  const seen = new Set(), uniq = pages.filter(x => { const k = x.p.pageimage.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
-  if (!uniq.length) return null;
-  const ok = await P.urlStatus(uniq.map(x => x.p.thumbnail.source), 'nearby').catch(() => uniq.map(() => null));
-  const list = uniq.filter((x, i) => ok[i] === true).slice(0, 6).map(({ p, m }) => {
-    const bg = p.langlinks && p.langlinks[0] && (p.langlinks[0].title || p.langlinks[0]['*']);
-    return { image: p.thumbnail.source, title: p.title.slice(0, 90), ...(bg ? { titleBg: String(bg).slice(0, 90) } : {}), dist: m, page: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')) };
-  });
-  return list.length ? list : null;
-}
-
-module.exports = { ownPhoto, osmTags, nearPhoto, sitePhoto, webPicture, dims, metaTags, okUrl };
+module.exports = { ownPhoto, osmTags, sitePhoto, webPicture, dims, metaTags, okUrl };

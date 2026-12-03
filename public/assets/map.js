@@ -406,8 +406,8 @@
   // A map in an OTATAM style. Like a game camera: drag with the right mouse button (or two fingers) to turn
   // and tilt it; the compass button turns north back up. opts.d3 overrides the viewer's 3D choice.
   OT.vmap = function (el, opts = {}) {
-    const p = OT.mapPrefs(), theme = p.theme, o = Object.assign({}, opts), d3 = o.d3 != null ? !!o.d3 : !!p.d3;
-    delete o.d3;
+    const p = OT.mapPrefs(), o = Object.assign({}, opts), theme = THEMES[o.theme] ? o.theme : p.theme, d3 = o.d3 != null ? !!o.d3 : !!p.d3;
+    delete o.d3; delete o.theme;
     el.classList.toggle('map-night', theme === 'night');
     el.classList.toggle('map-real', theme === 'real');
     const m = new window.maplibregl.Map(Object.assign({
@@ -417,5 +417,90 @@
     m.on('load', () => { addImages(m); OT.map3d(m, d3); });
     m.on('styleimagemissing', () => addImages(m));
     return m;
+  };
+
+  /* ---------- a 3D view of a spot, for stops without a photo of their own ----------
+     One hidden map draws the realistic 3D view of each place (its exact spot from a low helicopter angle, a pin on
+     it, buildings and hills around) and keeps it as a picture: accurate, unlike a photo of somewhere nearby.
+     One at a time; kept for the visit; the hidden map is let go a minute after the last one. */
+  const shots = new Map();
+  let shotMap = null, shotQueue = Promise.resolve(), shotBye = 0;
+  function spotPin(m) {
+    if (m.hasImage('ot-spot-pin')) return;
+    m.addImage('ot-spot-pin', img(30, 40, x => {
+      const cx = 15, cy = 14, R = 11, ty = 36, b = Math.acos(R / (ty - cy));
+      const drop = () => { x.beginPath(); x.moveTo(cx, ty); x.arc(cx, cy, R, Math.PI / 2 - b, Math.PI / 2 + b, true); x.closePath(); };
+      x.save(); x.shadowColor = 'rgba(8,30,22,.45)'; x.shadowBlur = 5; x.shadowOffsetY = 2; drop(); x.lineJoin = 'round'; x.lineWidth = 4; x.strokeStyle = '#fff'; x.stroke(); x.fillStyle = '#fff'; x.fill(); x.restore();
+      drop(); const g = x.createLinearGradient(0, cy - R, 0, ty); g.addColorStop(0, '#2f7a62'); g.addColorStop(1, '#173f33'); x.fillStyle = g; x.fill();
+      x.beginPath(); x.arc(cx, cy, 4.6, 0, Math.PI * 2); x.fillStyle = '#dff98f'; x.fill();
+    }), { pixelRatio: 2 });
+  }
+  async function shotEngine(lon, lat) {
+    if (shotMap) return shotMap;
+    const lib = await OT.mapLib();
+    if (!lib) return null;
+    const el = document.createElement('div');
+    el.setAttribute('aria-hidden', 'true');
+    el.style.cssText = 'position:fixed;left:-10000px;top:0;width:520px;height:340px;pointer-events:none;';
+    document.body.appendChild(el);
+    const m = OT.vmap(el, { theme: 'real', d3: true, center: [lon, lat], zoom: 17.1, pitch: 63, interactive: false, attributionControl: false, fadeDuration: 0, pixelRatio: Math.min(2, Math.max(1.5, window.devicePixelRatio || 1)), canvasContextAttributes: { preserveDrawingBuffer: true, antialias: true } });
+    const ok = await new Promise(res => { const t = setTimeout(() => res(false), 15000); m.once('load', () => { clearTimeout(t); res(true); }); });
+    if (!ok) { try { m.remove(); } catch {} el.remove(); return null; }
+    spotPin(m);
+    m.addSource('ot-spot', { type: 'geojson', data: { type: 'FeatureCollection', features: [] } });
+    m.addLayer({ id: 'ot-spot-glow', type: 'circle', source: 'ot-spot', paint: { 'circle-radius': 26, 'circle-color': '#dff98f', 'circle-opacity': .35, 'circle-blur': .9, 'circle-pitch-alignment': 'map' } });
+    m.addLayer({ id: 'ot-spot', type: 'symbol', source: 'ot-spot', layout: { 'icon-image': 'ot-spot-pin', 'icon-anchor': 'bottom', 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-pitch-alignment': 'viewport' } });
+    shotMap = { m, el };
+    return shotMap;
+  }
+  /** A picture (data URL) of the realistic 3D view of a spot, or null when this browser can't draw it. */
+  OT.spotShot = function (lat, lon) {
+    lat = Number(lat); lon = Number(lon);
+    if (!Number.isFinite(lat) || !Number.isFinite(lon)) return Promise.resolve(null);
+    const k = lat.toFixed(5) + ',' + lon.toFixed(5);
+    if (shots.has(k)) return shots.get(k);
+    const job = shotQueue.then(async () => {
+      clearTimeout(shotBye);
+      const e = await shotEngine(lon, lat).catch(() => null);
+      if (!e) return null;
+      const { m } = e;
+      m.getSource('ot-spot').setData({ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [lon, lat] } });
+      // Each place from its own angle, looking roughly north so the afternoon sun lights the facades.
+      const bearing = -35 + (Math.abs(Math.round(lat * 7919 + lon * 104729)) % 70);
+      m.jumpTo({ center: [lon, lat], zoom: 17.1, pitch: 63, bearing });
+      await new Promise(res => { const t = setTimeout(res, 10000); m.once('idle', () => { clearTimeout(t); res(); }); m.triggerRepaint(); });
+      let url = null;
+      try { url = m.getCanvas().toDataURL('image/jpeg', .86); } catch { url = null; }
+      shotBye = setTimeout(() => { if (shotMap) { try { shotMap.m.remove(); } catch {} shotMap.el.remove(); shotMap = null; } }, 60000);
+      return url && url.length > 4000 ? url : null;
+    }).catch(() => null);
+    shotQueue = job;
+    shots.set(k, job);
+    return job;
+  };
+  /** Draws the 3D views into the photo frames without a photo (OT.photo with geo) under root, as they come into view. */
+  OT.hydrateShots = function (root) {
+    if (!root || !('IntersectionObserver' in window)) return;
+    const els = [...root.querySelectorAll('.ph-wrap.has-map[data-geo]:not([data-shot])')];
+    if (!els.length) return;
+    els.forEach(el => { el.dataset.shot = '1'; });
+    OT.mapLib().then(lib => {
+      if (!lib) return;
+      const io = new IntersectionObserver(entries => entries.forEach(en => {
+        if (!en.isIntersecting) return;
+        io.unobserve(en.target);
+        OT.putShot(en.target);
+      }), { rootMargin: '300px 0px' });
+      els.forEach(el => io.observe(el));
+    });
+  };
+  /** Puts the 3D view of a frame's spot (data-geo="lat,lon") into it, fading in over the flat map. */
+  OT.putShot = function (el, geo) {
+    const [la, lo] = String(geo || el.dataset.geo || '').split(',').map(Number);
+    return OT.spotShot(la, lo).then(url => {
+      if (!url || !el.isConnected || el.querySelector('.ph-shot')) return;
+      el.insertAdjacentHTML('beforeend', `<img class="ph-shot" alt="" src="${url}"><span class="ph-note ph-3d" title="${OT.esc(OT.t('3D view of the spot'))}">${OT.icon('globe')}<span class="ph-3d-t">${OT.esc(OT.t('3D view of the spot'))}</span><b class="ph-3d-s">3D</b></span>`);
+      requestAnimationFrame(() => el.classList.add('shot-on'));
+    });
   };
 })();

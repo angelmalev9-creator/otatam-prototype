@@ -183,24 +183,22 @@
     });
     for (let round = 0; round < 3; round++) {
       // Also stops still without any picture: they get the nearest Wikipedia place's photo, labelled as such.
-      // Stops that show no photo of their own (none, or one another stop shows) get a list of nearby places' photos.
-      const pics = A.tripPics(T), noOwn = s => !(pics.get(s.id) && pics.get(s.id).own);
-      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V) || (noOwn(s) && !Array.isArray(s.near) && s.nearTried !== 2))).slice(0, 24);
+      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V))).slice(0, 24);
       if (!need.length) return;
       need.forEach(s => photoAsked.add(s.id));
       let r;
       try {
-        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, role: s.role || null, image: s.image || null, imageSource: s.imageSource || null, osm: s.osm || null, website: s.website || null, needNear: noOwn(s) && !Array.isArray(s.near) })) }, timeout: 30000 });
+        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, role: s.role || null, image: s.image || null, imageSource: s.imageSource || null, osm: s.osm || null, website: s.website || null })) }, timeout: 30000 });
       } catch { return; }
       if (run !== photoRun || trip !== T) return;
       let changed = false;
       need.forEach(s => {
         const p = r.photos && r.photos[s.id];
         if (!p) { if (!s.image) { s.imgTried = 2; changed = true; } return; }
-        if ('near' in p) { s.near = Array.isArray(p.near) ? p.near.slice(0, 6) : null; s.nearTried = 2; changed = true; }
-        if (p.imgV !== PHOTO_V) return; // only the nearby picture came back this time
+        if (s.near) { delete s.near; delete s.nearTried; changed = true; } // pictures of other places nearby are no longer shown
+        if (p.imgV !== PHOTO_V) return;
         if (p.image && p.image !== s.image) { Object.assign(s, { image: p.image, imageSource: p.imageSource, imagePage: p.imagePage, imageBy: p.imageBy }); changed = true; }
-        // The re-check found the old photo doesn't belong to the place: drop it (the nearby picture or a map of the spot shows instead).
+        // The re-check found the old photo doesn't belong to the place: drop it (a 3D view of the spot shows instead).
         if (!p.image && s.image) { Object.assign(s, { image: null, imageSource: null, imagePage: null, imageBy: null }); changed = true; }
         if (s.imgV !== PHOTO_V) { s.imgV = PHOTO_V; changed = true; }
         if (!s.image) s.imgTried = 2;
@@ -255,6 +253,8 @@
     if (!m) return;
     if (tab === 'plan' || tab === 'map') { m.innerHTML = planHTML(); watchDays(); }
     else if (tab === 'today') m.innerHTML = todayHTML();
+    // Stops without a photo of their own: a 3D view of their exact spot, drawn as each card comes into view.
+    if (tab === 'plan' || tab === 'map' || tab === 'today') OT.hydrateShots && OT.hydrateShots(m);
     else if (tab === 'budget') m.innerHTML = budgetHTML();
     else if (tab === 'bookings') { m.innerHTML = bookingsHTML(); autoCheck(); }
     else if (tab === 'checklist') m.innerHTML = checklistHTML();
@@ -1471,6 +1471,8 @@
           <p class="small muted mcard-note">${esc(t('OTATAM picks from real places nearby. Counts as one AI edit.'))}</p>
         </form>`}
       </div>`;
+    // No photo of its own: the 3D view of its exact spot.
+    if (!img && OT.putShot) OT.putShot(card.querySelector('.mcard-ph'), `${s.lat},${s.lon}`);
     requestAnimationFrame(() => card.classList.add('open'));
     card.onclick = e => {
       const b = e.target.closest('[data-mc],[data-chip]');
@@ -1824,15 +1826,13 @@
     if (!s) return;
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
     let pm = null, gone = false;
-    // The stop's photo within the trip: its own (unless another stop shows the same one), or a nearby place's
-    // photo with that place's name and distance. A photo from an older guessing method stays hidden until re-checked.
-    const pic = A.stopPic(s, T), img = pic && pic.own ? pic.url : null;
-    const near = pic && !pic.own ? pic : null, head = img || (near && near.url), nn = near && near.near;
-    const credit = s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : s.imageSource === 'site' ? t('Photo from the place’s own website') : s.imageSource === 'brand' ? t('Photo of the chain, not necessarily this place · Wikimedia Commons') : t('Photo: Wikimedia Commons');
+    // The stop's photo within the trip: a photo of the place itself (unless another stop shows the same one).
+    // Without one, the sheet opens on the live 3D view of the spot. Photos from an older method stay hidden until re-checked.
+    const pic = A.stopPic(s, T), img = pic && pic.own ? pic.url : null, head = img;
+    const credit = s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : s.imageSource === 'site' ? t('Photo from the place’s own website') : t('Photo: Wikimedia Commons');
     const m = OT.modal(`
-      <div class="k-${kind}" data-hero>${head ? OT.photo(head, kind, { cls: 'place-hero', sizes: '860px', big: true, note: near ? near.note : '' }) : '<div class="place-map place-hero" data-map></div>'}</div>
-      ${img ? `<p class="place-credit">${esc(credit)}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>`
-        : near ? `<p class="place-credit">${esc(t('No photo of this place yet. This is {x}, {d} away · Wikimedia Commons', { x: (OT.lang === 'bg' && nn.titleBg) || nn.title, d: A.dist(nn.dist) }))}${nn.page ? ` · <a href="${esc(nn.page)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
+      <div class="k-${kind}" data-hero>${head ? OT.photo(head, kind, { cls: 'place-hero', sizes: '860px', big: true }) : '<div class="place-map place-hero" data-map></div>'}</div>
+      ${img ? `<p class="place-credit">${esc(credit)}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
       <h2>${esc(s.name)}</h2>
       <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${ROLE[s.role] ? `<span class="tag">${I(ROLE[s.role][1])}${esc(t(ROLE[s.role][0]))}</span>` : ''}${s.romantic ? `<span class="tag">${I('heart')}${esc(t('Romantic'))}</span>` : ''}${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
       ${s.why ? `<p style="margin:0 0 8px">${esc(s.why)}</p>` : ''}
@@ -1858,12 +1858,7 @@
       const own = (d.photos || []).find(u => u && !taken.has(A.picKey(u)));
       if (!img && own) {
         const hero = m.el.querySelector('[data-hero]'), mapEl = hero && hero.querySelector('[data-map]'), slot = m.el.querySelector('[data-map-slot]');
-        if (hero && near) {
-          const old = hero.querySelector('.ph-wrap'), cr = m.el.querySelector('.place-credit');
-          if (old) old.remove();
-          hero.insertAdjacentHTML('afterbegin', OT.photo(own, kind, { cls: 'place-hero', sizes: '860px', big: true }));
-          if (cr) cr.textContent = t('Photo: Wikimedia Commons');
-        } else if (hero && mapEl && slot) { mapEl.classList.remove('place-hero'); slot.appendChild(mapEl); hero.insertAdjacentHTML('afterbegin', OT.photo(own, kind, { cls: 'place-hero', sizes: '860px', big: true })); if (pm && pm.resize) setTimeout(() => pm.resize(), 0); }
+        if (hero && mapEl && slot) { mapEl.classList.remove('place-hero'); slot.appendChild(mapEl); hero.insertAdjacentHTML('afterbegin', OT.photo(own, kind, { cls: 'place-hero', sizes: '860px', big: true })); if (pm && pm.resize) setTimeout(() => pm.resize(), 0); }
       }
     } catch { const addr = m.el.querySelector('[data-addr]'); if (addr) addr.textContent = s.address || t('Not available'); }
   }

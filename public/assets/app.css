@@ -750,3 +750,14 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 .stop-media .ph-note{left:4px;bottom:4px;max-width:calc(100% - 8px);font-size:10px;padding:3px 6px;-webkit-line-clamp:2}
 .mcard-ph .ph-note{left:8px;bottom:8px;max-width:calc(100% - 16px)}
 .mcard-ph .ph-note .ic{width:11px;height:11px;opacity:1}
+
+/* A 3D view of the exact spot, for stops without a photo of their own: fades in over the flat map. */
+.ph-wrap>img.ph-shot,.mcard-ph>img.ph-shot{position:absolute;inset:0;z-index:2;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .6s var(--ease)}
+.shot-on>img.ph-shot{opacity:1}
+.ph-note.ph-3d{z-index:3}
+.shot-on .ph-pin{display:none}
+/* Real photos: a touch more colour and depth. */
+.ph-wrap>img:not(.ph-shot),.mcard-ph>img:not(.ph-shot),.place-hero img{filter:saturate(1.08) contrast(1.04)}
+.ph-3d-s{display:none}
+.stop-media .ph-3d .ph-3d-t{display:none}
+.stop-media .ph-3d .ph-3d-s{display:inline;font-weight:700}
