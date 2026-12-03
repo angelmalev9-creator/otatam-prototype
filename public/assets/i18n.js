@@ -866,4 +866,6 @@ window.OT.BG = {
   "Check the destination": "Проверете дестинацията",
   "Choose another place": "Избери друго място",
   "Plan {d}": "Планирай {d}",
+  "Up to {n} days per trip for now. Longer trips come with free accounts, which are being switched on.": "Засега до {n} дни на пътуване. По-дългите пътувания идват с безплатните акаунти, които се включват в момента.",
+  "Up to {n} days per trip on your plan.": "До {n} дни на пътуване с вашия план.",
 };

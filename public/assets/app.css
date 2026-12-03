@@ -74,6 +74,8 @@
 .stepper{display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:999px;background:var(--surface);overflow:hidden;box-shadow:var(--shadow-1)}
 .stepper button{width:52px;height:52px;border:0;background:transparent;font-size:22px;color:var(--ink)}
 .stepper button:hover{background:var(--paper)}
+.stepper button:disabled{opacity:.35;cursor:not-allowed;background:transparent}
+[data-limit] svg{width:16px;height:16px;vertical-align:-3px;margin-right:2px;color:var(--brand,#1f7a5a)}
 .stepper output{min-width:120px;text-align:center;font-weight:650;font-size:18px}
 .choice-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
 .choice{display:grid;gap:6px;text-align:left;padding:18px;border-radius:20px;border:1px solid var(--line);background:var(--surface);min-height:100px;transition:box-shadow .15s,border-color .15s}

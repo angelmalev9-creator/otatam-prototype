@@ -320,12 +320,16 @@
   async function wizard(params) {
     const cfg = await OT.config();
     const lim = (cfg.limits || {})[OT.user ? (OT.isPro() ? 'pro' : 'free') : 'guest'] || { maxDays: 7 };
+    // Longer trips can be unlocked only when there is a way to unlock them: an account for guests, Pro for
+    // signed-in travellers. Without one, the day limit is simply the limit, never a button that leads nowhere.
+    const canUnlock = OT.user ? !OT.isPro() && !!cfg.billing : !!cfg.accounts;
+    const maxDays = canUnlock ? 14 : Math.min(14, lim.maxDays || 14);
     const W = {
       step: 0,
       place: null,
       query: params.get('dest') || '',
       startDate: params.get('start') || OT.addDays(OT.today(), 21),
-      days: Math.max(1, Math.min(21, Number(params.get('days')) || 3)),
+      days: Math.max(1, Math.min(maxDays, Number(params.get('days')) || 3)),
       party: 'couple', travellers: 2,
       interests: (params.get('interests') || 'culture,food').split(',').filter(Boolean),
       pace: 'balanced', style: 'value', budget: '', notes: '', departure: ''
@@ -428,10 +432,13 @@
         const f = iso => OT.date(iso, { weekday: 'short', day: 'numeric', month: 'long' });
         $('.when-sum', body).innerHTML = `<small>${esc(t('Your trip'))}</small><b>${esc(f(W.startDate))}${W.days > 1 ? ` <i>→</i> ${esc(f(endIso))}` : ''}</b><span>${esc(OT.pl(W.days, 'day'))}</span>`;
         const h = $('[data-limit]', body);
-        if (W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays }) : t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }))}`;
+        const more = $('[data-d="1"]', body);
+        if (more) more.disabled = W.days >= maxDays;
+        if (!canUnlock && W.days >= maxDays) h.innerHTML = `${I('info')} ${esc(OT.user ? t('Up to {n} days per trip on your plan.', { n: maxDays }) : t('Up to {n} days per trip for now. Longer trips come with free accounts, which are being switched on.', { n: maxDays }))}`;
+        else if (W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays }) : t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }))}`;
         else h.textContent = '';
       };
-      $$('[data-d]', body).forEach(b => b.onclick = () => { W.days = Math.max(1, Math.min(14, W.days + Number(b.dataset.d))); upd(); });
+      $$('[data-d]', body).forEach(b => b.onclick = () => { W.days = Math.max(1, Math.min(maxDays, W.days + Number(b.dataset.d))); upd(); });
       upd();
     }
 
@@ -462,6 +469,7 @@
     }
 
     async function generate() {
+      if (W.days > maxDays) W.days = maxDays;
       if (W.days > lim.maxDays) {
         if (!OT.user) { const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }) }); if (u) { afterAuth(); } return; }
         A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays })); return;
