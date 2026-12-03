@@ -30,9 +30,10 @@ module.exports = async function handler(req, res) {
       items.length ? geo.enrichImages(items, { budgetMs: 12000 }) : null,
       covers.length ? P.urlStatus(covers, 'p18').catch(() => covers.map(() => null)) : []
     ]);
-    // Still no photo of the place itself: the nearest Wikipedia place with a photo (shown with its name and distance).
+    // Still no photo of the place itself (or one another stop already shows): nearby Wikipedia places with
+    // photos, nearest first, so the app can give every stop a different one (shown with name and distance).
     const near = {}, NP = require('./_lib/placephoto');
-    const lacking = items.filter(x => (x.imgV === V || x.needNear) && !x.image).slice(0, 24);
+    const lacking = items.filter(x => x.needNear || (x.imgV === V && !x.image)).slice(0, 24);
     await Promise.race([
       Promise.all(lacking.map(x => NP.nearPhoto(x).then(n => { near[x.id] = n; }).catch(() => {}))),
       new Promise(r => setTimeout(r, 6000))

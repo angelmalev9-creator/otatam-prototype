@@ -197,14 +197,15 @@ async function ownPhoto(s, tags = {}) {
 }
 
 /**
- * The nearest Wikipedia place with a free photo, within 1 km: { image, title, titleBg, dist (m), page } or null.
- * Shown only with its name and distance, for stops that have no photo of their own.
+ * Wikipedia places with a free photo near a stop (within 1.5 km), nearest first, up to 6:
+ * [{ image, title, titleBg, dist (m), page }]. Several, so that the app can give every stop a different one.
+ * Shown only with the place's name and distance, for stops that have no photo of their own.
  */
 async function nearPhoto(s) {
   const lat = Number(s.lat), lon = Number(s.lon);
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   const d = await getJSON('https://en.wikipedia.org/w/api.php?' + new URLSearchParams({
-    action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${lat}|${lon}`, ggsradius: '1000', ggslimit: '25',
+    action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${lat}|${lon}`, ggsradius: '1500', ggslimit: '40',
     prop: 'pageimages|coordinates|pageprops|langlinks', piprop: 'thumbnail|name', pithumbsize: '960', pilicense: 'free', ppprop: 'wikibase_item', lllang: 'bg', lllimit: '25', origin: '*'
   }), { timeout: 5000 }).catch(() => null);
   const own = P.isBusiness(s) ? '' : String(s.wiki || '').toLowerCase();
@@ -213,14 +214,16 @@ async function nearPhoto(s) {
     .filter(p => !/^(list|lists|timeline|history) of\b/i.test(p.title) && p.thumbnail.width / p.thumbnail.height >= 0.72)
     .filter(p => !(s.wikidata && p.pageprops && p.pageprops.wikibase_item === s.wikidata) && p.title.toLowerCase() !== own)
     .map(p => ({ p, m: Math.round(P.km(lat, lon, p.coordinates[0].lat, p.coordinates[0].lon) * 1000) }))
-    .sort((a, b) => a.m - b.m)
-    .slice(0, 4);
-  if (!pages.length) return null;
-  const ok = await P.urlStatus(pages.map(x => x.p.thumbnail.source), 'nearby').catch(() => pages.map(() => null));
-  const i = ok.findIndex(v => v === true);
-  if (i < 0) return null;
-  const { p, m } = pages[i], bg = p.langlinks && p.langlinks[0] && (p.langlinks[0].title || p.langlinks[0]['*']);
-  return { image: p.thumbnail.source, title: p.title.slice(0, 90), ...(bg ? { titleBg: String(bg).slice(0, 90) } : {}), dist: m, page: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')) };
+    .sort((a, b) => a.m - b.m);
+  // One photo per Wikipedia place, and one place per photo (two articles can share a picture).
+  const seen = new Set(), uniq = pages.filter(x => { const k = x.p.pageimage.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).slice(0, 10);
+  if (!uniq.length) return null;
+  const ok = await P.urlStatus(uniq.map(x => x.p.thumbnail.source), 'nearby').catch(() => uniq.map(() => null));
+  const list = uniq.filter((x, i) => ok[i] === true).slice(0, 6).map(({ p, m }) => {
+    const bg = p.langlinks && p.langlinks[0] && (p.langlinks[0].title || p.langlinks[0]['*']);
+    return { image: p.thumbnail.source, title: p.title.slice(0, 90), ...(bg ? { titleBg: String(bg).slice(0, 90) } : {}), dist: m, page: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.title.replace(/ /g, '_')) };
+  });
+  return list.length ? list : null;
 }
 
 module.exports = { ownPhoto, osmTags, nearPhoto, sitePhoto, webPicture, dims, metaTags, okUrl };

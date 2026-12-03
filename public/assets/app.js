@@ -39,12 +39,61 @@
   // That one always carries the place's name and distance ("Nearby: Al Fahidi Fort · 160 m"), so it never
   // passes for the stop itself.
   A.dist = m => (m < 1000 ? t('{n} m', { n: Math.max(10, Math.round(m / 10) * 10) }) : t('{n} km', { n: (m / 1000).toFixed(1) }));
-  A.stopPic = s => {
+  // Same photo, whatever its size or address form: Wikimedia files by their file path, other pictures by URL.
+  A.picKey = u => {
+    const s = String(u || ''), m = s.match(/\/wikipedia\/[a-z-]+\/(?:thumb\/)?([0-9a-f]\/[0-9a-f]{2}\/[^/?#]+)/i);
+    try { return decodeURIComponent(m ? m[1] : s).toLowerCase(); } catch { return (m ? m[1] : s).toLowerCase(); }
+  };
+  const nearNote = n => t('Nearby: {x} · {d}', { x: (OT.lang === 'bg' && n.titleBg) || n.title, d: A.dist(n.dist) });
+  const nearList = s => (Array.isArray(s && s.near) ? s.near : s && s.near ? [s.near] : []).filter(n => n && n.image);
+  // How strongly a photo belongs to its stop: a shared photo stays with the stop it belongs to most.
+  const RANK = { p18: 6, lead: 6, cat: 5, osm: 5, site: 4, search: 3, nearby: 2, brand: 1 };
+  // Photos across a whole trip: no picture appears on more than one stop. Own photos first (a shared one stays
+  // with the stronger source, then the earlier stop); the stops left without one share out the nearby places'
+  // photos so that no two show the same. Map(stop id → { url, own, note, near }).
+  let picMemo = null;
+  A.tripPics = trip => {
+    const stops = ((trip && trip.days) || []).flatMap(d => d.stops || []);
+    const sig = OT.lang + stops.map(s => `${s.id}|${s.image || ''}|${s.imgV || ''}|${s.imageSource || ''}|${nearList(s).map(n => n.image).join(',')}`).join(';');
+    if (picMemo && picMemo.trip === trip && picMemo.sig === sig) return picMemo.map;
+    const map = new Map(), used = new Set();
+    stops.map((s, i) => ({ s, i, url: A.shownImage(s) })).filter(x => x.url && !A.photoBad(x.url))
+      .sort((a, b) => ((RANK[b.s.imageSource] ?? (b.s.imageSource ? 3 : 6)) - (RANK[a.s.imageSource] ?? (a.s.imageSource ? 3 : 6))) || a.i - b.i)
+      .forEach(({ s, url }) => {
+        const k = A.picKey(url);
+        if (used.has(k)) return;
+        used.add(k);
+        map.set(s.id, { url, own: true, note: s.imageSource === 'brand' ? t('Photo of the chain') : '' });
+      });
+    // Nearby photos: as many stops as possible get one (a matching: a stop may hand its nearest photo to a stop
+    // that has no other choice and take its next one), each the nearest it can have.
+    const need = stops.filter(s => !map.has(s.id)).map(s => ({ s, c: nearList(s).filter(x => !used.has(A.picKey(x.image)) && !A.photoBad(x.image)) }));
+    const owner = new Map(), pick = need.map(() => null);
+    const take = (i, x, k) => { owner.set(k, i); pick[i] = x; return true; };
+    const place = (i, seen) => {
+      // The nearest photo nobody has yet; only failing that, ask a stop to move to another of its photos.
+      for (const x of need[i].c) { const k = A.picKey(x.image); if (!owner.has(k) && !seen.has(k)) { seen.add(k); return take(i, x, k); } }
+      for (const x of need[i].c) {
+        const k = A.picKey(x.image);
+        if (seen.has(k) || !owner.has(k)) continue;
+        seen.add(k);
+        if (place(owner.get(k), seen)) return take(i, x, k);
+      }
+      return false;
+    };
+    need.forEach((_, i) => place(i, new Set()));
+    need.forEach(({ s }, i) => { const n = pick[i]; if (n) map.set(s.id, { url: n.image, own: false, near: n, note: nearNote(n) }); });
+    picMemo = { trip, sig, map };
+    return map;
+  };
+  // The picture a stop shows within its trip (or, without a trip, on its own).
+  A.stopPic = (s, trip) => {
+    if (!s) return null;
+    if (trip) return A.tripPics(trip).get(s.id) || null;
     const own = A.shownImage(s);
     if (own) return { url: own, own: true, note: s.imageSource === 'brand' ? t('Photo of the chain') : '' };
-    const n = s && s.near;
-    if (n && n.image && !A.photoBad(n.image)) return { url: n.image, own: false, note: t('Nearby: {x} · {d}', { x: (OT.lang === 'bg' && n.titleBg) || n.title, d: A.dist(n.dist) }) };
-    return null;
+    const n = nearList(s)[0];
+    return n ? { url: n.image, own: false, near: n, note: nearNote(n) } : null;
   };
 
   // Trip cover: the city photo chosen when the plan was made, else the best-rated stop photo.
