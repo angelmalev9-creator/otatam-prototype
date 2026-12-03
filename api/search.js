@@ -63,13 +63,17 @@ module.exports = async function handler(req, res) {
     if (type === 'xdiag' && (process.env.VERCEL_ENV !== 'production' || q(req, 'k') === 'a8d7efbd474b832b')) {
       const probe = async (name, url, opts = {}) => { const t0 = Date.now(); try { const r = await fetch(url, { headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...(opts.headers || {}) }, method: opts.method || 'GET', body: opts.body, signal: AbortSignal.timeout(12000) }); const txt = await r.text(); return { name, status: r.status, ms: Date.now() - t0, len: txt.length, head: txt.slice(0, 160) }; } catch (e) { return { name, err: String(e.message || e), ms: Date.now() - t0 }; } };
       const W = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates', titles: 'Belém Tower|Jerónimos Monastery', origin: '*' });
+      const OQ = '[out:json][timeout:10];node["amenity"="restaurant"](around:600,38.7110,-9.1366);out 5;';
+      const form = { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent(OQ) };
       const out = await Promise.all([
-        probe('wikipedia', W),
-        probe('photon', 'https://photon.komoot.io/api/?q=' + encodeURIComponent('Belém Tower, Lisbon') + '&limit=3'),
-        probe('overpass-de', 'https://overpass-api.de/api/interpreter', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent('[out:json][timeout:10];node["tourism"="viewpoint"](around:800,38.7139,-9.1394);out 3;') }),
-        probe('overpass-kumi', 'https://overpass.kumi.systems/api/interpreter', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent('[out:json][timeout:10];node["tourism"="viewpoint"](around:800,38.7139,-9.1394);out 3;') }),
-        probe('wikidata', 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent('SELECT ?x WHERE { wd:Q3772 wdt:P625 ?x }'), { headers: { accept: 'application/sparql-results+json' } }),
-        probe('nominatim', 'https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent('Belém Tower, Lisbon') + '&limit=1')
+        probe('ovp-de-get-browserUA', 'https://overpass-api.de/api/interpreter?data=' + encodeURIComponent(OQ), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; OTATAM/2.0; +https://otatam-prod.vercel.app)', accept: '*/*' } }),
+        probe('ovp-de-post-plainUA', 'https://overpass-api.de/api/interpreter', { ...form, headers: { ...form.headers, 'user-agent': 'otatam-travel-planner/2.0 (contact: https://otatam-prod.vercel.app)' } }),
+        probe('ovp-mailru', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', form),
+        probe('ovp-coffee', 'https://overpass.private.coffee/api/interpreter', form),
+        probe('ovp-osmru', 'https://overpass.openstreetmap.ru/api/interpreter', form),
+        probe('photon-cat', 'https://photon.komoot.io/api/?q=restaurant&lat=38.7110&lon=-9.1366&limit=10&osm_tag=amenity:restaurant'),
+        probe('photon-souvenir', 'https://photon.komoot.io/api/?q=souvenir&lat=38.7110&lon=-9.1366&limit=10&osm_tag=shop'),
+        probe('nominatim-cat', 'https://nominatim.openstreetmap.org/search?format=jsonv2&q=' + encodeURIComponent('[amenity=restaurant]') + '&viewbox=-9.1446,38.7160,-9.1286,38.7060&bounded=1&limit=10&extratags=1')
       ]);
       return send(res, 200, { region: process.env.VERCEL_REGION, out });
     }
