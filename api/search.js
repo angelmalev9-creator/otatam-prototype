@@ -71,6 +71,15 @@ module.exports = async function handler(req, res) {
       ]);
       return send(res, 200, { region: process.env.VERCEL_REGION, out });
     }
+    if (type === 'xrate' && process.env.VERCEL_ENV !== 'production') {
+      const gap = Number(q(req, 'gap')) || 0, n = Math.min(30, Number(q(req, 'n')) || 20), par = Number(q(req, 'par')) || 1;
+      const words = ['museum', 'church', 'park', 'square', 'theatre', 'bridge', 'castle', 'garden', 'market', 'library', 'station', 'gallery', 'tower', 'palace', 'monument'];
+      const out = []; const t0 = Date.now(); let i = 0;
+      const one = async k => { const t = Date.now(); try { const r = await fetch('https://photon.komoot.io/api/?q=' + words[k % words.length] + '&lat=44.32&lon=23.79&limit=3', { headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)' } }); await r.text(); out.push(`${k}:${r.status}:${Date.now() - t}`); } catch (e) { out.push(`${k}:ERR ${e.cause && e.cause.code}:${Date.now() - t}`); } };
+      const worker = async () => { while (i < n) { const k = i++; await one(k); if (gap) await new Promise(r => setTimeout(r, gap)); } };
+      await Promise.all(Array.from({ length: par }, worker));
+      return send(res, 200, { ms: Date.now() - t0, out });
+    }
     if (type === 'xnear' && process.env.VERCEL_ENV !== 'production') {
       const P = require('./_lib/places');
       const c = { lat: Number(q(req, 'lat')) || 44.3166, lon: Number(q(req, 'lon')) || 23.7976 };
