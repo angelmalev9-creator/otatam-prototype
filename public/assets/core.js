@@ -29,7 +29,8 @@
     day: ['day', 'days', 'ден', 'дни'], stop: ['stop', 'stops', 'спирка', 'спирки'], traveller: ['traveller', 'travellers', 'пътешественик', 'пътешественици'],
     plan: ['trip plan', 'trip plans', 'план', 'плана'], edit: ['plan edit', 'plan edits', 'промяна', 'промени'], night: ['night', 'nights', 'нощувка', 'нощувки'],
     trip: ['trip', 'trips', 'пътуване', 'пътувания'], min: ['min', 'min', 'мин', 'мин'],
-    check: ['check', 'checks', 'проверка', 'проверки'], option: ['option', 'options', 'вариант', 'варианта'], guest: ['guest', 'guests', 'гост', 'гости']
+    check: ['check', 'checks', 'проверка', 'проверки'], option: ['option', 'options', 'вариант', 'варианта'], guest: ['guest', 'guests', 'гост', 'гости'],
+    stop: ['stop', 'stops', 'спирка', 'спирки'], place: ['place', 'places', 'място', 'места']
   };
   OT.pl = function (n, key) {
     const f = PL[key] || [key, key + 's', key, key];

@@ -64,11 +64,12 @@ const FILL = {
   evening: { cats: ['bar'], maxKm: 1.5, slot: 'evening', minutes: 75, en: d => `Bar ${d} from dinner for a drink to end the day.`, bg: d => `Бар на ${d} от вечерята — за едно питие в края на деня.` }
 };
 
-async function completeDays(days, dest, { party, pace, lang, wantShops, pre, startDate }) {
+async function completeDays(days, dest, { party, pace, lang, wantShops, pre, startDate, others = [] }) {
   const places = require('./_lib/places');
-  const used = new Set(days.flatMap(d => d.stops.flatMap(s => [s.name.toLowerCase(), s.osm].filter(Boolean))));
-  let shops = days.reduce((n, d) => n + d.stops.filter(s => s.role === 'shopping').length, 0);
-  let sunsets = days.reduce((n, d) => n + d.stops.filter(s => s.role === 'sunset').length, 0);
+  const all = days.flatMap(d => d.stops).concat(others);
+  const used = new Set(all.flatMap(s => [String(s.name || '').toLowerCase(), s.osm].filter(Boolean)));
+  let shops = all.filter(s => s.role === 'shopping').length;
+  let sunsets = all.filter(s => s.role === 'sunset').length;
   const night = party === 'couple' || party === 'friends';
   const needs = [];
   days.forEach((d, di) => {
@@ -88,7 +89,7 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre, sta
   });
   if (!needs.length) return;
   // Needs close to each other share one search per category; each gets the closest place not used yet.
-  const picks = await places.forNeeds(needs, { used, pre, cc: String(dest.countryCode || '').toUpperCase(), avoid: days.flatMap(d => d.stops).filter(s => s.role !== 'visit') });
+  const picks = await places.forNeeds(needs, { used, pre, cc: String(dest.countryCode || '').toUpperCase(), avoid: all.filter(s => s.role !== 'visit') });
   console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role.slice(0, 2) + (picks[k] ? '+' : '-'))));
   needs.forEach((n, k) => {
     const f = FILL[n.role], p = picks[k];
@@ -110,6 +111,48 @@ function dedupe(days) {
       if (!dup) seen.push(s);
       return !dup;
     });
+  }
+}
+
+// A day worth showing: at least three stops, two of them more than a meal or a drink, one a real sight.
+const MEAL_ROLES = new Set(['breakfast', 'lunch', 'dinner', 'coffee', 'evening']);
+const sightsOf = d => d.stops.filter(s => !MEAL_ROLES.has(s.role)).length;
+const fullDay = d => d.stops.length >= 3 && sightsOf(d) >= 2 && d.stops.some(s => s.role === 'visit');
+
+// Add the nearest unused sights from `pool` to every day that has fewer than `want` visits.
+function topUp(days, pool, want, dest, lang, others = []) {
+  const visitsOf = d => d.stops.filter(s => s.role === 'visit').length;
+  const have = days.flatMap(d => d.stops).concat(others);
+  const used = new Set(have.flatMap(s => [geo.norm(s.name), s.wikidata, s.osm].filter(Boolean)));
+  const sights = pool.filter(p => !['food', 'cafe', 'nightlife'].includes(p.kind) && !used.has(geo.norm(p.name)) && !(p.wikidata && used.has(p.wikidata)) && !(p.osm && used.has(p.osm)) && !have.some(s => geo.km(s.lat, s.lon, p.lat, p.lon) < 0.06));
+  let added = 0;
+  for (const d of days) {
+    while (visitsOf(d) < want && sights.length) {
+      const c = d.stops.length ? centroid(d.stops) : dest;
+      sights.sort((a, b) => geo.km(c.lat, c.lon, a.lat, a.lon) - geo.km(c.lat, c.lon, b.lat, b.lon));
+      const p = sights.shift();
+      const slot = d.stops.some(s => s.slot === 'morning') ? 'afternoon' : 'morning';
+      d.stops.push(cleanStop({ ...p, role: 'visit', kind: p.kind, slot, why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm', minutes: p.kind === 'museum' ? 120 : 60 }, d.stops.length, lang));
+      added++;
+    }
+    d.stops = orderDay(d.stops);
+  }
+  return added;
+}
+
+// A thin day borrows sights from the fullest day (the one closest to it) while that day keeps enough of its own.
+function rebalance(days, keep) {
+  for (const d of days) {
+    let guard = 0;
+    while (sightsOf(d) < 2 && guard++ < 4) {
+      const rich = days.filter(o => o !== d && o.stops.filter(s => s.role === 'visit').length > keep).sort((a, b) => sightsOf(b) - sightsOf(a))[0];
+      if (!rich) break;
+      const c = d.stops.length ? centroid(d.stops) : centroid(rich.stops);
+      const pick = rich.stops.filter(s => s.role === 'visit').sort((a, b) => geo.km(c.lat, c.lon, a.lat, a.lon) - geo.km(c.lat, c.lon, b.lat, b.lon))[0];
+      rich.stops = rich.stops.filter(s => s !== pick);
+      d.stops.push({ ...pick, slot: d.stops.some(s => s.slot === 'morning') ? 'afternoon' : 'morning' });
+      d.stops = orderDay(d.stops);
+    }
   }
 }
 
@@ -225,27 +268,23 @@ async function generate(req, res, user) {
         }));
       } else {
         generatedBy = 'ai+data';
-        const sights = pool.filter(p => !['food', 'cafe', 'nightlife'].includes(p.kind));
-        let added = 0;
-        for (const [di, d] of days.entries()) {
-          if (!d.title) d.title = lang === 'bg' ? `Ден ${di + 1}` : `Day ${di + 1}`;
-          while (visitsOf(d) < minVisits && sights.length) {
-            const c = d.stops.length ? centroid(d.stops) : dest;
-            sights.sort((a, b) => geo.km(c.lat, c.lon, a.lat, a.lon) - geo.km(c.lat, c.lon, b.lat, b.lon));
-            const p = sights.shift();
-            const slot = d.stops.some(s => s.slot === 'morning') ? 'afternoon' : 'morning';
-            d.stops.push(cleanStop({ ...p, role: 'visit', kind: p.kind, slot, why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm', minutes: p.kind === 'museum' ? 120 : 60 }, d.stops.length, lang));
-            added++;
-          }
-          d.stops = orderDay(d.stops);
-        }
-        console.log('[ai.generate] topped up', added);
+        days.forEach((d, di) => { if (!d.title) d.title = lang === 'bg' ? `Ден ${di + 1}` : `Day ${di + 1}`; });
+        console.log('[ai.generate] topped up', topUp(days, pool, minVisits, dest, lang));
       }
     } catch (e) { console.error('[ai.generate] discover failed:', e.message); if (!verifiedCount) aiError = aiError || e.message; }
+    // Still thin (a small town, or the first search came back short): look once more, further out.
+    const radius = dest.wide ? 25 : dest.population && dest.population > 1500000 ? 9 : 6;
+    if (days.length && days.some(d => visitsOf(d) < minVisits) && radius < 25 && Date.now() - t0 < 52000) {
+      try {
+        const wide = await Promise.race([geo.discover(dest, { interests, radiusKm: Math.min(25, radius * 2.5), limit: wantDays * per + 20 }), new Promise((_, rej) => setTimeout(() => rej(new Error('wider search took too long')), clamp(66000 - (Date.now() - t0), 3000, 12000)))]);
+        console.log('[ai.generate] topped up wider', topUp(days, wide, minVisits, dest, lang));
+      } catch (e) { console.error('[ai.generate] wider discover failed:', e.message); }
+    }
+    rebalance(days, Math.max(2, minVisits - 1));
   }
 
   dedupe(days);
-  days = days.filter(d => d.stops.length);
+  if (days.length && days.length < wantDays && generatedBy === 'data') while (days.length < wantDays) days.push({ id: rid('d'), title: lang === 'bg' ? `Ден ${days.length + 1}` : `Day ${days.length + 1}`, area: '', notes: '', stops: [] });
   // Places added from data carry English names; show them in Bulgarian where Wikidata has a Bulgarian name.
   if (lang !== 'en') {
     const fromData = days.flatMap(d => d.stops).filter(s => s.wikidata && !s.tip);
@@ -258,6 +297,14 @@ async function generate(req, res, user) {
     try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP, startDate }), new Promise(r => setTimeout(r, clamp(78000 - (Date.now() - t0), 3000, 15000)))]); }
     catch (e) { console.error('[ai.generate] complete failed:', e.message); }
     console.log('[ai.generate] roles', JSON.stringify(days.map(d => d.stops.map(s => s.role[0] + (s.filled ? '*' : '')).join(''))));
+    // Never hand over a day with one or two stops: say how many full days this place really has instead.
+    const good = days.filter(fullDay).length;
+    if (good < wantDays) {
+      const where = dest.localName || dest.name;
+      track('trip_generate_thin', { user, props: { dest: dest.name, want: wantDays, good } });
+      if (!good) return fail(res, 422, 'THIN', lang === 'bg' ? `Около ${where} не намерихме достатъчно проверени места за цял ден. Изберете по-голям град наблизо или опитайте отново след малко.` : `Around ${where} we couldn't find enough verified places for a full day. Pick a bigger town nearby, or try again in a moment.`, { fitDays: 0 });
+      return fail(res, 422, 'THIN', lang === 'bg' ? `Около ${where} има достатъчно проверени места за ${good === 1 ? '1 пълен ден' : good + ' пълни дни'}, не за ${wantDays}. Планирайте ${good === 1 ? '1 ден' : good + ' дни'} или изберете по-голям град наблизо.` : `Around ${where} there are enough verified places for ${good} full day${good === 1 ? '' : 's'}, not ${wantDays}. Plan ${good} day${good === 1 ? '' : 's'}, or pick a bigger place nearby.`, { fitDays: good });
+    }
     await Promise.race([geo.enrichImages(days.flatMap(d => d.stops)), new Promise(r => setTimeout(r, clamp(84000 - (Date.now() - t0), 1500, 12000)))]);
   }
   if (!days.length) {
@@ -267,7 +314,7 @@ async function generate(req, res, user) {
 
   const weather = await weatherP;
   await plans.commit(quota, 'plan');
-  const destOut = { name: dest.name, localName: dest.localName || null, country: dest.localCountry || dest.country, countryCode: dest.countryCode, lat: dest.lat, lon: dest.lon, timezone: dest.timezone };
+  const destOut = { name: dest.name, localName: dest.localName || null, ...(dest.admin ? { admin: dest.admin } : {}), ...(dest.population ? { population: dest.population } : {}), ...(dest.wide ? { wide: true } : {}), country: dest.localCountry || dest.country, countryCode: dest.countryCode, lat: dest.lat, lon: dest.lon, timezone: dest.timezone };
   const cover = await coverP;
   if (cover) Object.assign(destOut, { image: cover.image, imagePage: cover.imagePage, imageBy: cover.imageBy });
   const now = new Date().toISOString();
@@ -436,6 +483,61 @@ async function swap(req, res, user) {
   return send(res, 200, { stop: s, reply: reply.slice(0, 300), usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
 }
 
+/* ---------------- Fill a thin day ---------------- */
+// A saved day with one or two stops gets real sights around it (Wikipedia, Wikidata, OpenStreetMap; a wider
+// circle when the first is short) and, like a new plan, lunch, dinner and a coffee break from OpenStreetMap.
+// No AI: only mapped, verified places are added, never one the trip already has.
+async function fill(req, res, user) {
+  const b = body(req);
+  const lang = b.lang === 'bg' ? 'bg' : 'en';
+  const t0 = Date.now();
+  const D = b.dest || {};
+  const dest = { name: String(D.name || '').slice(0, 80), searchName: String(D.searchName || D.name || '').slice(0, 80), localName: D.localName ? String(D.localName).slice(0, 80) : null, countryCode: String(D.countryCode || '').slice(0, 4), lat: Number(D.lat), lon: Number(D.lon), population: geo.num(D.population), wide: !!D.wide };
+  if (!dest.name || !Number.isFinite(dest.lat) || !Number.isFinite(dest.lon)) return fail(res, 400, 'BAD_INPUT', 'Trip destination is missing coordinates.');
+  const clean = x => okLL(x) ? { id: String(x.id || ''), name: String(x.name || '').slice(0, 120), lat: Number(x.lat), lon: Number(x.lon), role: ai.ROLES.includes(x.role) ? x.role : 'visit', slot: ai.SLOTS.includes(x.slot) ? x.slot : 'afternoon', osm: x.osm ? String(x.osm).slice(0, 40) : null, wikidata: x.wikidata ? String(x.wikidata).slice(0, 20) : null } : null;
+  const stops = (Array.isArray(b.stops) ? b.stops : []).slice(0, 30).map(clean).filter(Boolean);
+  const others = (Array.isArray(b.others) ? b.others : []).slice(0, 400).map(clean).filter(Boolean);
+  const nDays = clamp(Math.round(Number(b.days) || 1), 1, 21);
+  const pace = PACE[b.pace] ? b.pace : 'balanced';
+  const want = Math.max(2, PACE[pace] - 1);
+  const interests = (Array.isArray(b.interests) ? b.interests : []).filter(x => INTERESTS.includes(x)).slice(0, 8);
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : null;
+  const quota = await plans.check(user, req, 'edit');
+  if (!quota.ok) return fail(res, 429, 'QUOTA', 'Edit limit reached for this period.', { tier: quota.tier, limit: quota.limit });
+
+  const day = { stops: stops.map(x => ({ ...x })) };
+  const c = day.stops.length ? centroid(day.stops) : dest;
+  const around = { ...dest, lat: c.lat, lon: c.lon };
+  const base = dest.wide ? 25 : dest.population && dest.population > 1500000 ? 9 : 6;
+  const visits = () => day.stops.filter(x => x.role === 'visit').length;
+  let added = 0;
+  for (const r of [base, Math.min(25, base * 2.5)]) {
+    if (visits() >= want || Date.now() - t0 > 30000) break;
+    try {
+      const found = await Promise.race([geo.discover(around, { interests, radiusKm: r, limit: 40 }), new Promise((_, rej) => setTimeout(() => rej(new Error('search took too long')), 15000))]);
+      added += topUp([day], found, want, dest, lang, others);
+    } catch (e) { console.error('[ai.fill] discover:', e.message); }
+    if (r >= 25) break;
+  }
+  try {
+    await Promise.race([completeDays([day], dest, { party: String(b.party || ''), pace, lang, wantShops: Math.max(1, Math.ceil(nDays / 2)), pre: null, startDate: date, others }), new Promise(r => setTimeout(r, clamp(50000 - (Date.now() - t0), 3000, 15000)))]);
+  } catch (e) { console.error('[ai.fill] complete:', e.message); }
+  const ids = new Set(stops.map(x => x.id));
+  const fresh = day.stops.filter(x => !ids.has(x.id));
+  if (!fresh.length) return send(res, 200, { added: [], order: stops.map(x => x.id) });
+  if (lang !== 'en') {
+    const fromData = fresh.filter(x => x.wikidata && !x.filled);
+    if (fromData.length) {
+      const names = await Promise.race([geo.labels(fromData.map(x => x.wikidata), lang), new Promise(r => setTimeout(() => r(new Map()), 5000))]);
+      fromData.forEach(x => { const l = names.get(x.wikidata); if (l) x.name = l.slice(0, 120); });
+    }
+  }
+  await Promise.race([geo.enrichImages(fresh), new Promise(r => setTimeout(r, clamp(80000 - (Date.now() - t0), 1500, 12000)))]);
+  await plans.commit(quota, 'edit');
+  track('day_filled', { user, props: { dest: dest.name, added: fresh.length } });
+  return send(res, 200, { added: fresh.map(x => ({ ...x, added: 'fill' })), order: day.stops.map(x => x.id), usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
+}
+
 module.exports = async function handler(req, res) {
   if (req.method !== 'POST') return fail(res, 405, 'METHOD', 'POST only');
   if (!sameOrigin(req)) return fail(res, 403, 'ORIGIN', 'Cross-site request blocked');
@@ -445,6 +547,7 @@ module.exports = async function handler(req, res) {
     if (action === 'generate') return await generate(req, res, user);
     if (action === 'edit') return await edit(req, res, user);
     if (action === 'swap') return await swap(req, res, user);
+    if (action === 'fill') return await fill(req, res, user);
     return fail(res, 404, 'UNKNOWN', 'Unknown action');
   } catch (e) {
     return fail(res, 500, 'SERVER', 'Something went wrong. Please try again.');

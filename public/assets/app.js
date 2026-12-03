@@ -506,8 +506,12 @@
           if (e.code !== 'LIMIT_TODAY') { render(); A.upgrade(t('You’ve used all {n} trip plans included this month.', { n: e.data?.limit || '' }).replace('  ', ' ')); return; }
         }
         if (e.code === 'DAYS_LIMIT') { render(); A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: e.data?.maxDays || lim.maxDays })); return; }
-        v.innerHTML = `<div class="wiz"><h1>${esc(t('That didn’t work'))}</h1><p class="lead">${esc(e.message)}</p><div class="wiz-nav"><button class="btn btn-ink btn-lg" data-retry>${esc(t('Try again'))}</button><button class="btn btn-line btn-lg" data-edit>${esc(t('Change details'))}</button></div></div>`;
-        $('[data-retry]', v).onclick = generate;
+        // Fewer full days than asked: offer exactly what the place can fill, in one tap.
+        const fit = e.code === 'THIN' && e.data && e.data.fitDays > 0 && e.data.fitDays < W.days ? e.data.fitDays : 0;
+        const head = e.code === 'THIN' ? t('Not enough for full days') : e.code === 'DEST_MISMATCH' ? t('Check the destination') : t('That didn’t work');
+        v.innerHTML = `<div class="wiz"><h1>${esc(head)}</h1><p class="lead">${esc(e.message)}</p><div class="wiz-nav">${fit ? `<button class="btn btn-go btn-lg" data-fit>${esc(t('Plan {d}', { d: OT.pl(fit, 'day') }))}</button>` : ''}${e.code === 'DEST_MISMATCH' ? '' : `<button class="btn ${fit ? 'btn-line' : 'btn-ink'} btn-lg" data-retry>${esc(t('Try again'))}</button>`}<button class="btn ${e.code === 'DEST_MISMATCH' ? 'btn-ink' : 'btn-line'} btn-lg" data-edit>${esc(t(e.code === 'DEST_MISMATCH' ? 'Choose another place' : 'Change details'))}</button></div></div>`;
+        if (fit) $('[data-fit]', v).onclick = () => { W.days = fit; generate(); };
+        const rt = $('[data-retry]', v); if (rt) rt.onclick = generate;
         $('[data-edit]', v).onclick = () => { W.step = 0; render(); };
       }
     }

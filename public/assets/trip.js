@@ -345,6 +345,35 @@
     return tags.length ? `<div class="role-tags">${tags.join('')}</div>` : '';
   }
 
+  // A day worth its name has at least three stops, two of them more than a meal or a drink, one a real sight (same rule as the server).
+  const MEAL_ROLES = new Set(['breakfast', 'lunch', 'dinner', 'coffee', 'evening']);
+  const thinDay = d => d.stops.length < 3 || d.stops.filter(s => !MEAL_ROLES.has(s.role)).length < 2 || !d.stops.some(s => !s.role || s.role === 'visit');
+
+  // A trip planned before country names were recognised can sit in a small place that shares a country's name
+  // (Turkey, North Carolina instead of Türkiye). Say so and offer to plan it again for the country.
+  let COUNTRY_IDX = null;
+  const normName = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-zа-я0-9 ]+/g, ' ').replace(/\s+/g, ' ').trim();
+  function countryOfName(name) {
+    if (!COUNTRY_IDX) {
+      COUNTRY_IDX = new Map(Object.entries({ turkey: 'TR', turkiye: 'TR', usa: 'US', america: 'US', 'united states of america': 'US', uk: 'GB', england: 'GB', scotland: 'GB', wales: 'GB', britain: 'GB', 'great britain': 'GB', uae: 'AE', emirates: 'AE', 'czech republic': 'CZ', holland: 'NL', 'south korea': 'KR', korea: 'KR', russia: 'RU', 'ivory coast': 'CI', macedonia: 'MK', 'cape verde': 'CV', burma: 'MM', swaziland: 'SZ', vatican: 'VA', bosnia: 'BA' }));
+      try {
+        const L = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', dn = ['en', 'bg'].map(l => new Intl.DisplayNames([l], { type: 'region' }));
+        for (const a of L) for (const b of L) { const cc = a + b; for (const d of dn) { let v; try { v = d.of(cc); } catch { v = null; } if (v && v !== cc && !COUNTRY_IDX.has(normName(v))) COUNTRY_IDX.set(normName(v), cc); } }
+      } catch {}
+    }
+    return COUNTRY_IDX.get(normName(name)) || null;
+  }
+  function destHint() {
+    const D = T.destination || {};
+    if (readOnly || T.destHintOff || !D.countryCode) return '';
+    const cc = countryOfName(D.name) || countryOfName(D.localName);
+    if (!cc || cc === String(D.countryCode).toUpperCase()) return '';
+    let country = cc;
+    try { country = new Intl.DisplayNames([OT.lang], { type: 'region' }).of(cc) || cc; } catch {}
+    const here = [A.destName(D), D.admin, D.country].filter(Boolean).join(', ');
+    return `<div class="banner banner-warn" data-dest-hint><p>${esc(t('This trip is planned around {here}, not the country {country}.', { here, country }))}</p><div class="row"><button class="btn btn-go btn-sm" data-act="replan-country" data-cc="${esc(cc)}" data-name="${esc(country)}">${esc(t('Plan it for {country}', { country }))}</button><button class="btn btn-quiet btn-sm" data-act="keep-dest">${esc(t('Keep it'))}</button></div></div>`;
+  }
+
   const cleanDayTitle = x => String(x || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '');
   function dayHTML(d, di) {
     const date = dayDate(di), wx = dayWx(di), c = A.dayColor(di), when = schedule(d, di), sun = sunsetOf(di);
@@ -366,7 +395,8 @@
         </div>
         ${readOnly ? '' : `<button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More options for this day'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
       </div>
-      ${d.stops.length ? `<ol class="stops" data-d="${di}">${items}</ol>` : `<div class="day-empty" data-drop="${di}"><span>${esc(t('No stops yet.'))}</span>${readOnly ? '' : `<button class="link" data-act="ai-fill" data-d="${di}">${esc(t('Let OTATAM fill this day'))}</button>`}</div>`}
+      ${d.stops.length ? `<ol class="stops" data-d="${di}">${items}</ol>` : `<div class="day-empty" data-drop="${di}"><span>${esc(t('No stops yet.'))}</span>${readOnly ? '' : `<button class="btn btn-go btn-sm" data-act="fill-day" data-d="${di}">${I('spark')}${esc(t('Fill the day'))}</button>`}</div>`}
+      ${!readOnly && d.stops.length && thinDay(d) ? `<div class="day-thin"><span>${I('info')}${esc(t('Only {n} on this day. OTATAM can add verified sights and places to eat around it.', { n: OT.pl(d.stops.length, 'stop') }))}</span><button class="btn btn-go btn-sm" data-act="fill-day" data-d="${di}">${I('spark')}${esc(t('Fill the day'))}</button></div>` : ''}
       ${readOnly ? '' : `<button class="add-link" data-act="add" data-d="${di}">${I('plus')}${esc(t('Add a place'))}</button>`}
     </section>`;
   }
@@ -382,6 +412,7 @@
   function planHTML() {
     const guest = !readOnly && !A.isUuid(TID) && !(A.cfg && A.cfg.accounts === false);
     return `${guest ? `<div class="banner"><p>${esc(t('This trip is saved in this browser only. Create a free account to keep it safe, open it on your phone and share it.'))}</p><button class="btn btn-ink btn-sm" data-act="save-account">${esc(t('Save to my account'))}</button></div>` : ''}
+      ${destHint()}
       <div class="overview">
         ${A.coverOf(T) ? OT.photo(A.coverOf(T), 'sight', { cls: 'ov-cover', sizes: '(max-width:640px) 92vw, 780px', big: true }) : ''}
         ${T.summary ? `<p class="summary">${esc(T.summary)}</p>` : ''}
@@ -1497,6 +1528,42 @@
     map.easeTo({ center: [Number(s.lon), Number(s.lat)], offset: [0, -Math.round(Math.min(h, box.clientHeight * .6) / 2)], zoom: Math.max(map.getZoom(), 14.5), duration: calm() ? 0 : 650 });
   }
 
+  /* ----- fill a thin day with verified places (no AI) ----- */
+  async function fillDay(di, button) {
+    const d = T.days[di];
+    if (!d || readOnly) return;
+    const label = button && button.innerHTML;
+    if (button) { button.disabled = true; button.innerHTML = `<span class="typing"><i></i><i></i><i></i></span> ${esc(t('Finding verified places…'))}`; }
+    const mini = x => ({ id: x.id, name: x.name, lat: x.lat, lon: x.lon, role: x.role, slot: x.slot, osm: x.osm || null, wikidata: x.wikidata || null });
+    const D = T.destination || {};
+    try {
+      const r = await OT.api('/api/ai?action=fill', { method: 'POST', timeout: 95000, body: {
+        dest: { name: D.name, localName: D.localName || null, countryCode: D.countryCode, lat: D.lat, lon: D.lon, population: D.population || null, wide: !!D.wide },
+        stops: d.stops.map(mini), others: T.days.filter((_, k) => k !== di).flatMap(x => x.stops.map(mini)),
+        days: T.days.length, date: dayDate(di), party: T.party, pace: T.pace, interests: T.interests || [], lang: OT.lang } });
+      if (OT.usage && r.usage) OT.usage.edit = r.usage.used;
+      if (!r.added || !r.added.length) { OT.toast(t('There are no more verified places near this day’s stops. Add one yourself, or move a stop here from another day.'), { bad: true }); return; }
+      const before = JSON.parse(JSON.stringify(d.stops));
+      mutate(tr => {
+        const day = tr.days[di];
+        const byId = new Map(day.stops.map(x => [x.id, x]));
+        r.added.forEach(x => byId.set(x.id, x));
+        const out = (r.order || []).map(id => byId.get(id)).filter(Boolean);
+        byId.forEach(x => { if (!out.includes(x)) out.push(x); });
+        day.stops = out;
+      });
+      OT.toast(t('Added {n} to day {d}', { n: OT.pl(r.added.length, 'place'), d: di + 1 }), { action: t('Undo'), onAction: () => mutate(tr => { if (tr.days[di]) tr.days[di].stops = before; }) });
+    } catch (e) {
+      if (e.code === 'QUOTA') {
+        const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
+        const msg = OT.user ? t('You’ve used all plan edits included this period.') : noAccounts ? t('You’ve made today’s free edits on this device. You can ask again tomorrow.') : t('You’ve used today’s free edits. Create a free account for 25 edits every month.');
+        if (OT.user) A.upgrade(msg); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); } else OT.toast(msg, { bad: true });
+      } else OT.toast(e.message || t('Something went wrong. Please try again.'), { bad: true });
+    } finally {
+      if (button && button.isConnected) { button.disabled = false; button.innerHTML = label; }
+    }
+  }
+
   /* ----- swap a stop for another real place the AI picks ----- */
   const swapTried = new Map();
   async function swapStop(di, si, { prefs = '', chips = [], button } = {}) {
@@ -1644,7 +1711,14 @@
       case 'optimize': optimize(di); break;
       case 'day-title': editDayTitle(di); break;
       case 'day-menu': dayMenu(di); break;
-      case 'ai-fill': openAI(t('Fill day {n} with great places that suit us, close to each other.', { n: di + 1 })); break;
+      case 'ai-fill': case 'fill-day': fillDay(di, el); break;
+      case 'keep-dest': mutate(tr => { tr.destHintOff = true; }, { map: false }); break;
+      case 'replan-country': {
+        const days = Math.max(T.days.length, ((T.weather && T.weather.daily) || []).length || 0, 1);
+        const q = new URLSearchParams({ dest: el.dataset.name, days: String(Math.min(21, days)), ...(T.startDate ? { start: T.startDate } : {}), ...(T.interests && T.interests.length ? { interests: T.interests.join(',') } : {}) });
+        location.hash = '#/new?' + q.toString();
+        break;
+      }
       case 'add-day': mutate(tr => tr.days.push({ id: OT.uid('d'), title: t('Day {n}', { n: tr.days.length + 1 }), area: '', notes: '', stops: [] }), { full: true }); break;
       case 'edit-trip': editTrip(); break;
       case 'share': share(); break;
