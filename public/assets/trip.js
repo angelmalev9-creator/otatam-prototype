@@ -92,6 +92,7 @@
     if (pendingSave) flushSave();
     stopGps();
     if (map) { map.remove(); map = null; layer = null; markers.clear(); }
+    if (tour) { cancelAnimationFrame(tour.raf); tour = null; }
     glReady = false; glPop = null; glCard = null; cancelAnimationFrame(glAnim); cancelAnimationFrame(glDraw);
     aiOpen = false; root = null;
   };
@@ -885,8 +886,9 @@
     }
     if (!GL && !window.L) { setTimeout(drawMap, 300); return; }
     const f = $('.map-filter', root);
-    f.innerHTML = `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
-    $$('[data-filter]', f).forEach(b => b.onclick = () => { mapFilter = b.dataset.filter; mapAuto = false; drawMap(); });
+    f.innerHTML = (GL ? `<button class="tour-btn" data-tour-start aria-pressed="${!!tour}">${tour ? '■ ' + esc(t('Stop')) : '▶ ' + esc(t('Tour'))}</button>` : '') + `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
+    $$('[data-filter]', f).forEach(b => b.onclick = () => { if (tour) stopTour(true); mapFilter = b.dataset.filter; mapAuto = false; drawMap(); });
+    const tb = $('[data-tour-start]', f); if (tb) tb.onclick = () => { if (tour) stopTour(); else startTour(); };
     if (GL) { drawGL(el); return; }
     if (!map || map.getContainer() !== el) {
       if (map) map.remove();
@@ -1227,7 +1229,7 @@
     const m = map;
     if (!GL || !m || !glReady) return;
     const src = m.getSource('ot-comet'), one = mapFilter !== 'all', r = one ? 9 : 6;
-    const tr = one && !calm() ? glTrails[0] : null;
+    const tr = one && !calm() && !tour ? glTrails[0] : null;
     if (!tr) src.setData(none());
     m.setPaintProperty('pin-hl', 'circle-radius', r + 4); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .85);
     if (calm() || (!tr && !glHl)) return;
@@ -1248,6 +1250,178 @@
       src.setData({ type: 'Feature', properties: { c }, geometry: { type: 'Point', coordinates: [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k] } });
     };
     glAnim = requestAnimationFrame(tick);
+  }
+
+  /* ----- Tour: a little car drives the trip, day by day ----- */
+  // "▶ Tour" on the map: a big "Day 1" title drops in, the car drives the day's real street route from stop to
+  // stop (each leg it has driven stays painted in its own colour), pauses at each place with its photo and name,
+  // then "Day 2" and so on. Dragging or zooming the map, or "Stop", ends it.
+  const LEG_COLORS = ['#16a34a', '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#ca8a04', '#0d9488', '#dc2626', '#65a30d', '#4f46e5', '#c026d3'];
+  let tour = null;
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  function carImage(m) {
+    if (m.hasImage('ot-car')) return;
+    const S = 2, W = 30, H = 50, c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
+    const x = c.getContext('2d'); x.scale(S, S);
+    const rr = (a, b, w, h, r) => { x.beginPath(); x.moveTo(a + r, b); x.arcTo(a + w, b, a + w, b + h, r); x.arcTo(a + w, b + h, a, b + h, r); x.arcTo(a, b + h, a, b, r); x.arcTo(a, b, a + w, b, r); x.closePath(); };
+    x.shadowColor = 'rgba(0,0,0,.35)'; x.shadowBlur = 5; x.shadowOffsetY = 2;
+    rr(5, 4, 20, 40, 8); x.fillStyle = '#ffffff'; x.fill();
+    x.shadowColor = 'transparent';
+    x.lineWidth = 1.2; x.strokeStyle = 'rgba(23,63,51,.35)'; x.stroke();
+    rr(7.5, 15, 15, 17, 4); x.fillStyle = '#dff98f'; x.fill();                       // lime roof
+    x.fillStyle = '#173f33';
+    x.beginPath(); x.moveTo(8, 14); x.lineTo(22, 14); x.lineTo(20, 9.5); x.lineTo(10, 9.5); x.closePath(); x.fill(); // windscreen
+    x.beginPath(); x.moveTo(9, 33); x.lineTo(21, 33); x.lineTo(19.5, 37); x.lineTo(10.5, 37); x.closePath(); x.fill(); // rear window
+    x.fillStyle = '#ffe27a'; rr(7, 4.5, 4, 2.6, 1.2); x.fill(); rr(19, 4.5, 4, 2.6, 1.2); x.fill();               // headlights
+    x.fillStyle = '#ef4444'; rr(7, 41.5, 3.5, 2, 1); x.fill(); rr(19.5, 41.5, 3.5, 2, 1); x.fill();               // tail lights
+    m.addImage('ot-car', x.getImageData(0, 0, W * S, H * S), { pixelRatio: S });
+  }
+  function tourLayers(m) {
+    carImage(m);
+    if (!m.getSource('ot-tour')) m.addSource('ot-tour', { type: 'geojson', data: none() });
+    if (!m.getSource('ot-car')) m.addSource('ot-car', { type: 'geojson', data: none() });
+    const before = m.getLayer('pin-hl') ? 'pin-hl' : undefined, round = { 'line-cap': 'round', 'line-join': 'round' };
+    if (!m.getLayer('tour-glow')) m.addLayer({ id: 'tour-glow', type: 'line', source: 'ot-tour', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 16, 'line-blur': 8, 'line-opacity': .45 } }, before);
+    if (!m.getLayer('tour-line')) m.addLayer({ id: 'tour-line', type: 'line', source: 'ot-tour', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 6.5 } }, before);
+    if (!m.getLayer('tour-car')) m.addLayer({ id: 'tour-car', type: 'symbol', source: 'ot-car', layout: { 'icon-image': 'ot-car', 'icon-rotate': ['get', 'b'], 'icon-rotation-alignment': 'map', 'icon-pitch-alignment': 'map', 'icon-size': ['interpolate', ['linear'], ['zoom'], 11, .55, 15, .85, 18, 1.1], 'icon-allow-overlap': true, 'icon-ignore-placement': true } });
+  }
+  // The day's legs along the streets (asking the router if needed, briefly), each from pin to pin.
+  async function dayLegs(d) {
+    const ok = d.stops.filter(okLL);
+    if (ok.length < 2) return { ok, legs: [] };
+    const pts = ok.map(s => [Number(s.lon), Number(s.lat)]);
+    let r = OT.routeKnown ? OT.routeKnown(pts) : null;
+    if (r === undefined && OT.route) r = await Promise.race([OT.route(pts), wait(5000).then(() => null)]);
+    const legs = [];
+    for (let i = 1; i < ok.length; i++) {
+      const g = r && r.legs && r.legs[i - 1] && r.legs[i - 1].length > 1 ? r.legs[i - 1] : [];
+      const line = [pts[i - 1], ...g, pts[i]].filter((p, k, a) => !k || p[0] !== a[k - 1][0] || p[1] !== a[k - 1][1]);
+      legs.push(line.length > 1 ? line : [pts[i - 1], pts[i]]);
+    }
+    return { ok, legs };
+  }
+  const bearing = (a, b) => (Math.atan2((b[0] - a[0]) * Math.cos(a[1] * Math.PI / 180), b[1] - a[1]) * 180 / Math.PI + 360) % 360;
+  function tourHUD(box) {
+    const h = document.createElement('div');
+    h.className = 'tour-hud';
+    h.innerHTML = `<div class="tour-banner" aria-live="polite"></div><div class="tour-now" hidden></div>
+      <div class="tour-ctrl"><button type="button" data-tour="next" title="${esc(t('Next day'))}">${esc(t('Next day'))} ›</button><button type="button" data-tour="stop">■ ${esc(t('Stop'))}</button></div>`;
+    box.appendChild(h);
+    h.querySelector('[data-tour="stop"]').onclick = () => stopTour();
+    h.querySelector('[data-tour="next"]').onclick = () => { if (tour) tour.skip = true; };
+    return h;
+  }
+  function banner(text, sub, small) {
+    if (!tour) return;
+    const b = tour.hud.querySelector('.tour-banner');
+    b.className = 'tour-banner' + (small ? ' small' : '');
+    b.innerHTML = `<b>${esc(text)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}`;
+    void b.offsetWidth; b.classList.add('in');
+  }
+  function nowAt(di, si) {
+    if (!tour) return;
+    const s = T.days[di].stops[si], el = tour.hud.querySelector('.tour-now');
+    if (!s) { el.hidden = true; return; }
+    const img = A.shownImage(s), when = schedule(T.days[di], di).get(s.id), kind = A.KIND[s.kind] ? s.kind : 'sight';
+    el.hidden = false; el.classList.remove('in');
+    el.style.setProperty('--c', A.dayColor(di));
+    el.innerHTML = `<span class="tour-ph k-${kind}">${img ? `<img src="${esc(OT.thumb(img, 160))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${I(kind)}</span><span><b>${si + 1}. ${esc(s.name)}</b><small>${when != null ? '≈' + clockOf(when) + ' · ' : ''}${esc(t(A.KIND[kind] || 'Sight'))}</small></span>`;
+    void el.offsetWidth; el.classList.add('in');
+  }
+  function drive(m, line, color, ms, done) {
+    const cum = [0];
+    for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + OT.km(line[i - 1][1], line[i - 1][0], line[i][1], line[i][0]));
+    const total = cum[cum.length - 1] || 1e-6, t0 = performance.now(), run = tour && tour.run;
+    let lastB = bearing(line[0], line[line.length - 1]);
+    return new Promise(res => {
+      const step = now => {
+        if (!tour || tour.run !== run || map !== m) return res(false);
+        if (tour.skip) return res(true);
+        const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, dist = e * total;
+        let j = 1; while (j < cum.length - 1 && cum[j] < dist) j++;
+        const q = (dist - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1), a = line[j - 1], b = line[j];
+        const pos = [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
+        if (cum[j] - cum[j - 1] > 1e-6) lastB = bearing(a, b);
+        m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: [...done, { type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: [...line.slice(0, j), pos] } }] });
+        m.getSource('ot-car').setData({ type: 'Feature', properties: { b: lastB }, geometry: { type: 'Point', coordinates: pos } });
+        m.jumpTo({ center: pos });
+        if (k < 1) tour.raf = requestAnimationFrame(step); else res(true);
+      };
+      tour.raf = requestAnimationFrame(step);
+    });
+  }
+  async function startTour() {
+    if (tour || !GL || !map || !glReady || !T.days.some(d => d.stops.filter(okLL).length)) return;
+    const m = map, run = Math.random();
+    closeCard(true);
+    tourLayers(m);
+    tour = { m, run, skip: false, raf: 0, prevFilter: mapFilter, prevAuto: mapAuto, hud: tourHUD(m.getContainer()), dims: {} };
+    mapAuto = false;
+    // The usual routes step back so the car's coloured trail stands out.
+    ['route-line', 'route-ride', 'route-glow', 'route-casing', 'route-link'].forEach(id => { if (m.getLayer(id)) { tour.dims[id] = m.getPaintProperty(id, 'line-opacity'); m.setPaintProperty(id, 'line-opacity', .28); } });
+    const quit = e => { if (e && e.originalEvent) stopTour(true); };
+    tour.quit = quit; m.on('dragstart', quit); m.on('wheel', quit); m.on('touchstart', quit);
+    const tilt = calm() ? 0 : 48;
+    for (let di = 0; di < T.days.length; di++) {
+      if (!tour || tour.run !== run) return;
+      tour.skip = false;
+      const d = T.days[di], { ok, legs } = await dayLegs(d);
+      if (!tour || tour.run !== run) return;
+      if (!ok.length) continue;
+      mapFilter = String(di); drawMap(); tourLayers(m);
+      m.getSource('ot-tour').setData(none()); m.getSource('ot-car').setData(none());
+      const date = dayDate(di);
+      banner(t('Day {n}', { n: di + 1 }), [cleanDayTitle(d.title), d.area, date ? OT.date(date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2).join(' · '));
+      await wait(1900);
+      if (!tour || tour.run !== run) return;
+      banner(t('Day {n}', { n: di + 1 }), cleanDayTitle(d.title) || d.area, true);
+      const first = [Number(ok[0].lon), Number(ok[0].lat)];
+      m.easeTo({ center: first, zoom: Math.max(14.6, Math.min(16, m.getZoom() + 1)), pitch: tilt, bearing: 0, duration: calm() ? 0 : 1300 });
+      m.getSource('ot-car').setData({ type: 'Feature', properties: { b: legs[0] ? bearing(legs[0][0], legs[0][Math.min(1, legs[0].length - 1)]) : 0 }, geometry: { type: 'Point', coordinates: first } });
+      nowAt(di, d.stops.indexOf(ok[0])); highlight(ok[0].id, false);
+      await wait(calm() ? 900 : 1500);
+      const done = [];
+      for (let i = 0; i < legs.length; i++) {
+        if (!tour || tour.run !== run) return;
+        if (tour.skip) break;
+        const color = LEG_COLORS[(di * 3 + i) % LEG_COLORS.length], km = OT.km(ok[i].lat, ok[i].lon, ok[i + 1].lat, ok[i + 1].lon);
+        if (calm()) { done.push({ type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: legs[i] } }); m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: done }); m.getSource('ot-car').setData({ type: 'Feature', properties: { b: 0 }, geometry: { type: 'Point', coordinates: legs[i][legs[i].length - 1] } }); m.jumpTo({ center: legs[i][legs[i].length - 1] }); }
+        else {
+          if (!(await drive(m, legs[i], color, Math.max(1500, Math.min(4800, km * 1100 + 900)), done))) return;
+          done.push({ type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: legs[i] } });
+        }
+        if (!tour || tour.run !== run || tour.skip) break;
+        nowAt(di, d.stops.indexOf(ok[i + 1])); highlight(ok[i + 1].id, false);
+        await wait(calm() ? 1100 : 1200);
+      }
+      if (!tour || tour.run !== run) return;
+      // The whole day from above, every leg in its colour.
+      m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: legs.map((g, i) => ({ type: 'Feature', properties: { c: LEG_COLORS[(di * 3 + i) % LEG_COLORS.length] }, geometry: { type: 'LineString', coordinates: g } })) });
+      m.getSource('ot-car').setData(none());
+      tour.hud.querySelector('.tour-now').hidden = true;
+      fitMap(true);
+      await wait(tour && tour.skip ? 300 : 1800);
+    }
+    if (!tour || tour.run !== run) return;
+    banner(t('That’s the whole trip'), A.destName(T.destination));
+    await wait(2200);
+    stopTour();
+  }
+  function stopTour(keepView) {
+    if (!tour) return;
+    const tr = tour; tour = null;
+    cancelAnimationFrame(tr.raf);
+    const m = tr.m;
+    if (tr.hud) tr.hud.remove();
+    if (map === m && glReady) {
+      m.off('dragstart', tr.quit); m.off('wheel', tr.quit); m.off('touchstart', tr.quit);
+      Object.entries(tr.dims).forEach(([id, v]) => { if (m.getLayer(id)) m.setPaintProperty(id, 'line-opacity', v === undefined ? null : v); });
+      if (m.getSource('ot-tour')) m.getSource('ot-tour').setData(none());
+      if (m.getSource('ot-car')) m.getSource('ot-car').setData(none());
+      mapAuto = tr.prevAuto;
+      if (!keepView) { mapFilter = tr.prevFilter; drawMap(); }
+      else { const tb = root && $('[data-tour-start]', root); if (tb) { tb.textContent = '▶ ' + t('Tour'); tb.setAttribute('aria-pressed', 'false'); } } // the traveller took the map: leave it where it is
+    }
   }
 
   /* ----- the stop card ----- */
