@@ -415,6 +415,16 @@ async function localNearby(dest, lang, radiusKm = 6, limit = 40) {
   return out.sort((x, y) => y.popularity - x.popularity).slice(0, limit);
 }
 
+/** Names of Wikidata items in the reader's language (e.g. Bulgarian), for places that came from data. */
+async function labels(ids, lang) {
+  const out = new Map(), uniq = [...new Set(ids.filter(x => /^Q\d+$/.test(x || '')))];
+  for (let i = 0; i < uniq.length; i += 50) {
+    const w = await getJSON('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: uniq.slice(i, i + 50).join('|'), props: 'labels', languages: lang, origin: '*' }), { timeout: 6000 }).catch(() => ({}));
+    for (const [id, e] of Object.entries(w.entities || {})) { const l = e.labels?.[lang]?.value; if (l) out.set(id, l); }
+  }
+  return out;
+}
+
 async function discover(dest, opts = {}) {
   const { radiusKm = 6, limit = 60 } = opts;
   let items = [];
@@ -556,4 +566,4 @@ async function enrichImages(stops, { budgetMs = 7000 } = {}) {
   return stops;
 }
 
-module.exports = { overpass, CAPITALS, wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };
+module.exports = { labels, overpass, CAPITALS, wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };

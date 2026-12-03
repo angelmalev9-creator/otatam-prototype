@@ -64,7 +64,7 @@ const FILL = {
   evening: { cats: ['bar'], maxKm: 1.5, slot: 'evening', minutes: 75, en: d => `Bar ${d} from dinner for a drink to end the day.`, bg: d => `Бар на ${d} от вечерята — за едно питие в края на деня.` }
 };
 
-async function completeDays(days, dest, { party, pace, lang, wantShops, pre }) {
+async function completeDays(days, dest, { party, pace, lang, wantShops, pre, startDate }) {
   const places = require('./_lib/places');
   const used = new Set(days.flatMap(d => d.stops.flatMap(s => [s.name.toLowerCase(), s.osm].filter(Boolean))));
   let shops = days.reduce((n, d) => n + d.stops.filter(s => s.role === 'shopping').length, 0);
@@ -76,7 +76,8 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre }) {
     const visits = d.stops.filter(s => s.role === 'visit');
     const anchor = list => (list.length ? centroid(list) : d.stops.length ? centroid(d.stops) : dest);
     const morning = d.stops.filter(s => s.slot === 'morning'), later = d.stops.filter(s => s.slot === 'afternoon' || s.slot === 'evening');
-    const need = (role, c) => needs.push({ d, role, c, cats: FILL[role].cats, maxKm: FILL[role].maxKm });
+    const date = startDate ? geo.addDays(startDate, di) : null;
+    const need = (role, c) => needs.push({ d, role, c, date, cats: FILL[role].cats, maxKm: FILL[role].maxKm });
     if (!has('lunch')) need('lunch', anchor(morning.length ? morning : visits));
     if (!has('dinner')) need('dinner', anchor(later.length ? later : visits));
     if (!has('coffee') && !has('breakfast') && pace !== 'relaxed') need('coffee', anchor(visits));
@@ -237,8 +238,16 @@ async function generate(req, res, user) {
 
   dedupe(days);
   days = days.filter(d => d.stops.length);
+  // Places added from data carry English names; show them in Bulgarian where Wikidata has a Bulgarian name.
+  if (lang !== 'en') {
+    const fromData = days.flatMap(d => d.stops).filter(s => s.wikidata && !s.tip);
+    if (fromData.length) {
+      const names = await Promise.race([geo.labels(fromData.map(s => s.wikidata), lang), new Promise(r => setTimeout(() => r(new Map()), 5000))]);
+      fromData.forEach(s => { const l = names.get(s.wikidata); if (l) s.name = l.slice(0, 120); });
+    }
+  }
   if (days.length) {
-    try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP }), new Promise(r => setTimeout(r, clamp(78000 - (Date.now() - t0), 3000, 15000)))]); }
+    try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP, startDate }), new Promise(r => setTimeout(r, clamp(78000 - (Date.now() - t0), 3000, 15000)))]); }
     catch (e) { console.error('[ai.generate] complete failed:', e.message); }
     console.log('[ai.generate] roles', JSON.stringify(days.map(d => d.stops.map(s => s.role[0] + (s.filled ? '*' : '')).join(''))));
     await Promise.race([geo.enrichImages(days.flatMap(d => d.stops)), new Promise(r => setTimeout(r, clamp(84000 - (Date.now() - t0), 1500, 12000)))]);

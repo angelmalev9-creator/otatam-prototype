@@ -3,7 +3,6 @@
   const OT = window.OT, A = OT.App, t = OT.t, esc = OT.esc, I = OT.icon;
   const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
   const TILE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
-  const SLOT_TIME = { morning: [9, 30], lunch: [12, 30], afternoon: [14, 30], evening: [19, 0] };
 
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
   let map = null, layer = null, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
@@ -249,7 +248,48 @@
 
   const dur = m => { m = Number(m) || 60; const h = Math.floor(m / 60), r = m % 60; const H = OT.lang === 'bg' ? 'ч' : 'h', M = OT.lang === 'bg' ? 'мин' : 'min'; return h ? (r ? `${h} ${H} ${r} ${M}` : `${h} ${H}`) : `${r} ${M}`; };
 
-  function stopHTML(s, di, si, n, last) {
+  // What each stop is for in the day, as a tour operator would label it.
+  const ROLE = { breakfast: ['Breakfast', 'cafe'], lunch: ['Lunch', 'food'], coffee: ['Coffee & dessert', 'cafe'], shopping: ['Souvenirs & markets', 'gift'], sunset: ['Sunset', 'sunset'], dinner: ['Dinner', 'food'], evening: ['Evening out', 'nightlife'] };
+  const clockOf = m => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}:${String(Math.round(m) % 60).padStart(2, '0')}`;
+  const DINNER = { ES: 21 * 60, PT: 20 * 60, IT: 20 * 60, GR: 20 * 60 + 30, HR: 20 * 60, ME: 20 * 60, CY: 20 * 60 };
+  function sunsetOf(di) { const w = dayWx(di); const m = w && /T(\d{2}):(\d{2})/.exec(w.sunset || ''); return m ? +m[1] * 60 + +m[2] : null; }
+  /** A suggested time for every stop: the day starts at 9:30, walking or transit between stops is counted,
+   *  lunch waits for 12:30, the sunset stop is timed to the real sunset and dinner to local habits. */
+  function schedule(d, di) {
+    const out = new Map(), sun = sunsetOf(di), cc = String(T.destination && T.destination.countryCode || '').toUpperCase();
+    const anchor = s => s.role === 'breakfast' ? 8 * 60 + 30 : s.role === 'lunch' || s.slot === 'lunch' ? 12 * 60 + 30 : s.role === 'sunset' ? (sun ? sun - 35 : 17 * 60 + 30) : s.role === 'dinner' ? Math.max(DINNER[cc] || 19 * 60 + 30, sun ? sun + 30 : 0) : s.slot === 'evening' ? 18 * 60 : null;
+    let clock = d.stops[0] && d.stops[0].role === 'breakfast' ? 8 * 60 + 30 : 9 * 60 + 30;
+    d.stops.forEach((s, i) => {
+      if (i) clock += legInfo(d.stops[i - 1], s).min + 5;
+      const a = anchor(s);
+      if (a != null && clock < a) clock = a;
+      out.set(s.id, Math.round(clock / 5) * 5);
+      clock += Number(s.minutes) || 60;
+    });
+    return out;
+  }
+  /** Opening hours on one date from an OpenStreetMap opening_hours value; only the common simple forms. */
+  const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  function hoursOn(spec, iso) {
+    if (!spec || !iso) return null;
+    if (/^\s*24\/7\s*$/.test(spec)) return { open: '24/7' };
+    const day = new Date(iso + 'T12:00:00Z').getUTCDay();
+    let res = null;
+    for (const raw of spec.split(';')) {
+      const r = raw.trim().replace(/\s*-\s*/g, '-').replace(/^(PH|SH),\s*/, ''); if (!r) continue;
+      const m = /^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?\s*)+)\s+(off|closed|(?:\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\s*)?)+)$/.exec(r);
+      if (!m) { if (/^(PH|SH)\b/.test(r)) continue; if (/^(\d{1,2}:\d{2}-\d{1,2}:\d{2}(,\s*)?)+$/.test(r)) { res = { open: r.replace(/-/g, '–') }; continue; } return null; }
+      const hit = m[1].split(',').map(x => x.trim()).filter(Boolean).some(part => {
+        const [a, b] = part.split('-'), ia = WD.indexOf(a), ib = b ? WD.indexOf(b) : ia;
+        if (ia < 0 || ib < 0) return false;
+        return ia <= ib ? day >= ia && day <= ib : day >= ia || day <= ib;
+      });
+      if (hit) res = /off|closed/.test(m[2]) ? { closed: true } : { open: m[2].replace(/-/g, '–').replace(/,\s*/g, ', ') };
+    }
+    return res || (spec.split(';').every(x => /^\s*((Mo|Tu|We|Th|Fr|Sa|Su)|PH|SH)/.test(x) || !x.trim()) ? { closed: true } : null);
+  }
+
+  function stopHTML(s, di, si, n, last, at) {
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
     return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
       <div class="rail"><i class="num">${n}</i></div>
@@ -257,8 +297,10 @@
         ${OT.photo(s.image, kind, { cls: 'stop-media', attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px', geo: [s.lat, s.lon] })}
         <div class="stop-main">
           <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
-          <div class="stop-meta">${esc(t(A.SLOT[s.slot] || 'Anytime'))} · ${esc(dur(s.minutes))}${s.book ? ` · <span class="book">${esc(t('Book ahead'))}</span>` : ''}</div>
+          <div class="stop-meta">${at != null ? `<b class="stop-time">≈${clockOf(at)}</b> · ` : `${esc(t(A.SLOT[s.slot] || 'Anytime'))} · `}${esc(dur(s.minutes))}${s.book ? ` · <span class="book">${esc(t('Book ahead'))}</span>` : ''}</div>
+          ${roleTags(s, di)}
           ${s.why ? `<p class="stop-why">${esc(s.why)}</p>` : ''}
+          ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
           ${s.note ? `<p class="stop-note">${esc(s.note)}</p>` : ''}
           <div class="stop-actions">
             <a class="nav-link" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
@@ -268,16 +310,29 @@
       </article></li>`;
   }
 
+  const CUISINE_BG = { regional: 'местна кухня', local: 'местна кухня', traditional: 'традиционна', portuguese: 'португалска', spanish: 'испанска', italian: 'италианска', french: 'френска', greek: 'гръцка', turkish: 'турска', bulgarian: 'българска', romanian: 'румънска', serbian: 'сръбска', balkan: 'балканска', croatian: 'хърватска', hungarian: 'унгарска', czech: 'чешка', austrian: 'австрийска', german: 'германска', polish: 'полска', british: 'британска', irish: 'ирландска', mediterranean: 'средиземноморска', seafood: 'морски дарове', fish: 'риба', tapas: 'тапас', pizza: 'пица', pasta: 'паста', burger: 'бургери', steak_house: 'стекхаус', 'steak house': 'стекхаус', grill: 'скара', barbecue: 'барбекю', vegetarian: 'вегетарианска', vegan: 'веганска', international: 'интернационална', asian: 'азиатска', chinese: 'китайска', japanese: 'японска', sushi: 'суши', indian: 'индийска', thai: 'тайландска', lebanese: 'ливанска', mexican: 'мексиканска', american: 'американска', coffee_shop: 'кафе', 'coffee shop': 'кафе', cake: 'торти', pastry: 'сладкарница', ice_cream: 'сладолед', 'ice cream': 'сладолед', crepe: 'палачинки', breakfast: 'закуска', brunch: 'брънч', wine: 'вино', fado: 'фадо' };
+  const cuisineLabel = c => OT.lang === 'bg' ? String(c).split(',').map(x => CUISINE_BG[x.trim().toLowerCase()] || x.trim()).join(', ') : c;
+  function roleTags(s, di) {
+    const r = ROLE[s.role], h = hoursOn(s.hours, dayDate(di));
+    const tags = [];
+    if (r) tags.push(`<span class="role-tag r-${esc(s.role)}">${I(r[1])}${esc(t(r[0]))}</span>`);
+    if (s.romantic) tags.push(`<span class="role-tag r-love">${I('heart')}${esc(t('Romantic'))}</span>`);
+    if (s.cuisine) tags.push(`<span class="role-tag r-plain">${esc(cuisineLabel(s.cuisine))}</span>`);
+    if (h && h.closed) tags.push(`<span class="role-tag r-warn">${I('clock')}${esc(t('Closed on this day'))}</span>`);
+    else if (h && h.open) tags.push(`<span class="role-tag r-plain">${I('clock')}${esc(h.open === '24/7' ? t('Open 24/7') : t('Open {h}', { h: h.open }))}</span>`);
+    return tags.length ? `<div class="role-tags">${tags.join('')}</div>` : '';
+  }
+
   const cleanDayTitle = x => String(x || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '');
   function dayHTML(d, di) {
-    const date = dayDate(di), wx = dayWx(di), c = A.dayColor(di);
+    const date = dayDate(di), wx = dayWx(di), c = A.dayColor(di), when = schedule(d, di), sun = sunsetOf(di);
     const items = d.stops.map((s, si) => {
       let leg = '';
       if (si < d.stops.length - 1) {
         const nx = d.stops[si + 1], L = legInfo(s, nx);
         leg = `<li class="leg"><div class="rail"></div><a class="info" href="https://www.google.com/maps/dir/?api=1&origin=${s.lat},${s.lon}&destination=${nx.lat},${nx.lon}&travelmode=${L.mode}" target="_blank" rel="noopener" title="${esc(t('Directions'))}">${I(L.icon)}${esc(L.mode === 'walking' ? t('~{m} min walk', { m: L.min }) : t('~{m} min by transit', { m: L.min }))}</a></li>`;
       }
-      return stopHTML(s, di, si, si + 1, si === d.stops.length - 1) + leg;
+      return stopHTML(s, di, si, si + 1, si === d.stops.length - 1, when.get(s.id)) + leg;
     }).join('');
     const sub = [date ? OT.date(date, { weekday: 'short', day: 'numeric', month: 'short' }) : '', d.area].filter(Boolean).map(esc).join(' · ');
     return `<section class="day" style="--c:${c}" id="day-${di}">
@@ -285,7 +340,7 @@
         <div class="day-badge">${di + 1}</div>
         <div class="day-info">
           ${readOnly ? `<h3 class="day-title">${esc(cleanDayTitle(d.title))}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(cleanDayTitle(d.title))}</button>`}
-          <div class="day-sub">${sub}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}°</span>` : ''}</div>
+          <div class="day-sub">${sub}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}°</span>` : ''}${sun != null ? `<span class="wx" title="${esc(t('Sunset'))}">${I('sunset')}${clockOf(sun)}</span>` : ''}</div>
         </div>
         ${readOnly ? '' : `<button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More options for this day'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
       </div>
@@ -1067,11 +1122,11 @@
       <div class="k-${kind}">${OT.photo(s.image, kind, { cls: 'place-hero', sizes: '860px', big: true })}</div>
       ${s.image ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
       <h2>${esc(s.name)}</h2>
-      <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
+      <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${ROLE[s.role] ? `<span class="tag">${I(ROLE[s.role][1])}${esc(t(ROLE[s.role][0]))}</span>` : ''}${s.romantic ? `<span class="tag">${I('heart')}${esc(t('Romantic'))}</span>` : ''}${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
       ${s.why ? `<p style="margin:0 0 8px">${esc(s.why)}</p>` : ''}
       ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
       <p class="muted small" data-desc style="margin:10px 0 0">${esc(s.summary || '')}</p>
-      <dl class="kv"><dt>${esc(t('Address'))}</dt><dd data-addr>${esc(s.address || '…')}</dd><dt>${esc(t('Coordinates'))}</dt><dd>${Number(s.lat).toFixed(5)}, ${Number(s.lon).toFixed(5)}</dd><dt>${esc(t('Checked against'))}</dt><dd data-src>${s.wiki ? `<a href="https://en.wikipedia.org/wiki/${encodeURIComponent(s.wiki)}" target="_blank" rel="noopener">Wikipedia ${I('ext')}</a> ` : ''}${s.osm ? `<a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap ${I('ext')}</a>` : `<a href="https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lon}#map=18/${s.lat}/${s.lon}" target="_blank" rel="noopener">OpenStreetMap ${I('ext')}</a>`}</dd></dl>
+      <dl class="kv">${s.cuisine ? `<dt>${esc(t('Cuisine'))}</dt><dd>${esc(cuisineLabel(s.cuisine))}</dd>` : ''}${s.hours ? `<dt>${esc(t('Opening hours'))}</dt><dd>${esc(s.hours)}${(() => { const h = hoursOn(s.hours, dayDate(di)); return h && h.closed ? ` <b style="color:var(--warn)">· ${esc(t('Closed on this day'))}</b>` : ''; })()}<br><span class="muted small">${esc(t('From OpenStreetMap; check before you go.'))}</span></dd>` : ''}${s.website ? `<dt>${esc(t('Website'))}</dt><dd><a href="${esc(s.website)}" target="_blank" rel="noopener nofollow">${esc(s.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '').slice(0, 48))} ${I('ext')}</a></dd>` : ''}${s.phone ? `<dt>${esc(t('Phone'))}</dt><dd><a href="tel:${esc(s.phone.replace(/[^\d+]/g, ''))}">${esc(s.phone)}</a></dd>` : ''}<dt>${esc(t('Address'))}</dt><dd data-addr>${esc(s.address || '…')}</dd><dt>${esc(t('Coordinates'))}</dt><dd>${Number(s.lat).toFixed(5)}, ${Number(s.lon).toFixed(5)}</dd><dt>${esc(t('Checked against'))}</dt><dd data-src>${s.wiki ? `<a href="https://en.wikipedia.org/wiki/${encodeURIComponent(s.wiki)}" target="_blank" rel="noopener">Wikipedia ${I('ext')}</a> ` : ''}${s.osm ? `<a href="https://www.openstreetmap.org/${esc(s.osm)}" target="_blank" rel="noopener">OpenStreetMap ${I('ext')}</a>` : `<a href="https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lon}#map=18/${s.lat}/${s.lon}" target="_blank" rel="noopener">OpenStreetMap ${I('ext')}</a>`}</dd></dl>
       <p class="gps-line" data-gps2 hidden style="color:var(--ok)"></p>
       <div class="row"><a class="btn btn-ink" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-gpsbtn>${I('target')}${esc(t('Distance from me'))}</button>
       ${readOnly ? '' : `<select class="select" data-move style="width:auto;min-height:44px" aria-label="${esc(t('Move to day'))}"><option value="">${esc(t('Move to…'))}</option>${T.days.map((d, i) => i === di ? '' : `<option value="${i}">${esc(t('Day {n}', { n: i + 1 }))}</option>`).join('')}</select>`}</div>
@@ -1243,12 +1298,10 @@
     const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//OTATAM//Trip planner//EN', 'CALSCALE:GREGORIAN', 'X-WR-CALNAME:' + esc2(T.title)];
     T.days.forEach((d, di) => {
       const date = dayDate(di) || OT.addDays(OT.today(), di);
-      const clock = {};
+      const when = schedule(d, di);
       d.stops.forEach(s => {
-        const base = SLOT_TIME[s.slot] || [10, 0];
-        const startMin = clock[s.slot] != null ? clock[s.slot] : base[0] * 60 + base[1];
+        const startMin = when.get(s.id) ?? 600;
         const endMin = startMin + (s.minutes || 60);
-        clock[s.slot] = endMin + 20;
         const fmt = m => date.replace(/-/g, '') + 'T' + String(Math.floor(m / 60) % 24).padStart(2, '0') + String(m % 60).padStart(2, '0') + '00';
         L.push('BEGIN:VEVENT', 'UID:' + s.id + '@otatam', 'DTSTAMP:' + stamp, 'DTSTART:' + fmt(startMin), 'DTEND:' + fmt(endMin), 'SUMMARY:' + esc2(s.name), 'LOCATION:' + esc2(s.address || s.name), `GEO:${s.lat};${s.lon}`, 'DESCRIPTION:' + esc2([s.why, s.tip, gdir(s)].filter(Boolean).join('\n')), 'END:VEVENT');
       });
