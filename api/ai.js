@@ -87,7 +87,7 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre }) {
   });
   if (!needs.length) return;
   // Needs close to each other share one search per category; each gets the closest place not used yet.
-  const picks = await places.forNeeds(needs, { used, pre });
+  const picks = await places.forNeeds(needs, { used, pre, cc: String(dest.countryCode || '').toUpperCase() });
   console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role.slice(0, 2) + (picks[k] ? '+' : '-'))));
   needs.forEach((n, k) => {
     const f = FILL[n.role], p = picks[k];

@@ -102,14 +102,25 @@ function prefetch(c, r = 3.5) {
 
 const plain = n => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0400-\u04ff]+/g, '');
 // Signals that a place is established and well kept on the map: its own Wikidata entry, a website, hours, cuisine.
-const quality = p => (p.wikidata ? 2 : 0) + (p.website ? 1 : 0) + (p.hours ? 1 : 0) + (p.cuisine ? 0.5 : 0);
+// Local food first: a tour operator sends guests to the country's own kitchen, not to the nearest sushi bar.
+const LOCAL = { PT: 'portuguese', ES: 'spanish|tapas|catalan|basque|andalusian', IT: 'italian|pizza|pasta|trattoria', FR: 'french|crepe|bistro', GR: 'greek', TR: 'turkish|kebab', BG: 'bulgarian', RO: 'romanian', RS: 'serbian|balkan', HR: 'croatian|balkan', HU: 'hungarian', CZ: 'czech', AT: 'austrian', DE: 'german|bavarian', PL: 'polish', GB: 'british|pub|fish_and_chips|english|scottish', IE: 'irish', NL: 'dutch', BE: 'belgian', CH: 'swiss', MA: 'moroccan', EG: 'egyptian', JP: 'japanese|sushi|ramen', CN: 'chinese', TH: 'thai', VN: 'vietnamese', IN: 'indian', MX: 'mexican', US: 'american|burger|bbq', GE: 'georgian', AL: 'albanian', ME: 'montenegrin|balkan', MK: 'macedonian|balkan', SI: 'slovenian', CY: 'cypriot|greek', MT: 'maltese' };
+const FAST = /\b(sushi|burger|kebab|pizza|fast|chicken|asian|chinese|wok|noodle|indian|nepal|thai|poke|bubble)/i;
+function quality(p, cc) {
+  let q = (p.wikidata ? 2 : 0) + (p.website ? 1 : 0) + (p.hours ? 1 : 0) + (p.cuisine ? 0.5 : 0);
+  if (p.kind === 'food' && p.cuisine) {
+    const local = LOCAL[cc] ? new RegExp(LOCAL[cc], 'i') : null;
+    if (/regional|local|traditional/i.test(p.cuisine) || (local && local.test(p.cuisine))) q += 1.5;
+    else if (FAST.test(p.cuisine)) q -= 1.5;
+  }
+  return q;
+}
 
 /**
  * Real places for many needs at once. Needs close to each other share one search per category (or the
  * destination's prefetched lists); each need gets a close, well-documented place that is not used yet.
  * needs: [{ cats, c, maxKm }] → array of places (or null) in the same order.
  */
-async function forNeeds(needs, { used = new Set(), pre = null } = {}) {
+async function forNeeds(needs, { used = new Set(), pre = null, cc = '' } = {}) {
   const base = pre ? await pre.catch(() => null) : null;
   const areas = [];
   for (const n of needs) {
@@ -133,7 +144,7 @@ async function forNeeds(needs, { used = new Set(), pre = null } = {}) {
       .filter(p => !names.has(plain(p.name)) && !(p.osm && ids.has(p.osm)) && !picked.some(o => km(o.lat, o.lon, p.lat, p.lon) < 0.04))
       .map(p => ({ p, d: km(n.c.lat, n.c.lon, p.lat, p.lon) })).filter(x => x.d <= lim);
     // Close matters most; a better-documented place may be a little further away.
-    const best = pool.sort((x, y) => (x.d - quality(x.p) * 0.25) - (y.d - quality(y.p) * 0.25))[0];
+    const best = pool.sort((x, y) => (x.d - quality(x.p, cc) * 0.25) - (y.d - quality(y.p, cc) * 0.25))[0];
     if (!best) return null;
     names.add(plain(best.p.name)); if (best.p.osm) ids.add(best.p.osm); picked.push(best.p);
     return best.p;
