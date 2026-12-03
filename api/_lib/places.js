@@ -2,7 +2,7 @@
 // from OpenStreetMap through Photon (free, no key), plus opening hours, cuisine and website for chosen
 // places through one Nominatim lookup. Used to complete a day when the planner's own suggestion for a
 // meal or a shop could not be verified.
-const { getJSON } = require('./http');
+const { getJSON, busy } = require('./http');
 const { km } = require('./geo');
 
 const CHAINS = /\b(mc ?donald'?s|burger king|kfc|subway|starbucks|domino'?s|pizza hut|telepizza|vapiano|five guys|costa coffee|dunkin|tim hortons|wendy'?s|taco bell|popeyes|nando'?s|hard rock|papa john'?s|little caesars|carl'?s jr|wok to walk|happy|spar|lidl|aldi|carrefour|tesco|billa|kaufland|7-eleven)\b/i;
@@ -75,19 +75,20 @@ async function nominatimCat(cat, box) {
   return out;
 }
 
-/** Every place of one category in an area: Photon and OpenStreetMap's own category search (Nominatim). */
-async function catIn(cat, c, r, { photonOnly = false } = {}) {
+/** Every place of one category in an area: OpenStreetMap's own category search (Nominatim, with hours and
+ *  cuisine); Photon only when Nominatim fails and Photon is not resting. */
+async function catIn(cat, c, r) {
   const box = boxAround(c, r);
-  const [ph, no] = await Promise.all([
-    photonCat(cat, c, { box }).catch(e => { console.error('[places] photon', cat, e.message, e.detail || ''); return []; }),
-    photonOnly || !NOMI[cat] ? [] : nominatimCat(cat, box).catch(e => { console.error('[places] nominatim', cat, e.message, e.detail || ''); return []; })
-  ]);
-  return no.concat(ph); // Nominatim first: it carries hours, cuisine and website
+  if (NOMI[cat]) {
+    try { return await nominatimCat(cat, box); } catch (e) { console.error('[places] nominatim', cat, e.message, e.detail || ''); }
+  }
+  if (busy('photon.komoot.io')) return [];
+  return photonCat(cat, c, { box }).catch(e => { console.error('[places] photon', cat, e.message, e.detail || ''); return []; });
 }
 
 // Lists for a destination are fetched once, while the planner is still thinking, and kept for a few hours.
 const PRE = new Map();
-const PRE_CATS = ['restaurant', 'cafe', 'pastry', 'souvenir', 'market', 'mercado', 'markt', 'viewpoint', 'mirador', 'miradouro', 'belvedere', 'bar'];
+const PRE_CATS = ['restaurant', 'cafe', 'pastry', 'souvenir', 'market', 'viewpoint', 'bar'];
 function prefetch(c, r = 3.5) {
   const key = `${c.lat.toFixed(2)},${c.lon.toFixed(2)},${r}`;
   const hit = PRE.get(key);

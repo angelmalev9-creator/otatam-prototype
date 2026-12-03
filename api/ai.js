@@ -59,8 +59,8 @@ const FILL = {
   lunch: { cats: ['restaurant'], maxKm: 2, slot: 'lunch', minutes: 75, en: d => `Restaurant ${d} from your morning stops — an easy place for lunch.`, bg: d => `Ресторант на ${d} от сутрешните ви спирки — удобен за обяд.` },
   dinner: { cats: ['restaurant'], maxKm: 2, slot: 'evening', minutes: 90, en: d => `Restaurant ${d} from where the day ends — for dinner.`, bg: d => `Ресторант на ${d} от мястото, където завършва денят — за вечеря.` },
   coffee: { cats: ['cafe', 'pastry'], maxKm: 1.6, slot: 'afternoon', minutes: 30, en: d => `Café ${d} off your route for a coffee or something sweet.`, bg: d => `Кафене на ${d} от маршрута — за кафе или нещо сладко.` },
-  shopping: { cats: ['souvenir', 'market', 'mercado', 'markt'], maxKm: 2.5, slot: 'afternoon', minutes: 45, en: d => `Market or shop ${d} from your route for souvenirs and local products.`, bg: d => `Пазар или магазин на ${d} от маршрута — за сувенири и местни продукти.` },
-  sunset: { cats: ['viewpoint', 'mirador', 'miradouro', 'belvedere'], maxKm: 3, slot: 'evening', minutes: 45, en: d => `Viewpoint ${d} away for the evening light before dinner.`, bg: d => `Панорамна точка на ${d} — за залеза преди вечеря.` },
+  shopping: { cats: ['souvenir', 'market'], maxKm: 2.5, slot: 'afternoon', minutes: 45, en: d => `Market or shop ${d} from your route for souvenirs and local products.`, bg: d => `Пазар или магазин на ${d} от маршрута — за сувенири и местни продукти.` },
+  sunset: { cats: ['viewpoint'], maxKm: 3, slot: 'evening', minutes: 45, en: d => `Viewpoint ${d} away for the evening light before dinner.`, bg: d => `Панорамна точка на ${d} — за залеза преди вечеря.` },
   evening: { cats: ['bar'], maxKm: 1.5, slot: 'evening', minutes: 75, en: d => `Bar ${d} from dinner for a drink to end the day.`, bg: d => `Бар на ${d} от вечерята — за едно питие в края на деня.` }
 };
 
@@ -183,7 +183,7 @@ async function generate(req, res, user) {
   if (plan && Array.isArray(plan.days)) {
     const flat = [];
     plan.days.slice(0, wantDays).forEach((d, di) => (d.stops || []).slice(0, per + 7).forEach((s, si) => flat.push({ ...s, _d: di, _i: si })));
-    const verified = await geo.verifyStops(flat, dest, { maxKm: dest.wide ? 180 : 70 });
+    const verified = await geo.verifyStops(flat, dest, { maxKm: dest.wide ? 180 : 70, budgetMs: clamp(62000 - (Date.now() - t0), 8000, 24000) });
     days = plan.days.slice(0, wantDays).map((d, di) => ({
       id: rid('d'), title: String(d.title || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '').slice(0, 90), area: String(d.area || '').slice(0, 90), notes: '',
       stops: verified.filter((v, k) => v && flat[k]._d === di).map((s, i) => cleanStop(s, i, lang))
@@ -201,7 +201,7 @@ async function generate(req, res, user) {
     // Fill gaps with popularity-ranked, mapped places (OpenStreetMap + Wikidata).
     try {
       const radius = dest.wide ? 25 : dest.population && dest.population > 1500000 ? 9 : 6;
-      const found = await geo.discover(dest, { interests, radiusKm: radius, limit: wantDays * per + 10 });
+      const found = await Promise.race([geo.discover(dest, { interests, radiusKm: radius, limit: wantDays * per + 10 }), new Promise((_, rej) => setTimeout(() => rej(new Error('discover took too long')), clamp(70000 - (Date.now() - t0), 4000, 20000)))]);
       const have = days.flatMap(d => d.stops);
       const used = new Set(have.flatMap(s => [geo.norm(s.name), s.wikidata].filter(Boolean)));
       const pool = found.filter(p => !used.has(geo.norm(p.name)) && !(p.wikidata && used.has(p.wikidata)) && !have.some(s => geo.km(s.lat, s.lon, p.lat, p.lon) < 0.06));
@@ -238,10 +238,10 @@ async function generate(req, res, user) {
   dedupe(days);
   days = days.filter(d => d.stops.length);
   if (days.length) {
-    try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP }), new Promise(r => setTimeout(r, 15000))]); }
+    try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP }), new Promise(r => setTimeout(r, clamp(78000 - (Date.now() - t0), 3000, 15000)))]); }
     catch (e) { console.error('[ai.generate] complete failed:', e.message); }
     console.log('[ai.generate] roles', JSON.stringify(days.map(d => d.stops.map(s => s.role[0] + (s.filled ? '*' : '')).join(''))));
-    await geo.enrichImages(days.flatMap(d => d.stops));
+    await Promise.race([geo.enrichImages(days.flatMap(d => d.stops)), new Promise(r => setTimeout(r, clamp(84000 - (Date.now() - t0), 1500, 12000)))]);
   }
   if (!days.length) {
     track('trip_generate_failed', { user, props: { dest: dest.name, err: String(aiError || '').slice(0, 200) } });

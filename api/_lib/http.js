@@ -91,7 +91,12 @@ function q(req, name) {
 
 // Free public services ask for gentle use: a few requests at a time per host (Photon), one per second
 // for Nominatim, and a short wait and retry when a service says "too many requests".
-const LIMITS = { 'photon.komoot.io': { max: 3, gap: 60 }, 'nominatim.openstreetmap.org': { max: 1, gap: 1100 } };
+// Photon allows a burst of about six requests and then answers 503 (and later refuses connections) for a
+// while, and the limit is shared by every app on the same cloud addresses. So: one at a time, under one a
+// second, and after a refusal leave it alone for a minute; callers fall back to Nominatim or Wikipedia.
+const LIMITS = { 'photon.komoot.io': { max: 1, gap: 900, cool: 60000 }, 'nominatim.openstreetmap.org': { max: 1, gap: 1100 } };
+const cooling = new Map();
+const busy = host => (cooling.get(host) || 0) > Date.now();
 const lanes = new Map();
 async function slot(host) {
   const L = LIMITS[host];
@@ -110,6 +115,7 @@ async function getJSON(url, { timeout = 8000, headers = {}, method = 'GET', body
   let host = '';
   try { host = new URL(url).hostname; } catch {}
   for (let attempt = 0; ; attempt++) {
+    if (busy(host)) throw Object.assign(new Error('Provider busy'), { busy: true });
     const release = await slot(host);
     const ctl = new AbortController();
     const timer = setTimeout(() => ctl.abort(), timeout);
@@ -121,6 +127,7 @@ async function getJSON(url, { timeout = 8000, headers = {}, method = 'GET', body
         headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...headers },
         body: payload
       });
+      if ((r.status === 429 || r.status === 503) && LIMITS[host]?.cool) { cooling.set(host, Date.now() + LIMITS[host].cool); throw Object.assign(new Error('Provider busy'), { busy: true }); }
       if ((r.status === 429 || r.status === 503) && attempt < retries) {
         const after = Math.min(2500, (Number(r.headers.get('retry-after')) || 0) * 1000 || 400 * (attempt + 1) ** 2);
         await new Promise(res => setTimeout(res, after));
@@ -131,11 +138,12 @@ async function getJSON(url, { timeout = 8000, headers = {}, method = 'GET', body
     } catch (e) {
       // A dropped connection ("fetch failed") is usually a stale keep-alive socket: try once more on a fresh one.
       const network = e && e.name !== 'AbortError' && /fetch failed|socket|ECONNRESET|other side closed|terminated/i.test(String(e.message) + ' ' + String(e.cause && (e.cause.code || e.cause.message)));
-      if (network && attempt < retries) { await new Promise(res => setTimeout(res, 250 + 350 * attempt)); continue; }
+      if (network && LIMITS[host]?.cool && /ECONNREFUSED/.test(String(e.cause && e.cause.code))) cooling.set(host, Date.now() + LIMITS[host].cool);
+      if (network && !busy(host) && attempt < retries) { await new Promise(res => setTimeout(res, 250 + 350 * attempt)); continue; }
       if (e && e.cause && !e.detail) e.detail = String(e.cause.code || e.cause.message || '').slice(0, 80);
       throw e;
     } finally { clearTimeout(timer); release(); }
   }
 }
 
-module.exports = { send, fail, body, rawBody, cookies, setCookie, ip, ipKey, origin, sameOrigin, memoryLimit, q, getJSON };
+module.exports = { send, fail, body, rawBody, cookies, setCookie, ip, ipKey, origin, sameOrigin, memoryLimit, q, getJSON, busy };

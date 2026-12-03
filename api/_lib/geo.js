@@ -195,39 +195,104 @@ function guessOf(s, dest, maxKm) {
 
 const nameList = s => [s.name, s.wiki, String(s.q || '').split(',')[0]].filter(Boolean);
 
-async function verifyStops(stops, dest, { maxKm = 70 } = {}) {
+// Each country's own Wikipedia knows its small museums and churches far better than English Wikipedia.
+const WIKI_LANG = { RO: 'ro', BG: 'bg', PT: 'pt', BR: 'pt', ES: 'es', MX: 'es', AR: 'es', IT: 'it', FR: 'fr', BE: 'fr', MA: 'fr', TN: 'fr', DE: 'de', AT: 'de', CH: 'de', GR: 'el', CY: 'el', TR: 'tr', NL: 'nl', PL: 'pl', CZ: 'cs', SK: 'sk', HU: 'hu', HR: 'hr', RS: 'sr', ME: 'sr', BA: 'bs', SI: 'sl', MK: 'mk', AL: 'sq', GE: 'ka', SE: 'sv', NO: 'no', DK: 'da', FI: 'fi', IS: 'is', EE: 'et', LV: 'lv', LT: 'lt', UA: 'uk', RU: 'ru', JP: 'ja', CN: 'zh', KR: 'ko', TH: 'th', VN: 'vi', EG: 'ar', AE: 'ar', JO: 'ar' };
+const FOODISH = ['food', 'cafe', 'nightlife'];
+
+function boxOf(c, r) {
+  const dLat = r / 111, dLon = r / (111 * Math.max(0.2, Math.cos(c.lat * Math.PI / 180)));
+  return { s: c.lat - dLat, n: c.lat + dLat, w: c.lon - dLon, e: c.lon + dLon };
+}
+
+/** Full-text search on one Wikipedia, limited to articles with coordinates near the point. */
+async function wikiNear(lang, text, c, r) {
+  const params = new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'search', gsrsearch: `${text} nearcoord:${Math.max(1, Math.round(r))}km,${c.lat.toFixed(5)},${c.lon.toFixed(5)}`, gsrlimit: '5', gsrnamespace: '0', prop: 'coordinates|pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', origin: '*' });
+  const d = await getJSON(`https://${lang}.wikipedia.org/w/api.php?` + params, { timeout: 6000 });
+  return (d.query?.pages || []).sort((x, y) => (x.index || 0) - (y.index || 0)).map(p => {
+    const co = p.coordinates?.[0];
+    return co ? { title: p.title, lat: co.lat, lon: co.lon, image: p.thumbnail?.source && !BAD_IMAGE.test(p.thumbnail.source) ? p.thumbnail.source : null, wikidata: p.pageprops?.wikibase_item || null, description: p.description || '' } : null;
+  }).filter(Boolean);
+}
+
+/** One place by name in OpenStreetMap through Nominatim, inside a box around the hint. */
+async function nominatimFind(text, c, r) {
+  const b = boxOf(c, r);
+  const d = await getJSON('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: text, format: 'jsonv2', viewbox: [b.w, b.n, b.e, b.s].map(v => v.toFixed(5)).join(','), bounded: '1', limit: '5', extratags: '1', addressdetails: '1', 'accept-language': 'en' }), { timeout: 7000 });
+  return (Array.isArray(d) ? d : []).map(x => {
+    const t = x.extratags || {}, a = x.address || {}, web = t.website || t['contact:website'];
+    return {
+      name: x.name || String(x.display_name || '').split(',')[0], lat: Number(x.lat), lon: Number(x.lon),
+      street: [a.road || a.pedestrian, a.house_number].filter(Boolean).join(' '), osm: x.osm_type && x.osm_id ? `${x.osm_type}/${x.osm_id}` : null,
+      hours: t.opening_hours || null, cuisine: t.cuisine ? String(t.cuisine).split(';').map(v => v.trim().replace(/_/g, ' ')).slice(0, 3).join(', ') : null,
+      website: web && /^https?:\/\//i.test(web) ? web : null, phone: (t.phone || t['contact:phone'] || '').split(';')[0] || null, wikidata: t.wikidata || null
+    };
+  }).filter(h => h.name && Number.isFinite(h.lat) && Number.isFinite(h.lon));
+}
+
+/**
+ * Verify planner-proposed stops: English Wikipedia by title, then a nearby full-text search on English and
+ * the country's own Wikipedia, then OpenStreetMap by name (Nominatim and Photon side by side, gently).
+ * A stop that cannot be located is dropped — OTATAM never shows a place it cannot find on a map.
+ */
+async function verifyStops(stops, dest, { maxKm = 70, budgetMs = 24000 } = {}) {
+  const until = Date.now() + budgetMs;
+  const local = WIKI_LANG[String(dest.countryCode || '').toUpperCase()];
+  const out = new Array(stops.length).fill(null);
   const wiki = await wikiBatch(stops.map(s => s.wiki));
-  const results = await pool(stops, 6, async s => {
-    const [gLat, gLon] = guessOf(s, dest, maxKm);
+  const meta = stops.map(s => { const [gLat, gLon] = guessOf(s, dest, maxKm); return { gLat, gLon, names: nameList(s) }; });
+  const okPlace = (k, lat, lon, far = 3.5) => { const m = meta[k]; return km(dest.lat, dest.lon, lat, lon) <= maxKm && (m.gLat == null || km(m.gLat, m.gLon, lat, lon) <= far); };
+  const fromWiki = (s, w, lang) => ({ ...s, lat: w.lat, lon: w.lon, image: w.image, wikidata: w.wikidata, wiki: lang === 'en' ? w.title : (s.wiki && wiki.get(String(s.wiki).trim()) ? s.wiki : null), summary: w.description, verified: 'wikipedia' });
+  const fromOsm = (s, h, k) => ({ ...s, lat: h.lat, lon: h.lon, image: null, wikidata: h.wikidata || null, wiki: null, address: h.street || null, osm: h.osm, ...(h.hours ? { hours: h.hours } : {}), ...(h.cuisine ? { cuisine: h.cuisine } : {}), ...(h.website ? { website: h.website } : {}), ...(h.phone ? { phone: h.phone } : {}), verified: 'osm' });
+  const pick = (k, hits, title = h => h.name) => {
+    const m = meta[k];
+    return hits.find(h => okPlace(k, h.lat, h.lon) && m.names.some(n => nameMatch(title(h), n))) ||
+      (m.gLat != null ? hits.slice(0, 1).find(h => km(m.gLat, m.gLon, h.lat, h.lon) <= 0.35 && km(dest.lat, dest.lon, h.lat, h.lon) <= maxKm) : null);
+  };
+
+  // 1. Wikipedia: exact titles, then nearby full-text search (English and local), for sights.
+  const osmQueue = [];
+  await pool(stops, 6, async (s, k) => {
+    const m = meta[k];
     const w = s.wiki ? wiki.get(String(s.wiki).trim()) : null;
     if (w && w.lat != null) {
-      const fromDest = km(dest.lat, dest.lon, w.lat, w.lon);
-      const fromGuess = gLat != null ? km(gLat, gLon, w.lat, w.lon) : 0;
-      // The article is the strongest evidence: accept it anywhere around the destination; the planner's
-      // coordinates only decide between same-named articles further than 15 km apart.
-      if (fromDest <= maxKm && (fromGuess <= 15 || gLat == null || nameList(s).some(n => nameMatch(w.title, n)))) {
-        return { ...s, lat: w.lat, lon: w.lon, image: w.image, wikidata: w.wikidata, wiki: w.title, summary: w.description, verified: 'wikipedia' };
-      }
+      const fromDest = km(dest.lat, dest.lon, w.lat, w.lon), fromGuess = m.gLat != null ? km(m.gLat, m.gLon, w.lat, w.lon) : 0;
+      if (fromDest <= maxKm && (fromGuess <= 15 || m.gLat == null || m.names.some(n => nameMatch(w.title, n)))) { out[k] = fromWiki(s, w, 'en'); return; }
     }
-    const query = s.q || `${s.name}, ${dest.searchName || dest.name}`;
-    let hits = [];
-    try { hits = await photon(query, gLat ?? dest.lat, gLon ?? dest.lon, 6); } catch {}
-    // Names can come back in another language or script, so accept a match on any of the names we have,
-    // or a hit for this exact query sitting right where the planner said the place is.
-    const names = [s.name, s.wiki, String(s.q || '').split(',')[0]].filter(Boolean);
-    const near = h => gLat != null && km(gLat, gLon, h.lat, h.lon) <= 0.35;
-    if (!hits.length && gLat == null) { try { hits = await photon(query, dest.lat, dest.lon, 6); } catch {} }
-    const best = hits.find(h => {
-      if (km(dest.lat, dest.lon, h.lat, h.lon) > maxKm) return false;
-      if (gLat != null && km(gLat, gLon, h.lat, h.lon) > 3.5) return false;
-      return names.some(n => nameMatch(h.name, n));
-    }) || hits.slice(0, 2).find(h => near(h) && km(dest.lat, dest.lon, h.lat, h.lon) <= maxKm);
-    if (best) {
-      return { ...s, lat: best.lat, lon: best.lon, image: w?.image || null, wikidata: w?.wikidata || null, wiki: w ? w.title : null, address: best.street || null, osm: best.osmType && best.osmId ? `${{ N: 'node', W: 'way', R: 'relation' }[best.osmType] || 'node'}/${best.osmId}` : null, verified: 'osm' };
+    if (!FOODISH.includes(s.kind) && Date.now() < until) {
+      const c = m.gLat != null ? { lat: m.gLat, lon: m.gLon } : dest, r = m.gLat != null ? 3 : Math.min(maxKm, 30);
+      const langs = ['en', ...(local && local !== 'en' ? [local] : [])];
+      const found = await Promise.all(langs.map(l => wikiNear(l, String(s.name).slice(0, 100), c, r).catch(() => [])));
+      for (const [i, hits] of found.entries()) { const h = pick(k, hits, x => x.title); if (h) { out[k] = fromWiki(s, h, langs[i]); return; } }
     }
-    return null;
+    osmQueue.push(k);
   });
-  return results;
+
+  // 2. OpenStreetMap by name: two gentle lanes share the queue; a lane that is refused hands its work back.
+  const tried = osmQueue.map(() => new Set());
+  const pos = new Map(osmQueue.map((k, i) => [k, i]));
+  const queue = [...osmQueue];
+  let inflight = 0;
+  const lane = async (name, find) => {
+    while (Date.now() < until) {
+      const at = queue.findIndex(k => !tried[pos.get(k)].has(name));
+      if (at < 0) { if (!inflight) return; await new Promise(r => setTimeout(r, 120)); continue; }
+      const k = queue.splice(at, 1)[0], s = stops[k], m = meta[k];
+      tried[pos.get(k)].add(name);
+      inflight++;
+      const c = m.gLat != null ? { lat: m.gLat, lon: m.gLon } : dest;
+      try {
+        const h = pick(k, await find(String(s.q || s.name).split(',')[0].slice(0, 100), c, m.gLat != null ? 3 : Math.min(maxKm, 30)));
+        if (h) { out[k] = fromOsm(s, h, k); continue; }
+      } catch (e) { if (e.busy) { tried[pos.get(k)].delete(name); queue.unshift(k); return; } }
+      finally { inflight--; }
+      if (tried[pos.get(k)].size < 2) queue.push(k); // let the other lane try its source
+    }
+  };
+  await Promise.all([
+    lane('nominatim', nominatimFind),
+    lane('photon', async (text, c) => (await photon(text, c.lat, c.lon, 6)).map(h => ({ ...h, osm: h.osmType && h.osmId ? `${{ N: 'node', W: 'way', R: 'relation' }[h.osmType] || 'node'}/${h.osmId}` : null })))
+  ]);
+  return out;
 }
 
 /* ---------------- Discovery fallback (no AI) ---------------- */
@@ -270,7 +335,7 @@ async function wikidataNearby(dest, radiusKm, limit) {
     BIND(geof:latitude(?loc) AS ?lat) BIND(geof:longitude(?loc) AS ?lon)
     SERVICE wikibase:label { bd:serviceParam wikibase:language "en". }
   } ORDER BY DESC(?links) LIMIT ${limit * 3}`;
-  const d = await getJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), { timeout: 12000, headers: { accept: 'application/sparql-results+json' } });
+  const d = await getJSON('https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent(sparql), { timeout: 8000, headers: { accept: 'application/sparql-results+json' } });
   const seen = new Set(), out = [];
   for (const b of d.results?.bindings || []) {
     const id = b.item.value.split('/').pop(), name = b.itemLabel?.value;
@@ -326,14 +391,45 @@ async function wikiNearby(dest, radiusKm = 6, limit = 60) {
   return items.slice(0, limit);
 }
 
+/** Sights from the country's own Wikipedia around the centre, kept only when Wikidata says they are a
+ *  sight, museum, park or similar, and ranked by how many Wikipedias cover them. */
+async function localNearby(dest, lang, radiusKm = 6, limit = 40) {
+  const d = await getJSON(`https://${lang}.wikipedia.org/w/api.php?` + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', generator: 'geosearch', ggscoord: `${dest.lat}|${dest.lon}`, ggsradius: String(Math.round(Math.min(10000, radiusKm * 1000))), ggslimit: '100', prop: 'coordinates|pageimages|pageprops', piprop: 'thumbnail', pithumbsize: '960', pilimit: 'max', colimit: 'max', ppprop: 'wikibase_item', origin: '*' }), { timeout: 7000 });
+  const pages = (d.query?.pages || []).filter(p => p.coordinates?.[0] && p.pageprops?.wikibase_item);
+  const ids = [...new Set(pages.map(p => p.pageprops.wikibase_item))];
+  const ent = {};
+  await Promise.all([0, 50].filter(i => i < ids.length).map(async i => {
+    const w = await getJSON('https://www.wikidata.org/w/api.php?' + new URLSearchParams({ action: 'wbgetentities', format: 'json', ids: ids.slice(i, i + 50).join('|'), props: 'claims|labels|sitelinks', languages: 'en', origin: '*' }), { timeout: 7000 }).catch(() => ({}));
+    Object.assign(ent, w.entities || {});
+  }));
+  const out = [];
+  for (const p of pages) {
+    const e = ent[p.pageprops.wikibase_item]; if (!e) continue;
+    const cls = (e.claims?.P31 || []).map(c => c.mainsnak?.datavalue?.value?.id).find(id => WD_CLASSES[id]);
+    if (!cls) continue;
+    const links = Object.keys(e.sitelinks || {}).length, c = p.coordinates[0];
+    if (links < 2) continue;
+    const en = e.sitelinks?.enwiki?.title || null;
+    out.push({ name: e.labels?.en?.value || p.title.replace(/\s*\(.*\)$/, ''), lat: c.lat, lon: c.lon, kind: WD_CLASSES[cls], wiki: en, wikidata: e.id, image: p.thumbnail?.source && !BAD_IMAGE.test(p.thumbnail.source) ? p.thumbnail.source : null, popularity: links, osm: null });
+  }
+  return out.sort((x, y) => y.popularity - x.popularity).slice(0, limit);
+}
+
 async function discover(dest, opts = {}) {
   const { radiusKm = 6, limit = 60 } = opts;
   let items = [];
-  try { items = await wikiNearby(dest, radiusKm, limit); } catch (e) { console.error('[discover] wikipedia:', e.message); }
+  const local = WIKI_LANG[String(dest.countryCode || '').toUpperCase()];
+  const [en, loc] = await Promise.all([
+    wikiNearby(dest, radiusKm, limit).catch(e => { console.error('[discover] wikipedia:', e.message); return []; }),
+    local && local !== 'en' ? localNearby(dest, local, radiusKm).catch(e => { console.error('[discover] local wikipedia:', e.message); return []; }) : []
+  ]);
+  items = en;
+  const seenWd = new Set(items.map(x => x.wikidata).filter(Boolean));
+  loc.forEach(x => { if (!seenWd.has(x.wikidata) && !items.some(y => km(y.lat, y.lon, x.lat, x.lon) < 0.06)) items.push(x); });
   if (items.length < 8) {
     try { const more = await wikidataNearby(dest, radiusKm, limit); const seen = new Set(items.map(x => x.wikidata)); more.forEach(x => { if (!x.wikidata || !seen.has(x.wikidata)) items.push(x); }); } catch (e) { console.error('[discover] wikidata:', e.message); }
   }
-  if (items.length < 8) {
+  if (items.length < 5) {
     try { const more = await discoverOsm(dest, opts); const seen = new Set(items.map(x => x.wikidata)); more.forEach(x => { if (!seen.has(x.wikidata)) items.push(x); }); }
     catch (e) { console.error('[discover] overpass:', e.message); }
   }
@@ -356,7 +452,7 @@ async function discoverOsm(dest, { interests = [], radiusKm = 6, limit = 60 } = 
     ${food ? `nwr["amenity"~"^(restaurant|cafe|food_court)$"]["wikidata"]${at};` : ''}
     ${night ? `nwr["amenity"~"^(bar|pub|nightclub)$"]["wikidata"]${at};` : ''}
   );out center tags 500;`;
-  const d = await overpass(q);
+  const d = await overpass(q, { timeout: 8000 });
   const seen = new Set(), items = [];
   for (const e of d.elements || []) {
     const t = e.tags || {}, name = t['name:en'] || t.name, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
