@@ -60,6 +60,19 @@ module.exports = async function handler(req, res) {
       const photo = await require('./_lib/photos').destPhoto({ name, country, lat, lon, wikidata: /^Q\d+$/.test(q(req, 'wikidata') || '') ? q(req, 'wikidata') : null }).catch(() => null);
       return send(res, 200, { photo }, { 'cache-control': 's-maxage=604800, stale-while-revalidate=2592000' });
     }
+    if (type === 'xdiag' && process.env.VERCEL_ENV !== 'production') {
+      const probe = async (name, url, opts = {}) => { const t0 = Date.now(); try { const r = await fetch(url, { headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...(opts.headers || {}) }, method: opts.method || 'GET', body: opts.body, signal: AbortSignal.timeout(12000) }); const txt = await r.text(); return { name, status: r.status, ms: Date.now() - t0, len: txt.length, head: txt.slice(0, 160) }; } catch (e) { return { name, err: String(e.message || e), ms: Date.now() - t0 }; } };
+      const W = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates', titles: 'Belém Tower|Jerónimos Monastery', origin: '*' });
+      const out = await Promise.all([
+        probe('wikipedia', W),
+        probe('photon', 'https://photon.komoot.io/api/?q=' + encodeURIComponent('Belém Tower, Lisbon') + '&limit=3'),
+        probe('overpass-de', 'https://overpass-api.de/api/interpreter', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent('[out:json][timeout:10];node["tourism"="viewpoint"](around:800,38.7139,-9.1394);out 3;') }),
+        probe('overpass-kumi', 'https://overpass.kumi.systems/api/interpreter', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent('[out:json][timeout:10];node["tourism"="viewpoint"](around:800,38.7139,-9.1394);out 3;') }),
+        probe('wikidata', 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent('SELECT ?x WHERE { wd:Q3772 wdt:P625 ?x }'), { headers: { accept: 'application/sparql-results+json' } }),
+        probe('nominatim', 'https://nominatim.openstreetmap.org/search?format=json&q=' + encodeURIComponent('Belém Tower, Lisbon') + '&limit=1')
+      ]);
+      return send(res, 200, { region: process.env.VERCEL_REGION, out });
+    }
     if (type === 'city') {
       const term = String(q(req, 'q') || '').trim().slice(0, 60);
       if (term.length < 2) return send(res, 200, { results: [] });
