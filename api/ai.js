@@ -56,40 +56,60 @@ function orderDay(stops) {
 }
 const meters = (a, b) => { const m = geo.km(a.lat, a.lon, b.lat, b.lon) * 1000; return m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1)} km`; };
 const FILL = {
-  lunch: { cats: ['restaurant'], slot: 'lunch', minutes: 75, en: d => `Restaurant ${d} from your morning stops — an easy place for lunch.`, bg: d => `Ресторант на ${d} от сутрешните ви спирки — удобен за обяд.` },
-  dinner: { cats: ['restaurant'], slot: 'evening', minutes: 90, en: d => `Restaurant ${d} from where the day ends — for dinner.`, bg: d => `Ресторант на ${d} от мястото, където завършва денят — за вечеря.` },
-  coffee: { cats: ['cafe', 'pastry'], slot: 'afternoon', minutes: 30, en: d => `Café ${d} off your route for a coffee or something sweet.`, bg: d => `Кафене на ${d} от маршрута — за кафе или нещо сладко.` },
-  shopping: { cats: ['souvenir', 'market', 'mercado', 'markt'], slot: 'afternoon', minutes: 45, en: d => `Market or shop ${d} from your route for souvenirs and local products.`, bg: d => `Пазар или магазин на ${d} от маршрута — за сувенири и местни продукти.` },
-  sunset: { cats: ['viewpoint', 'mirador', 'miradouro', 'belvedere'], slot: 'evening', minutes: 45, en: d => `Viewpoint ${d} away for the evening light before dinner.`, bg: d => `Панорамна точка на ${d} — за залеза преди вечеря.` }
+  lunch: { cats: ['restaurant'], maxKm: 2, slot: 'lunch', minutes: 75, en: d => `Restaurant ${d} from your morning stops — an easy place for lunch.`, bg: d => `Ресторант на ${d} от сутрешните ви спирки — удобен за обяд.` },
+  dinner: { cats: ['restaurant'], maxKm: 2, slot: 'evening', minutes: 90, en: d => `Restaurant ${d} from where the day ends — for dinner.`, bg: d => `Ресторант на ${d} от мястото, където завършва денят — за вечеря.` },
+  coffee: { cats: ['cafe', 'pastry'], maxKm: 1.6, slot: 'afternoon', minutes: 30, en: d => `Café ${d} off your route for a coffee or something sweet.`, bg: d => `Кафене на ${d} от маршрута — за кафе или нещо сладко.` },
+  shopping: { cats: ['souvenir', 'market', 'mercado', 'markt'], maxKm: 2.5, slot: 'afternoon', minutes: 45, en: d => `Market or shop ${d} from your route for souvenirs and local products.`, bg: d => `Пазар или магазин на ${d} от маршрута — за сувенири и местни продукти.` },
+  sunset: { cats: ['viewpoint', 'mirador', 'miradouro', 'belvedere'], maxKm: 3, slot: 'evening', minutes: 45, en: d => `Viewpoint ${d} away for the evening light before dinner.`, bg: d => `Панорамна точка на ${d} — за залеза преди вечеря.` },
+  evening: { cats: ['bar'], maxKm: 1.5, slot: 'evening', minutes: 75, en: d => `Bar ${d} from dinner for a drink to end the day.`, bg: d => `Бар на ${d} от вечерята — за едно питие в края на деня.` }
 };
 
 async function completeDays(days, dest, { party, pace, lang, wantShops }) {
   const places = require('./_lib/places');
-  const used = new Set(days.flatMap(d => d.stops.map(s => s.name.toLowerCase())));
+  const used = new Set(days.flatMap(d => d.stops.flatMap(s => [s.name.toLowerCase(), s.osm].filter(Boolean))));
   let shops = days.reduce((n, d) => n + d.stops.filter(s => s.role === 'shopping').length, 0);
+  let sunsets = days.reduce((n, d) => n + d.stops.filter(s => s.role === 'sunset').length, 0);
+  const night = party === 'couple' || party === 'friends';
   const needs = [];
   days.forEach((d, di) => {
     const has = r => d.stops.some(s => s.role === r);
     const visits = d.stops.filter(s => s.role === 'visit');
     const anchor = list => (list.length ? centroid(list) : d.stops.length ? centroid(d.stops) : dest);
     const morning = d.stops.filter(s => s.slot === 'morning'), later = d.stops.filter(s => s.slot === 'afternoon' || s.slot === 'evening');
-    if (!has('lunch')) needs.push({ d, role: 'lunch', c: anchor(morning.length ? morning : visits) });
-    if (!has('dinner')) needs.push({ d, role: 'dinner', c: anchor(later.length ? later : visits) });
-    if (!has('coffee') && !has('breakfast') && pace !== 'relaxed') needs.push({ d, role: 'coffee', c: anchor(visits) });
-    if (party === 'couple' && !has('sunset') && !d.stops.some(s => s.romantic)) needs.push({ d, role: 'sunset', c: anchor(later.length ? later : visits) });
-    if (shops < wantShops && !has('shopping') && (di % 2 === 1 || di === days.length - 1)) { needs.push({ d, role: 'shopping', c: anchor(visits) }); shops++; }
+    const need = (role, c) => needs.push({ d, role, c, cats: FILL[role].cats, maxKm: FILL[role].maxKm });
+    if (!has('lunch')) need('lunch', anchor(morning.length ? morning : visits));
+    if (!has('dinner')) need('dinner', anchor(later.length ? later : visits));
+    if (!has('coffee') && !has('breakfast') && pace !== 'relaxed') need('coffee', anchor(visits));
+    const wantSunset = party === 'couple' ? !has('sunset') : (!sunsets && di === Math.min(1, days.length - 1));
+    if (wantSunset) { need('sunset', anchor(later.length ? later : visits)); sunsets++; }
+    if (shops < wantShops && !has('shopping') && (di % 2 === 1 || di === days.length - 1)) { need('shopping', anchor(visits)); shops++; }
+    if (night && !has('evening') && di < days.length - 1 && di % 2 === 0) need('evening', anchor(later.length ? later : visits));
   });
-  // Look everything up at once, then hand out places one by one so no place is used twice.
-  const lists = await Promise.all(needs.map(n => places.nearby(FILL[n.role].cats, n.c, { maxKm: n.role === 'sunset' || n.role === 'shopping' ? 2.5 : 1.6 }).catch(e => { console.error('[complete]', n.role, e.message); return []; })));
-  console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role[0] + lists[k].length)));
+  if (!needs.length) return;
+  // Needs close to each other share one search per category; each gets the closest place not used yet.
+  const picks = await places.forNeeds(needs, { used });
+  console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role.slice(0, 2) + (picks[k] ? '+' : '-'))));
   needs.forEach((n, k) => {
-    const f = FILL[n.role], p = lists[k].find(x => !used.has(x.name.toLowerCase()));
+    const f = FILL[n.role], p = picks[k];
     if (!p) return;
-    used.add(p.name.toLowerCase());
     n.d.stops.push(cleanStop({ ...p, role: n.role, slot: f.slot, minutes: f.minutes, romantic: n.role === 'sunset' && party === 'couple', why: (lang === 'bg' ? f.bg : f.en)(meters(n.c, p)), tip: '', verified: 'osm', filled: true }, n.d.stops.length, lang));
   });
   days.forEach(d => { d.stops = orderDay(d.stops); });
   try { await places.details(days.flatMap(d => d.stops)); } catch (e) { console.error('[complete] details:', e.message); }
+}
+
+// The same place can come back twice under different names (local and English), from the planner and from
+// the gap filler. Keep the first: same Wikidata item, same map object, or two sights a few steps apart.
+function dedupe(days) {
+  const seen = [];
+  for (const d of days) {
+    d.stops = d.stops.filter(s => {
+      const dup = seen.some(o => (s.wikidata && s.wikidata === o.wikidata) || (s.osm && s.osm === o.osm) || geo.norm(s.name) === geo.norm(o.name) ||
+        (s.role === 'visit' && o.role === 'visit' && geo.km(s.lat, s.lon, o.lat, o.lon) < 0.06));
+      if (!dup) seen.push(s);
+      return !dup;
+    });
+  }
 }
 
 function fallbackWhy(p, dest, lang) {
@@ -169,13 +189,19 @@ async function generate(req, res, user) {
 
   const verifiedCount = days.reduce((n, d) => n + d.stops.length, 0);
   console.log('[ai.generate]', JSON.stringify({ dest: dest.name, ai: !!plan, proposed: plan ? (plan.days || []).reduce((n, d) => n + (d.stops || []).length, 0) : 0, verified: verifiedCount, ms: Date.now() - t0 }));
-  if (verifiedCount < wantDays * 2) {
+  // Every day should have enough real sights; when the planner's picks could not all be verified, top the
+  // day up with the best-documented places nearby.
+  const minVisits = Math.max(2, per - 1);
+  const visitsOf = d => d.stops.filter(s => s.role === 'visit').length;
+  if (days.length && verifiedCount) while (days.length < wantDays) days.push({ id: rid('d'), title: '', area: '', notes: '', stops: [] });
+  if (!days.length || days.some(d => visitsOf(d) < minVisits)) {
     // Fill gaps with popularity-ranked, mapped places (OpenStreetMap + Wikidata).
     try {
       const radius = dest.wide ? 25 : dest.population && dest.population > 1500000 ? 9 : 6;
       const found = await geo.discover(dest, { interests, radiusKm: radius, limit: wantDays * per + 10 });
-      const used = new Set(days.flatMap(d => d.stops.map(s => geo.norm(s.name))));
-      const pool = found.filter(p => !used.has(geo.norm(p.name)));
+      const have = days.flatMap(d => d.stops);
+      const used = new Set(have.flatMap(s => [geo.norm(s.name), s.wikidata].filter(Boolean)));
+      const pool = found.filter(p => !used.has(geo.norm(p.name)) && !(p.wikidata && used.has(p.wikidata)) && !have.some(s => geo.km(s.lat, s.lon, p.lat, p.lon) < 0.06));
       if (!days.length || verifiedCount === 0) {
         generatedBy = 'data';
         const groups = geo.clusterDays(pool, wantDays, per);
@@ -187,18 +213,26 @@ async function generate(req, res, user) {
         }));
       } else {
         generatedBy = 'ai+data';
-        for (const d of days) {
-          while (d.stops.length < Math.min(per, 2) && pool.length) {
+        const sights = pool.filter(p => !['food', 'cafe', 'nightlife'].includes(p.kind));
+        let added = 0;
+        for (const [di, d] of days.entries()) {
+          if (!d.title) d.title = lang === 'bg' ? `Ден ${di + 1}` : `Day ${di + 1}`;
+          while (visitsOf(d) < minVisits && sights.length) {
             const c = d.stops.length ? centroid(d.stops) : dest;
-            pool.sort((a, b) => geo.km(c.lat, c.lon, a.lat, a.lon) - geo.km(c.lat, c.lon, b.lat, b.lon));
-            const p = pool.shift();
-            d.stops.push(cleanStop({ ...p, slot: 'afternoon', why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm' }, d.stops.length, lang));
+            sights.sort((a, b) => geo.km(c.lat, c.lon, a.lat, a.lon) - geo.km(c.lat, c.lon, b.lat, b.lon));
+            const p = sights.shift();
+            const slot = d.stops.some(s => s.slot === 'morning') ? 'afternoon' : 'morning';
+            d.stops.push(cleanStop({ ...p, role: 'visit', kind: p.kind, slot, why: fallbackWhy(p, dest, lang), tip: '', verified: p.wiki ? 'wikipedia' : 'osm', minutes: p.kind === 'museum' ? 120 : 60 }, d.stops.length, lang));
+            added++;
           }
+          d.stops = orderDay(d.stops);
         }
+        console.log('[ai.generate] topped up', added);
       }
     } catch (e) { console.error('[ai.generate] discover failed:', e.message); if (!verifiedCount) aiError = aiError || e.message; }
   }
 
+  dedupe(days);
   days = days.filter(d => d.stops.length);
   if (days.length) {
     try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)) }), new Promise(r => setTimeout(r, 15000))]); }

@@ -128,6 +128,12 @@ async function getJSON(url, { timeout = 8000, headers = {}, method = 'GET', body
       }
       if (!r.ok) throw new Error(`Provider error ${r.status}`);
       return await r.json();
+    } catch (e) {
+      // A dropped connection ("fetch failed") is usually a stale keep-alive socket: try once more on a fresh one.
+      const network = e && e.name !== 'AbortError' && /fetch failed|socket|ECONNRESET|other side closed|terminated/i.test(String(e.message) + ' ' + String(e.cause && (e.cause.code || e.cause.message)));
+      if (network && attempt < retries) { await new Promise(res => setTimeout(res, 250 + 350 * attempt)); continue; }
+      if (e && e.cause && !e.detail) e.detail = String(e.cause.code || e.cause.message || '').slice(0, 80);
+      throw e;
     } finally { clearTimeout(timer); release(); }
   }
 }
