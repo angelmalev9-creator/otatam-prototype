@@ -111,10 +111,14 @@ module.exports = async function handler(req,res){
       }catch(e){}
     }
 
-    if(!photos.length){
+    // Restaurants, cafés, bars and shops get no "nearby" photo: a picture taken 100 m away is rarely of them.
+    const business=['food','cafe','nightlife','shopping'].includes(p.kind) || ['breakfast','lunch','dinner','coffee','evening','shopping'].includes(p.role);
+    if(!photos.length && !business){
       try{
         const hit=await commonsGeoPhoto(Number(p.lat),Number(p.lon),p.name);
-        if(hit && hit.matched && !suspiciousImageName(hit.title)){
+        // The file name must carry a distinctive word of the place's name (5+ letters), not just "cafe" or "park".
+        const strong=norm(p.name).split(/\s+/).filter(x=>x.length>=5);
+        if(hit && hit.matched && strong.some(x=>norm(hit.title).split(/\s+/).includes(x)) && !suspiciousImageName(hit.title)){
           photos.push(hit.url);
           sources.push('Wikimedia Commons · name + nearby coordinates');
         }

@@ -8,6 +8,7 @@
   let map = null, layer = null, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
   // Vector map state: GL is null until we know whether this browser gets the branded map.
   let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0;
+  const PHOTO_V = 4; // photo-matching method version; stops checked with an older one are re-checked
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const okLL = s => s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
   const mapResize = () => { if (map) { if (map.invalidateSize) map.invalidateSize(); else map.resize(); } };
@@ -173,12 +174,12 @@
   async function backfillPhotos() {
     const run = ++photoRun, trip = T;
     for (let round = 0; round < 3; round++) {
-      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== 3 && s.imgTried !== 3))).slice(0, 24);
+      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V))).slice(0, 24);
       if (!need.length) return;
       need.forEach(s => photoAsked.add(s.id));
       let r;
       try {
-        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, image: s.image || null })) }, timeout: 25000 });
+        r = await OT.api('/api/search?type=photos', { method: 'POST', body: { items: need.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wiki: s.wiki, q: s.q || `${s.name}, ${T.destination.searchName || T.destination.name}`, kind: s.kind, role: s.role || null, image: s.image || null, imageSource: s.imageSource || null })) }, timeout: 25000 });
       } catch { return; }
       if (run !== photoRun || trip !== T) return;
       let changed = false;
@@ -186,7 +187,9 @@
         const p = r.photos && r.photos[s.id];
         if (!p) { if (!s.image) { s.imgTried = 2; changed = true; } return; }
         if (p.image && p.image !== s.image) { Object.assign(s, { image: p.image, imageSource: p.imageSource, imagePage: p.imagePage, imageBy: p.imageBy }); changed = true; }
-        if (s.imgV !== 3) { s.imgV = 3; changed = true; }
+        // The re-check found the old photo doesn't belong to the place: drop it (the card shows a map of the spot).
+        if (!p.image && s.image) { Object.assign(s, { image: null, imageSource: null, imagePage: null, imageBy: null }); changed = true; }
+        if (s.imgV !== PHOTO_V) { s.imgV = PHOTO_V; changed = true; }
         if (!s.image) s.imgTried = 2;
       });
       if (changed) { if (readOnly) renderMain(); else mutate(() => {}, { map: false }); }
@@ -1314,7 +1317,7 @@
     const kind = A.KIND[s.kind] ? s.kind : 'sight';
     let pm = null, gone = false;
     const m = OT.modal(`
-      <div class="k-${kind}">${OT.photo(s.image, kind, { cls: 'place-hero', sizes: '860px', big: true })}</div>
+      <div class="k-${kind}" data-hero>${s.image ? OT.photo(s.image, kind, { cls: 'place-hero', sizes: '860px', big: true }) : '<div class="place-map place-hero" data-map></div>'}</div>
       ${s.image ? `<p class="place-credit">${esc(s.imageSource === 'nearby' ? t('Photo taken near this place · Wikimedia Commons') : t('Photo: Wikimedia Commons'))}${s.imageBy ? ' · ' + esc(s.imageBy) : ''}${s.imagePage ? ` · <a href="${esc(s.imagePage)}" target="_blank" rel="noopener">${esc(t('source'))}</a>` : ''}</p>` : ''}
       <h2>${esc(s.name)}</h2>
       <div class="stop-tags" style="margin-bottom:10px"><span class="tag">${I(kind)}${esc(t(A.KIND[kind]))}</span><span class="tag">${esc(t('Day {n}', { n: di + 1 }))} · ${esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>${ROLE[s.role] ? `<span class="tag">${I(ROLE[s.role][1])}${esc(t(ROLE[s.role][0]))}</span>` : ''}${s.romantic ? `<span class="tag">${I('heart')}${esc(t('Romantic'))}</span>` : ''}${s.book ? `<span class="tag tag-warn">${esc(t('Book ahead'))}</span>` : ''}</div>
@@ -1325,18 +1328,22 @@
       <p class="gps-line" data-gps2 hidden style="color:var(--ok)"></p>
       <div class="row"><a class="btn btn-ink" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>${ios ? `<a class="btn btn-line" href="https://maps.apple.com/?daddr=${s.lat},${s.lon}&dirflg=w" target="_blank" rel="noopener">${esc(t('Apple Maps'))}</a>` : ''}<button class="btn btn-line" data-gpsbtn>${I('target')}${esc(t('Distance from me'))}</button>
       ${readOnly ? '' : `<select class="select" data-move style="width:auto;min-height:44px" aria-label="${esc(t('Move to day'))}"><option value="">${esc(t('Move to…'))}</option>${T.days.map((d, i) => i === di ? '' : `<option value="${i}">${esc(t('Day {n}', { n: i + 1 }))}</option>`).join('')}</select>`}</div>
-      <div class="place-map" data-map></div>`, { wide: true, label: s.name, onClose: () => { gone = true; stopGps(); if (pm) { pm.remove(); pm = null; } } });
+      <div data-map-slot>${s.image ? '<div class="place-map" data-map></div>' : ''}</div>`, { wide: true, label: s.name, onClose: () => { gone = true; stopGps(); if (pm) { pm.remove(); pm = null; } } });
     m.el.querySelector('[data-gpsbtn]').onclick = () => startGps(s, m.el.querySelector('[data-gps2]'));
     const mv = m.el.querySelector('[data-move]');
     if (mv) mv.onchange = () => { const to = Number(mv.value); if (mv.value === '') return; m.close(); mutate(tr => { const [x] = tr.days[di].stops.splice(si, 1); tr.days[to].stops.push(x); }); OT.toast(t('Moved to day {n}', { n: to + 1 })); };
     setTimeout(() => placeMap(m.el.querySelector('[data-map]'), s, kind).then(x => { if (gone) { if (x) x.remove(); } else pm = x; }), 60);
     try {
-      const d = await OT.api('/api/place', { method: 'POST', body: { name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wikipedia: s.wiki ? 'en:' + s.wiki : null, image: s.image, address: s.address } });
+      const d = await OT.api('/api/place', { method: 'POST', body: { name: s.name, lat: s.lat, lon: s.lon, wikidata: s.wikidata, wikipedia: s.wiki ? 'en:' + s.wiki : null, image: s.image, address: s.address, kind: s.kind, role: s.role } });
       const desc = m.el.querySelector('[data-desc]');
       if (desc && d.extract && d.extract.length > (s.summary || '').length) desc.textContent = d.extract;
       const addr = m.el.querySelector('[data-addr]');
       if (addr) addr.textContent = d.address || s.address || t('Not available');
-      if (!s.image && d.photos && d.photos[0]) { const h = m.el.querySelector('.place-hero'); if (h) h.outerHTML = OT.photo(d.photos[0], kind, { cls: 'place-hero', sizes: '860px', big: true }); }
+      // A photo tied to the place itself (its Wikidata/Wikipedia image) arrived: it takes the header, the map moves down.
+      if (!s.image && d.photos && d.photos[0]) {
+        const hero = m.el.querySelector('[data-hero]'), mapEl = hero && hero.querySelector('[data-map]'), slot = m.el.querySelector('[data-map-slot]');
+        if (hero && mapEl && slot) { mapEl.classList.remove('place-hero'); slot.appendChild(mapEl); hero.insertAdjacentHTML('afterbegin', OT.photo(d.photos[0], kind, { cls: 'place-hero', sizes: '860px', big: true })); if (pm && pm.resize) setTimeout(() => pm.resize(), 0); }
+      }
     } catch { const addr = m.el.querySelector('[data-addr]'); if (addr) addr.textContent = s.address || t('Not available'); }
   }
 

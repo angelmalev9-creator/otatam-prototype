@@ -3,6 +3,11 @@
 // Candidates: the Wikidata image (P18), the Wikipedia lead image, files in the place's own Commons
 // category (P373), a Commons search for "<name> <city>" and the same search limited to pictures the
 // Commons community has rated (Featured, Quality and Valued images).
+// A photo must belong to the place. Restaurants, cafés, bars and shops only get a photo tied to that exact
+// place (its Wikidata image, Wikipedia lead image or own Commons category), never one found by text search:
+// a café called "Life" would otherwise pull in any photo that mentions the word. A search hit for a sight
+// must be taken near it (or, without a location, name both the place and the city) and must not be a
+// photo of people at an event.
 // Each candidate is scored on those community ratings, landscape framing, resolution, whether it shows
 // the place itself (not a plaque, statue detail, interior shot, map or drawing) and whether it is a
 // modern colour photo. Nothing is generated or retouched: every photo is a real file with its author.
@@ -30,6 +35,15 @@ const COLLAGE = /\b(collage|colaj|montage|montaje|montagem|kolaz|composite|mosai
 const OLD = /\b(black and white photographs?|monochrome photographs?|photochrom|historical images|old photographs|sepia)\b/;
 const SCENIC = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|sunset|sunrise|golden hour|blue hour|exterior|facade|facades|overview|general view|cityscape|landscape|seen from)\b/;
 const EATS = new Set(['food', 'cafe', 'nightlife']);
+// Businesses: never matched by free text search.
+const BUSINESS_KINDS = new Set(['food', 'cafe', 'nightlife', 'shopping']);
+const BUSINESS_ROLES = new Set(['breakfast', 'lunch', 'dinner', 'coffee', 'evening', 'shopping']);
+const isBusiness = s => BUSINESS_KINDS.has(s.kind) || BUSINESS_ROLES.has(s.role);
+// Photos of people (portraits, officials, award ceremonies, press events) are never a photo of a place.
+const PEOPLE = /\b(portraits?|people of|men of|women of|politicians?|presidents? of|prime ministers?|ministers? of|journalists?|actors?|actresses|singers?|musicians?|athletes|footballers?|players|recipients of|awards?|award ceremon\w*|ceremon(y|ies)|press conferences?|meetings? (with|of)|official visits?|state visits?|delegations?|inaugurations?)\b/;
+// Official press-office photos (such as kremlin.ru) show officials, not places.
+const PRESS = /press[- ]?(service|office)|пресс-служб|прес-служб|presidential executive office|kremlin\.ru|government press/i;
+const PHOTO_V = 4;
 const CITY_VIEW = /\b(view|views|panorama|panoramic|skyline|aerial|from above|drone|cityscape|overview|seen from|old town|rooftops|bird s eye|vista|veduta|blick|pohled|vedere|изглед)\b/;
 const ONE_BUILDING = /\b(cathedral|cathedrale|catedral|duomo|church|igreja|iglesia|chiesa|eglise|kirche|kostel|biserica|crkva|basilica|chapel|capela|mosque|synagogue|facade|portal|door|window|altar|tomb|statue|monument|museum|station|hotel|restaurant)\b/;
 const REGION = /\b(province|provincia|region|oblast|county|district|municipality|surroundings|near)\b/;
@@ -82,6 +96,7 @@ function score(f, ctx) {
   if (STATUE.test(title) && !ctx.isStatue) s -= 4;
   if (INTERIOR.test(title) || /\binteriors? of\b/.test(cats)) s -= ctx.indoorOk ? 1 : 4;
   if (EVENT.test(title)) s -= 3;
+  if (PEOPLE.test(title) || PEOPLE.test(cats) || PRESS.test(f.by + ' ' + f.title)) { if (f.source === 'search' || f.source === 'cat') return -99; s -= 4; }
   if (COLLAGE.test(title)) s -= 9;
   if (WORKS.test(text)) s -= 4;
   if (OLD.test(cats)) s -= 5;
@@ -93,6 +108,8 @@ function score(f, ctx) {
   const inCat = ctx.cat && f.cats.split('|').some(c => norm(c) === norm(ctx.cat));
   if (tHit) s += 3; else if (inCat) s += 2.5; else if (cHit) s += 1.5;
   if (f.source === 'search' && !tHit && !cHit && !inCat) return -99;
+  // A text-search hit needs proof it shows this place: taken nearby, or naming the place and the city.
+  if (f.source === 'search' && !f.c && !(tHit && ctx.cityToks.some(k => text.includes(k)))) return -99;
 
   if (f.c && Number.isFinite(ctx.lat)) {
     const d = km(ctx.lat, ctx.lon, f.c.lat, f.c.lon);
@@ -117,8 +134,11 @@ function best(cands, ctx) {
 
 const out = f => ({
   image: f.url.replace(/\?utm_[^#]*$/, ''), imageSource: f.source, imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(f.title.replace(/ /g, '_')),
-  imageBy: [f.by, f.license].filter(Boolean).join(' · ').slice(0, 120), imageScore: f.score, imgV: 3
+  imageBy: [f.by, f.license].filter(Boolean).join(' · ').slice(0, 120), imageScore: f.score, imgV: PHOTO_V
 });
+// The photo a stop already has is trusted only when it came from the place itself (Wikipedia/Wikidata
+// at planning time, or a tied source later), not from an earlier text search or a "nearby" guess.
+const trustedImage = s => s.image && (!s.imageSource || ['lead', 'p18', 'cat'].includes(s.imageSource));
 
 /**
  * Best photo for a stop. s: { name, wiki, q, lat, lon, wikidata, kind, image }.
@@ -133,9 +153,11 @@ async function bestPhoto(s, { debug = false } = {}) {
   // "Craiova Art Museum": once the city is removed only generic words are left, so match the phrase instead.
   if (!toks.length) toks = [...new Set(latin.map(n => norm(n).split(' ').filter(w => !cityToks.has(w)).join(' ')).filter(p => p.length >= 6))];
   const lat = Number(s.lat), lon = Number(s.lon);
-  const eats = EATS.has(s.kind);
+  const eats = EATS.has(s.kind), business = isBusiness(s);
+  // Short names ("Life", "Лайф") match far too much text; only a longer, distinctive word may drive a search.
+  const searchable = !business && toks.some(t => t.replace(/ /g, '').length >= 5);
   const ctx = {
-    toks, lat, lon, maxKm: s.wide ? 25 : 3,
+    toks, lat, lon, maxKm: s.wide ? 25 : 3, cityToks: [...cityToks],
     isStatue: /\b(statue|monument|memorial|sculpture|fountain)\b/i.test(latin.join(' ')),
     indoorOk: eats || /museum|church|cathedral|gallery|library|basilica|mosque|synagogue|theatre|theater|hall|market/i.test(latin.join(' ') + ' ' + (s.kind || '')),
     prior: { p18: 2.5, lead: 2, cat: 1, search: 0 }, cat: null
@@ -146,12 +168,12 @@ async function bestPhoto(s, { debug = false } = {}) {
   const [p18, cat, hits, rated] = await Promise.all([
     s.wikidata ? claim(s.wikidata, 'P18').catch(() => null) : null,
     s.wikidata ? claim(s.wikidata, 'P373').catch(() => null) : null,
-    toks.length ? search(`${term} filetype:bitmap`, 20).catch(() => []) : [],
-    toks.length && !eats ? search(`${term} filetype:bitmap incategory:Quality_images|Featured_pictures_on_Wikimedia_Commons`, 12).catch(() => []) : []
+    searchable ? search(`${term} filetype:bitmap`, 20).catch(() => []) : [],
+    searchable && !eats ? search(`${term} filetype:bitmap incategory:Quality_images|Featured_pictures_on_Wikimedia_Commons`, 12).catch(() => []) : []
   ]);
   // A Commons category is only trusted when it is plainly about this place.
   ctx.cat = cat && (toks.some(k => norm(cat).includes(k)) || latin.some(n => norm(cat).includes(norm(n)) || norm(n).includes(norm(cat)))) ? cat : null;
-  const lead = commonsFile(s.image);
+  const lead = trustedImage(s) ? commonsFile(s.image) : null;
   const named = [p18 && 'File:' + p18, lead && 'File:' + lead].filter(Boolean);
   const [fixed, inCat] = await Promise.all([
     named.length ? files({ titles: [...new Set(named)].join('|') }).catch(() => []) : [],
@@ -165,7 +187,7 @@ async function bestPhoto(s, { debug = false } = {}) {
     ...hits.map(f => ({ ...f, source: 'search' }))
   ];
   const ranked = best(cands, ctx);
-  if (debug) return { term, toks, cat: ctx.cat, p18, lead, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
+  if (debug) return { term, toks, business, searchable, cat: ctx.cat, p18, lead, ranked: ranked.slice(0, 8).map(f => ({ t: f.title, s: f.score, src: f.source, why: f.why, w: f.w, h: f.h })) };
   const top = ranked[0];
   if (!top || top.score < (top.source === 'search' ? 1 : -3)) return null;
   return out(top);
@@ -176,7 +198,7 @@ async function destPhoto(d, { debug = false } = {}) {
   const name = String(d.name || '').trim();
   if (!name || !/[a-z]/i.test(name)) return null;
   const lat = Number(d.lat), lon = Number(d.lon);
-  const ctx = { toks: tokens(name).length ? tokens(name) : [norm(name)], lat, lon, maxKm: d.wide ? 90 : 30, isStatue: false, indoorOk: false, prior: { p18: 2, lead: 1, cat: 0, search: 0 }, cat: null };
+  const ctx = { toks: tokens(name).length ? tokens(name) : [norm(name)], cityToks: tokens(name), lat, lon, maxKm: d.wide ? 90 : 30, isStatue: false, indoorOk: false, prior: { p18: 2, lead: 1, cat: 0, search: 0 }, cat: null };
   const country = String(d.country || '').trim();
   if (!d.wikidata) {
     try {
@@ -210,4 +232,4 @@ async function destPhoto(d, { debug = false } = {}) {
   return out(top);
 }
 
-module.exports = { bestPhoto, destPhoto, commonsFile };
+module.exports = { bestPhoto, destPhoto, commonsFile, isBusiness, trustedImage, PHOTO_V };

@@ -539,27 +539,32 @@ async function commons(params) {
 }
 
 /** Best real photo for a place — see photos.js: every candidate from Wikidata, Wikipedia and Commons is scored
- *  and the most beautiful one wins. Falls back to a photo taken right next to a sight. */
+ *  and the most beautiful one wins. Falls back to a photo taken right next to a sight that names it.
+ *  A photo that doesn't clearly belong to the place is dropped: the card then shows a map of the spot. */
 const EATS = new Set(['food', 'cafe', 'nightlife']);
 async function photoFor(s) {
+  const P = require('./photos'), V = P.PHOTO_V;
   let p = null;
-  try { p = await require('./photos').bestPhoto(s); } catch {}
+  try { p = await P.bestPhoto(s); } catch {}
   if (p) return p;
-  if (s.image) return { imgV: 3 };
-  if (!EATS.has(s.kind)) {
+  if (s.image && P.trustedImage(s)) return { imgV: V };
+  if (!P.isBusiness(s)) {
     try {
-      const toks = [...new Set([s.wiki, s.name, String(s.q || '').split(',')[0]].filter(Boolean).flatMap(tokens))];
-      const near = await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' });
-      const best = near.find(h => { const t = norm(h.title); return toks.some(k => t.includes(k)); }) || near.find(h => (h.info.width || 0) > (h.info.height || 0)) || near[0];
-      if (best) return { image: best.info.thumburl, imageSource: 'nearby', imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(best.title.replace(/ /g, '_')), imgV: 3 };
+      const toks = [...new Set([s.wiki, s.name, String(s.q || '').split(',')[0]].filter(Boolean).flatMap(tokens))].filter(k => k.length >= 5);
+      const near = toks.length ? await commons({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' }) : [];
+      // Only a photo whose title names the place: the nearest random photo can show anything.
+      const best = near.find(h => { const t = norm(h.title); return toks.some(k => t.includes(k)); });
+      if (best) return { image: best.info.thumburl, imageSource: 'nearby', imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(best.title.replace(/ /g, '_')), imageBy: null, imgV: V };
     } catch {}
   }
-  return { imgV: 3 };
+  // An earlier guess (text search or nearest photo) that no longer passes is removed.
+  return { image: null, imageSource: null, imagePage: null, imageBy: null, imgV: V };
 }
 
-/** Finds or upgrades photos. Stops already checked with the current method (imgV 3) are skipped. */
+/** Finds or upgrades photos. Stops already checked with the current method are skipped. */
 async function enrichImages(stops, { budgetMs = 7000 } = {}) {
-  const todo = stops.filter(s => s && s.imgV !== 3 && Number.isFinite(Number(s.lat)));
+  const V = require('./photos').PHOTO_V;
+  const todo = stops.filter(s => s && s.imgV !== V && Number.isFinite(Number(s.lat)));
   if (!todo.length) return stops;
   const work = pool(todo, 6, async s => { const p = await photoFor(s); if (p) Object.assign(s, p); });
   await Promise.race([work, new Promise(r => setTimeout(r, budgetMs))]);
