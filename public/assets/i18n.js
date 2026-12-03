@@ -849,4 +849,5 @@ window.OT.BG = {
   "Photo from the place’s own website": "Снимка от сайта на мястото",
   "Photo of the chain, not necessarily this place · Wikimedia Commons": "Снимка на веригата, не непременно на този обект · Wikimedia Commons",
   "No photo of this place yet. This is {x}, {d} away · Wikimedia Commons": "Още няма снимка на самото място. Това е {x}, на {d} оттук · Wikimedia Commons",
+  "Realistic map": "Реалистична карта",
 };

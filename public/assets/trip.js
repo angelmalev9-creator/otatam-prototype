@@ -978,7 +978,7 @@
       if (map) map.remove();
       glLang = OT.lang; glReady = false; glPop = null; glCard = null;
       const m = map = OT.vmap(el, { center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 });
-      m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
+      m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-left');
       m.addControl(mapButtons(), 'bottom-left');
       m.on('load', () => { if (map !== m) return; glLayers(m); glReady = true; glUpdate(false); });
       return;
@@ -990,17 +990,18 @@
     let box = null;
     return {
       onAdd() {
-        const p = OT.mapPrefs(), night = p.theme !== 'day';
+        const p = OT.mapPrefs(), order = OT.MAP_THEMES || ['real', 'day', 'night'], next = order[(order.indexOf(p.theme) + 1) % order.length];
+        const NEXT = { real: ['globe', t('Realistic map')], day: ['sun', t('Day map')], night: ['moon', t('Night map')] }[next];
         box = document.createElement('div');
         box.className = 'maplibregl-ctrl maplibregl-ctrl-group ot-map-btns';
-        box.innerHTML = `<button type="button" data-mp="d3" aria-pressed="${!!p.d3}" title="${esc(t('3D view'))}" aria-label="${esc(t('3D view'))}"><b>3D</b></button><button type="button" data-mp="theme" title="${esc(night ? t('Day map') : t('Night map'))}" aria-label="${esc(night ? t('Day map') : t('Night map'))}">${I(night ? 'sun' : 'moon')}</button>`;
+        box.innerHTML = `<button type="button" data-mp="d3" aria-pressed="${!!p.d3}" title="${esc(t('3D view'))}" aria-label="${esc(t('3D view'))}"><b>3D</b></button><button type="button" data-mp="theme" title="${esc(NEXT[1])}" aria-label="${esc(NEXT[1])}">${I(NEXT[0])}</button>`;
         box.querySelector('[data-mp="d3"]').onclick = e => {
           const d3 = !OT.mapPrefs().d3;
           OT.setMapPrefs({ d3 }); e.currentTarget.setAttribute('aria-pressed', String(d3));
-          if (map && glReady) { map.setLayoutProperty('building-3d', 'visibility', d3 ? 'visible' : 'none'); fitMap(true); }
+          if (map && glReady) { OT.map3d(map, d3); fitMap(true); }
         };
         box.querySelector('[data-mp="theme"]').onclick = () => {
-          OT.setMapPrefs({ theme: OT.mapPrefs().theme === 'day' ? 'night' : 'day' });
+          OT.setMapPrefs({ theme: next });
           if (map) { map.remove(); map = null; glReady = false; glCard = null; }
           drawMap();
         };
@@ -1018,7 +1019,7 @@
     // Routes along the streets: one smooth line in the day's colour with a narrow edge and a soft glow, the same
     // at every zoom and in 3D. Legs too long to walk are dashed; links from a stop to its street and routes still
     // loading are small dots.
-    const night = m.otTheme !== 'day';
+    const night = m.otTheme === 'night';
     m.addLayer({ id: 'route-glow', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['walk', 'ride'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.glow[0], 'line-blur': BW.blur, 'line-opacity': night ? .38 : .22 } });
     m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': night ? '#0b1a14' : '#ffffff', 'line-width': BW.edge[0] } });
     m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', filter: M('walk'), layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': BW.line[0] } });
@@ -1035,7 +1036,6 @@
     m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor-offset': PIN.L.lab, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'icon-padding': 0, 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
     // Pins go above the names and are placed first, so a name never covers a pin (it moves to another side or hides).
     m.addLayer({ id: 'pin', type: 'symbol', source: 'ot-stops', layout: { 'icon-image': ['get', 'pin'], 'icon-anchor': 'bottom', 'icon-offset': [0, 6], 'icon-allow-overlap': true, 'icon-ignore-placement': false, 'icon-padding': 0, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport', 'symbol-z-order': 'viewport-y' }, paint: { 'icon-translate-anchor': 'viewport' } });
-    if (OT.mapPrefs().d3) m.setLayoutProperty('building-3d', 'visibility', 'visible');
     ['pin', 'pin-hit', 'stop-label'].forEach(id => {
       m.on('click', id, e => {
         if (e.originalEvent && e.originalEvent.otStop) return;
@@ -1339,7 +1339,9 @@
     const cum = [0];
     for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + OT.km(line[i - 1][1], line[i - 1][0], line[i][1], line[i][0]));
     const total = cum[cum.length - 1] || 1e-6, t0 = performance.now(), run = tour && tour.run;
-    let lastB = bearing(line[0], line[line.length - 1]);
+    let lastB = bearing(line[0], line[line.length - 1]), camB = m.getBearing();
+    // In 3D the camera rides behind the car like a game's chase camera, turning smoothly with the road.
+    const chase = !!OT.mapPrefs().d3 && !calm();
     return new Promise(res => {
       const step = now => {
         if (!tour || tour.run !== run || map !== m) return res(false);
@@ -1351,7 +1353,8 @@
         if (cum[j] - cum[j - 1] > 1e-6) lastB = bearing(a, b);
         m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: [...done, { type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: [...line.slice(0, j), pos] } }] });
         m.getSource('ot-car').setData({ type: 'Feature', properties: { b: lastB }, geometry: { type: 'Point', coordinates: pos } });
-        m.jumpTo({ center: pos });
+        if (chase) camB += (((lastB - camB) % 360 + 540) % 360 - 180) * .06;
+        m.jumpTo(chase ? { center: pos, bearing: camB } : { center: pos });
         if (k < 1) tour.raf = requestAnimationFrame(step); else res(true);
       };
       tour.raf = requestAnimationFrame(step);
@@ -1368,7 +1371,7 @@
     ['route-line', 'route-ride', 'route-glow', 'route-casing', 'route-link'].forEach(id => { if (m.getLayer(id)) { tour.dims[id] = m.getPaintProperty(id, 'line-opacity'); m.setPaintProperty(id, 'line-opacity', .28); } });
     const quit = e => { if (e && e.originalEvent) stopTour(true); };
     tour.quit = quit; m.on('dragstart', quit); m.on('wheel', quit); m.on('touchstart', quit);
-    const tilt = calm() ? 0 : 48;
+    const tilt = calm() ? 0 : OT.mapPrefs().d3 ? 66 : 48;
     for (let di = 0; di < T.days.length; di++) {
       if (!tour || tour.run !== run) return;
       tour.skip = false;
@@ -1383,7 +1386,8 @@
       if (!tour || tour.run !== run) return;
       banner(t('Day {n}', { n: di + 1 }), cleanDayTitle(d.title) || d.area, true);
       const first = [Number(ok[0].lon), Number(ok[0].lat)];
-      m.easeTo({ center: first, zoom: Math.max(14.6, Math.min(16, m.getZoom() + 1)), pitch: tilt, bearing: 0, duration: calm() ? 0 : 1300 });
+      const head = legs[0] ? bearing(legs[0][0], legs[0][Math.min(1, legs[0].length - 1)]) : 0;
+      m.easeTo({ center: first, zoom: Math.max(14.6, Math.min(16.4, m.getZoom() + 1)), pitch: tilt, bearing: OT.mapPrefs().d3 && !calm() ? head : 0, duration: calm() ? 0 : 1300 });
       m.getSource('ot-car').setData({ type: 'Feature', properties: { b: legs[0] ? bearing(legs[0][0], legs[0][Math.min(1, legs[0].length - 1)]) : 0 }, geometry: { type: 'Point', coordinates: first } });
       nowAt(di, d.stops.indexOf(ok[0])); highlight(ok[0].id, false);
       await wait(calm() ? 900 : 1500);
@@ -1557,11 +1561,12 @@
       if (w < 60 || h < 60) return;
       const b = stopBounds();
       if (!b) { map.jumpTo({ center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 }); return; }
-      const p = Math.round(Math.min(56, w / 6, h / 6)), d3 = !!OT.mapPrefs().d3;
-      // Fit flat, then tilt for 3D (a little further out so the far end of the day stays in view).
-      const cam = map.cameraForBounds(b, { padding: { top: Math.round(Math.min(p + 44, h / 3)), bottom: p, left: p, right: p }, maxZoom: 16 });
-      if (!cam) { map.jumpTo({ center: [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2], pitch: d3 ? 55 : 0 }); return; }
-      const to = { center: cam.center, zoom: Math.min(16, cam.zoom - (d3 ? .45 : 0)), pitch: d3 ? 55 : 0, bearing: 0 };
+      const p = Math.round(Math.min(56, w / 6, h / 6)), d3 = !!OT.mapPrefs().d3, br = d3 ? -20 : 0;
+      // Fit flat, then tilt for 3D like a game camera: low and turned a little, a bit further out so the far
+      // end of the day stays in view.
+      const cam = map.cameraForBounds(b, { padding: { top: Math.round(Math.min(p + 44, h / 3)), bottom: p, left: p, right: p }, maxZoom: 16, bearing: br });
+      if (!cam) { map.jumpTo({ center: [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2], pitch: d3 ? 62 : 0, bearing: br }); return; }
+      const to = { center: cam.center, zoom: Math.min(16, cam.zoom - (d3 ? .6 : 0)), pitch: d3 ? 62 : 0, bearing: br };
       if (animate) map.easeTo(Object.assign(to, { duration: 900 })); else map.jumpTo(to);
       return;
     }
@@ -1800,7 +1805,7 @@
     const ll = [Number(s.lon), Number(s.lat)];
     if (lib) {
       // A tilted "arrival" view with 3D buildings around the place.
-      const pm = OT.vmap(box, { center: ll, zoom: 16.2, pitch: 50, scrollZoom: false });
+      const pm = OT.vmap(box, { center: ll, zoom: 16.2, pitch: 58, bearing: -20, scrollZoom: false, d3: true });
       pm.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
       pm.on('load', () => pm.setLayoutProperty('building-3d', 'visibility', 'visible'));
       const el = document.createElement('div');

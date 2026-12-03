@@ -1,10 +1,14 @@
-/* OTATAM map: a branded vector map (OpenFreeMap tiles drawn with MapLibre GL, free and keyless)
-   in OTATAM greens, with an in-car look. Two themes: "night" (deep forest green, glowing routes, the default)
-   and "day" (soft land, white streets). Lime highways in both, labels in the app language, optional 3D buildings.
-   Browsers without WebGL keep the plain OpenStreetMap map (Leaflet). */
+/* OTATAM map: a vector map (OpenFreeMap tiles drawn with MapLibre GL, free and keyless). Three themes:
+   "real" (the default: a realistic 3D world like an open-world game — real hills and mountains, buildings in
+   real-world colours by height, warm sunlight, a sky with a glowing horizon, a globe when zoomed far out),
+   "day" (OTATAM greens, lime highways) and "night" (deep forest green, glowing routes). Labels in the app
+   language. Browsers without WebGL keep the plain OpenStreetMap map (Leaflet). */
 (function () {
   const OT = window.OT;
   const VER = '5.24.0';
+  // Elevation tiles for 3D hills and mountains: AWS Terrain Tiles (public AWS Open Data, free, no key).
+  const DEM = 'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+  const DEM_CREDIT = '<a href="https://github.com/tilezen/joerd/blob/master/docs/attribution.md" target="_blank" rel="noopener">Terrain: Mapzen / AWS Open Data</a>';
   const CDNS = [`https://unpkg.com/maplibre-gl@${VER}/dist/`, `https://cdn.jsdelivr.net/npm/maplibre-gl@${VER}/dist/`];
 
   /* ---------- loading the map engine (only when a map is first shown) ---------- */
@@ -38,7 +42,33 @@
     return loading;
   };
 
-  /* ---------- the OTATAM style ---------- */
+  /* ---------- the OTATAM styles ---------- */
+  // Height of a building in metres (OpenMapTiles render_height), for its colour in 3D.
+  const HEIGHT = ['to-number', ['get', 'render_height'], 8];
+  // Real: what the place looks like from a helicopter on a clear late afternoon. Sandstone and plaster towns,
+  // grey asphalt, yellow motorways, deep blue sea, rich greens, warm sunlight from the south-west, a blue sky
+  // fading to a golden horizon. Low houses are warm plaster; towers turn to concrete and blue glass.
+  const REAL = {
+    land: '#ebe4d6', urban: '#e3dbcc', industrial: '#dcd7cd', retail: '#e8ddcd',
+    park: '#93c972', wood: '#6fb058', grass: '#acd68a', farm: '#dde4b8', wet: '#9fd0bd', sand: '#efdcab', ice: '#ffffff', rock: '#d6cfc2',
+    cemetery: '#b2d29b', school: '#ece1cc', hospital: '#efd9d3', pitch: '#86c264',
+    water: '#2f9fd8', waterText: '#0b4f78', waterHalo: 'rgba(255,255,255,.75)',
+    building: '#d9cfbf', buildingLine: '#c4b8a5',
+    building3d: ['interpolate', ['linear'], HEIGHT, 0, '#efe5d3', 10, '#e6dac6', 25, '#d8d3ca', 60, '#c3cbd2', 120, '#a9bccd', 250, '#93abc4'],
+    // Facades with windows: houses, plastered blocks, then glass towers; roofs in terracotta, gravel and steel.
+    facade: ['step', HEIGHT, 'ot-win-house', 12, 'ot-win-block', 35, 'ot-win-glass'],
+    roof: ['step', HEIGHT, '#c98b66', 12, '#cdc5b8', 35, '#a7b3bd'],
+    aeroway: '#dcd6ca', runway: '#a7a59f', area: '#f2eee6',
+    road: '#fbfaf7', major: '#ffffff', roadCase: '#bdb4a5', majorCase: '#a99f8f', tunnel: '#efebe4',
+    mw: '#f4c24f', mwCase: '#b9861d', trunk: '#f8d77f', trunkCase: '#c89f3c',
+    path: '#c2b398', rail: '#97928a', ferry: '#1b78ad', boundary: '#9a8fa6', state: '#c9bfb0',
+    text: '#26231e', text2: '#4a443b', text3: '#776e61', roadText: '#433e36', halo: 'rgba(255,255,255,.93)',
+    sky: { 'sky-color': '#3f95e3', 'horizon-color': '#ffd2a1', 'fog-color': '#f4e6d2', 'sky-horizon-blend': .5, 'horizon-fog-blend': .55, 'fog-ground-blend': .45, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 5, 1, 8, 0] },
+    light: { anchor: 'map', color: '#fff0d9', intensity: .45, position: [1.15, 215, 40] },
+    hill: { 'hillshade-shadow-color': '#4f3f2e', 'hillshade-highlight-color': '#fff8ea', 'hillshade-accent-color': '#7a6a55', 'hillshade-exaggeration': .38, 'hillshade-illumination-direction': 300 },
+    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .9, 6, .55, 8, 0], 'raster-saturation': .2, 'raster-contrast': .08 },
+    exag: 1.35
+  };
   // Day: bright and sunny, in OTATAM's own colours: mint land, rich greens, teal water, white streets,
   // lime highways (the brand accent), forest-green text, and a teal sky with soft haze when the map is tilted.
   const DAY = {
@@ -52,26 +82,37 @@
     path: '#b3c9ae', rail: '#b9c7b8', ferry: '#2b8fae', boundary: '#8aa597', state: '#bfd0c4',
     text: '#173f33', text2: '#3c5e51', text3: '#6a8679', roadText: '#4f6a5f', halo: 'rgba(255,255,255,.95)',
     sky: { 'sky-color': '#6cc4dc', 'horizon-color': '#e2f5ee', 'fog-color': '#edf5ea', 'sky-horizon-blend': .55, 'horizon-fog-blend': .6, 'fog-ground-blend': .35 },
-    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .8, 6, .5, 8, 0], 'raster-saturation': .1, 'raster-contrast': .05 }
+    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .8, 6, .5, 8, 0], 'raster-saturation': .1, 'raster-contrast': .05 },
+    light: { anchor: 'map', color: '#ffffff', intensity: .35, position: [1.15, 210, 35] },
+    hill: { 'hillshade-shadow-color': '#3f6b55', 'hillshade-highlight-color': '#ffffff', 'hillshade-accent-color': '#5d8a72', 'hillshade-exaggeration': .3, 'hillshade-illumination-direction': 300 },
+    exag: 1.3
   };
   const NIGHT = {
     land: '#11261e', urban: '#142b22', industrial: '#162a23', retail: '#172e25',
     park: '#173f2c', wood: '#163b29', grass: '#173d2b', farm: '#142a21', wet: '#13342b', sand: '#28301f', ice: '#1e302b', rock: '#1b2b25',
     cemetery: '#173628', school: '#1c2f26', hospital: '#2a2627', pitch: '#19432e',
     water: '#0b3341', waterText: '#72b8c8', waterHalo: 'rgba(11,51,65,.8)',
-    building: '#1a3328', buildingLine: '#21402f', building3d: '#25463a', aeroway: '#19302a', runway: '#24402f', area: '#1d382d',
+    building: '#1a3328', buildingLine: '#21402f', building3d: '#25463a',
+    // At night the windows are lit.
+    facade: ['step', HEIGHT, 'ot-win-night-low', 35, 'ot-win-night'],
+    roof: '#1b2e26', aeroway: '#19302a', runway: '#24402f', area: '#1d382d',
     road: '#28473a', major: '#3a6153', roadCase: '#0d1f18', majorCase: '#0b1a14', tunnel: '#1d362c',
     mw: '#c2e065', mwCase: '#3d5820', trunk: '#93b44e', trunkCase: '#33491d',
     path: '#3b5c4e', rail: '#36504a', ferry: '#3f8ea3', boundary: '#5c7c6e', state: '#3b584c',
     text: '#e8f2ec', text2: '#bfd3c8', text3: '#8ca99b', roadText: '#a5bdb1', halo: 'rgba(13,31,24,.92)',
     sky: { 'sky-color': '#0a1c26', 'horizon-color': '#1d3d45', 'fog-color': '#11261e', 'sky-horizon-blend': .6, 'horizon-fog-blend': .7, 'fog-ground-blend': .4 },
-    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .5, 6, .3, 8, 0], 'raster-saturation': -.4, 'raster-brightness-max': .35 }
+    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .5, 6, .3, 8, 0], 'raster-saturation': -.4, 'raster-brightness-max': .35 },
+    light: { anchor: 'map', color: '#b9d8ff', intensity: .28, position: [1.15, 40, 50] },
+    hill: { 'hillshade-shadow-color': '#04100c', 'hillshade-highlight-color': '#2c5a46', 'hillshade-accent-color': '#0a1f17', 'hillshade-exaggeration': .3, 'hillshade-illumination-direction': 300 },
+    exag: 1.3
   };
-  OT.MAP_NIGHT = NIGHT; OT.MAP_DAY = DAY;
-  // Viewer's map choices: theme (night/day) and 3D buildings. Kept on this device.
-  // (New key: everyone starts on the bright day map; the old key had night saved by default.)
-  OT.mapPrefs = () => Object.assign({ theme: 'day', d3: false }, OT.LS.get('otatam_map2', {}) || {});
-  OT.setMapPrefs = p => OT.LS.set('otatam_map2', Object.assign(OT.mapPrefs(), p));
+  OT.MAP_NIGHT = NIGHT; OT.MAP_DAY = DAY; OT.MAP_REAL = REAL;
+  const THEMES = { real: REAL, day: DAY, night: NIGHT };
+  // Viewer's map choices: theme (real/day/night) and 3D (tilt, buildings, hills). Kept on this device.
+  // (New key: everyone starts on the realistic 3D map.)
+  OT.mapPrefs = () => { const p = Object.assign({ theme: 'real', d3: true }, OT.LS.get('otatam_map3', {}) || {}); if (!THEMES[p.theme]) p.theme = 'real'; return p; };
+  OT.setMapPrefs = p => OT.LS.set('otatam_map3', Object.assign(OT.mapPrefs(), p));
+  OT.MAP_THEMES = ['real', 'day', 'night'];
   const R = ['Noto Sans Regular'], B = ['Noto Sans Bold'], IT = ['Noto Sans Italic'];
   const Z = (pairs, base = 1.4) => ['interpolate', ['exponential', base], ['zoom'], ...pairs.flat()];
   const LIN = pairs => ['interpolate', ['linear'], ['zoom'], ...pairs.flat()];
@@ -105,7 +146,7 @@
   }
 
   OT.mapStyle = function (lang, theme) {
-    const C = theme === 'day' ? DAY : NIGHT;
+    const C = THEMES[theme] || REAL;
     const name = lang === 'bg'
       ? ['coalesce', ['get', 'name:bg'], ['get', 'name:latin'], ['get', 'name']]
       : ['coalesce', ['get', 'name:en'], ['get', 'name_en'], ['get', 'name:latin'], ['get', 'name']];
@@ -113,13 +154,20 @@
     const omt = (id, type, layer, rest) => Object.assign({ id, type, source: 'openmaptiles', 'source-layer': layer }, rest);
     return {
       version: 8,
-      name: 'OTATAM ' + (theme === 'day' ? 'Day' : 'Night'),
+      name: 'OTATAM ' + ({ real: 'Real', day: 'Day', night: 'Night' }[theme] || 'Real'),
       transition: { duration: 0, delay: 0 },
+      // A globe when zoomed far out (the whole trip from space), flat at city zoom.
+      projection: { type: 'globe' },
       sky: C.sky,
+      light: C.light,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
         // Shaded relief for the far-out view (Natural Earth, from OpenFreeMap); it fades out before city zooms.
         relief: { type: 'raster', tiles: ['https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 6, attribution: 'Natural Earth' },
+        // Real hills and mountains: AWS Terrain Tiles (Mapzen terrarium, public AWS Open Data, free, no key).
+        // One source raises the ground in 3D, a second one shades the slopes.
+        dem: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15, attribution: DEM_CREDIT },
+        hills: { type: 'raster-dem', tiles: [DEM], encoding: 'terrarium', tileSize: 256, maxzoom: 15 },
         openmaptiles: {
           type: 'vector', url: 'https://tiles.openfreemap.org/planet',
           attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
@@ -137,6 +185,7 @@
           }
         }),
         omt('park', 'fill', 'park', { paint: { 'fill-color': C.park, 'fill-opacity': LIN([[5, .45], [11, .85]]) } }),
+        { id: 'hillshade', type: 'hillshade', source: 'hills', minzoom: 5, paint: C.hill },
         omt('water', 'fill', 'water', { filter: ['!=', BR, 'tunnel'], paint: { 'fill-color': C.water } }),
         omt('river', 'line', 'waterway', { minzoom: 8, filter: ['all', ['!=', BR, 'tunnel'], isCls(['river', 'canal'])], layout: { 'line-cap': 'round' }, paint: { 'line-color': C.water, 'line-width': Z([[8, .6], [12, 1.6], [16, 5], [20, 14]]) } }),
         omt('stream', 'line', 'waterway', { minzoom: 13, filter: ['all', ['!=', BR, 'tunnel'], ['!', isCls(['river', 'canal'])]], layout: { 'line-cap': 'round' }, paint: { 'line-color': C.water, 'line-width': Z([[13, .5], [16, 1.4], [20, 4]]) } }),
@@ -144,7 +193,12 @@
         omt('aeroway-runway', 'line', 'aeroway', { minzoom: 11, filter: ['all', LINE, isCls(['runway', 'taxiway'])], paint: { 'line-color': C.runway, 'line-width': Z([[11, 1], [14, 6], [18, 40]]) } }),
         omt('building', 'fill', 'building', { minzoom: 14, paint: { 'fill-color': C.building, 'fill-outline-color': C.buildingLine, 'fill-opacity': LIN([[14, 0], [15, 1]]) } }),
         // 3D buildings, shown when the viewer turns 3D on (and in the tilted place view).
-        omt('building-3d', 'fill-extrusion', 'building', { minzoom: 14, layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': C.building3d, 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, ['to-number', ['get', 'render_height'], 8]], 'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 14, 0, 15.5, ['to-number', ['get', 'render_min_height'], 0]], 'fill-extrusion-opacity': .88 } }),
+        omt('building-3d', 'fill-extrusion', 'building', { minzoom: 13.5, layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': C.building3d, 'fill-extrusion-vertical-gradient': true, 'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 15, ['to-number', ['get', 'render_height'], 8]], 'fill-extrusion-base': ['interpolate', ['linear'], ['zoom'], 13.5, 0, 15, ['to-number', ['get', 'render_min_height'], 0]], 'fill-extrusion-opacity': theme === 'real' ? .97 : .88 } }),
+        // Facades with windows (images drawn in addImages) and a roof cap on top, so the roof shows no windows.
+        ...(C.facade ? [
+          omt('building-facade', 'fill-extrusion', 'building', { minzoom: 15, layout: { visibility: 'none' }, paint: { 'fill-extrusion-pattern': C.facade, 'fill-extrusion-height': ['-', HEIGHT, .3], 'fill-extrusion-base': ['to-number', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.8, 1], 'fill-extrusion-vertical-gradient': true } }),
+          omt('building-roof', 'fill-extrusion', 'building', { minzoom: 15, layout: { visibility: 'none' }, paint: { 'fill-extrusion-color': C.roof, 'fill-extrusion-height': ['+', HEIGHT, .25], 'fill-extrusion-base': ['-', HEIGHT, .35], 'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 15, 0, 15.8, 1] } })
+        ] : []),
         ...roads('tunnel', C),
         omt('road-area', 'fill', 'transportation', { minzoom: 13, filter: POLY, paint: { 'fill-color': C.area, 'fill-opacity': .9 } }),
         omt('path', 'line', 'transportation', { minzoom: 14, filter: ['all', LINE, ['==', KEY, 'path']], layout: { 'line-join': 'round' }, paint: { 'line-color': C.path, 'line-width': Z([[14, .7], [16, 1.4], [18, 2.4], [20, 4]]), 'line-dasharray': [2, 1.2] } }),
@@ -178,7 +232,44 @@
     const x = c.getContext('2d'); x.scale(s, s); draw(x);
     return x.getImageData(0, 0, w * s, h * s);
   }
+  // Facade textures for 3D buildings (one storey by one window bay each, repeated up the walls).
+  // Soft edges and gentle contrast, so the windows don't shimmer on far walls.
+  function facade(m, id, wall, glass, frame) {
+    if (m.hasImage(id)) return;
+    const w = 12, h = 12;
+    m.addImage(id, img(w, h, x => {
+      x.fillStyle = wall; x.fillRect(0, 0, w, h);
+      const g = x.createLinearGradient(0, 3, 0, 10);
+      g.addColorStop(0, glass[0]); g.addColorStop(1, glass[1]);
+      x.fillStyle = frame; x.fillRect(2.5, 2.5, 7, 7.5);
+      x.fillStyle = g; x.fillRect(3, 3, 6, 6.5);
+    }), { pixelRatio: 2 });
+  }
+  function addFacades(m) {
+    facade(m, 'ot-win-house', '#efe3cf', ['#a9b8c3', '#8c9daa'], '#e0d2ba');
+    facade(m, 'ot-win-block', '#e2d8c8', ['#b0c0cc', '#8fa1af'], '#d3c7b3');
+    if (!m.hasImage('ot-win-glass')) m.addImage('ot-win-glass', img(12, 12, x => {
+      const g = x.createLinearGradient(0, 0, 12, 12);
+      g.addColorStop(0, '#c9dcea'); g.addColorStop(.5, '#93afc6'); g.addColorStop(1, '#7895ad');
+      x.fillStyle = g; x.fillRect(0, 0, 12, 12);
+      x.fillStyle = 'rgba(70,92,112,.3)'; x.fillRect(0, 11, 12, 1); x.fillRect(11, 0, 1, 12);
+      x.fillStyle = 'rgba(255,255,255,.18)'; x.fillRect(1, 1, 4, 9);
+    }), { pixelRatio: 2 });
+    // Night: dark walls, many windows lit warm (a 4×4 block of windows, so the lights don't repeat in stripes).
+    ['ot-win-night', 'ot-win-night-low'].forEach((id, k) => {
+      if (m.hasImage(id)) return;
+      m.addImage(id, img(24, 24, x => {
+        x.fillStyle = k ? '#22352c' : '#1c2c33'; x.fillRect(0, 0, 24, 24);
+        for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) {
+          const on = ((i * 7 + j * 11 + k * 5) % 10) < (k ? 4 : 6);
+          x.fillStyle = on ? (((i + j) % 3) ? '#ffd27a' : '#fff0c2') : '#2f4550';
+          x.fillRect(i * 6 + 1.5, j * 6 + 1.5, 3.2, 3.4);
+        }
+      }), { pixelRatio: 2 });
+    });
+  }
   function addImages(m) {
+    addFacades(m);
     if (!m.hasImage('ot-arrow')) m.addImage('ot-arrow', img(20, 20, x => {
       x.strokeStyle = '#fff'; x.lineWidth = 2.8; x.lineCap = 'round'; x.lineJoin = 'round';
       x.beginPath(); x.moveTo(7.5, 5.5); x.lineTo(13, 10); x.lineTo(7.5, 14.5); x.stroke();
@@ -306,18 +397,24 @@
     return job;
   };
 
-  // A map in the OTATAM style. North stays up; tilt comes only from the 3D button, so routes read the same way.
+  // 3D on or off: the ground rises with the real hills and mountains, and the buildings stand up.
+  OT.map3d = function (m, on) {
+    const C = THEMES[m.otTheme] || REAL;
+    try { m.setTerrain(on ? { source: 'dem', exaggeration: C.exag } : null); } catch { /* no terrain: buildings still stand up */ }
+    ['building-3d', 'building-facade', 'building-roof'].forEach(id => { if (m.getLayer(id)) m.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'); });
+  };
+  // A map in an OTATAM style. Like a game camera: drag with the right mouse button (or two fingers) to turn
+  // and tilt it; the compass button turns north back up. opts.d3 overrides the viewer's 3D choice.
   OT.vmap = function (el, opts = {}) {
-    const theme = OT.mapPrefs().theme;
-    el.classList.toggle('map-night', theme !== 'day');
+    const p = OT.mapPrefs(), theme = p.theme, o = Object.assign({}, opts), d3 = o.d3 != null ? !!o.d3 : !!p.d3;
+    delete o.d3;
+    el.classList.toggle('map-night', theme === 'night');
+    el.classList.toggle('map-real', theme === 'real');
     const m = new window.maplibregl.Map(Object.assign({
-      container: el, style: OT.mapStyle(OT.lang, theme), attributionControl: { compact: true },
-      dragRotate: false, pitchWithRotate: false, touchPitch: false, maxPitch: 60, fadeDuration: 180
-    }, opts));
+      container: el, style: OT.mapStyle(OT.lang, theme), attributionControl: { compact: true }, maxPitch: 80, fadeDuration: 180
+    }, o));
     m.otTheme = theme;
-    if (m.touchZoomRotate) m.touchZoomRotate.disableRotation();
-    if (m.keyboard && m.keyboard.disableRotation) m.keyboard.disableRotation();
-    m.on('load', () => addImages(m));
+    m.on('load', () => { addImages(m); OT.map3d(m, d3); });
     m.on('styleimagemissing', () => addImages(m));
     return m;
   };
