@@ -88,7 +88,7 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre, sta
   });
   if (!needs.length) return;
   // Needs close to each other share one search per category; each gets the closest place not used yet.
-  const picks = await places.forNeeds(needs, { used, pre, cc: String(dest.countryCode || '').toUpperCase() });
+  const picks = await places.forNeeds(needs, { used, pre, cc: String(dest.countryCode || '').toUpperCase(), avoid: days.flatMap(d => d.stops).filter(s => s.role !== 'visit') });
   console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role.slice(0, 2) + (picks[k] ? '+' : '-'))));
   needs.forEach((n, k) => {
     const f = FILL[n.role], p = picks[k];
@@ -282,7 +282,6 @@ async function generate(req, res, user) {
     createdAt: now, updatedAt: now
   };
   track('trip_generated', { user, props: { dest: dest.name, days: wantDays, by: generatedBy, ms: Date.now() - t0, stops: days.reduce((n, d) => n + d.stops.length, 0) } });
-  if (req.query && req.query.xsum && process.env.VERCEL_ENV === 'preview') return send(res, 200, { ms: Date.now() - t0, by: generatedBy, days: trip.days.map(d => [d.title, ...d.stops.map(s => `${s.role}${s.filled ? '*' : ''}${s.romantic ? '♥' : ''} | ${s.name} | ${s.kind} | ${s.cuisine || ''} | ${s.hours || ''} | ${s.tip || ''}`)]) }); // XDIAG
   return send(res, 200, { trip, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
 }
 
@@ -342,10 +341,8 @@ async function edit(req, res, user) {
 }
 
 module.exports = async function handler(req, res) {
-  const xdiag = req.method === 'GET' && process.env.VERCEL_ENV === 'preview' && req.query && req.query.xbody; // XDIAG preview only
-  if (xdiag) { req.body = JSON.parse(req.query.xbody); req.method = 'POST'; }
   if (req.method !== 'POST') return fail(res, 405, 'METHOD', 'POST only');
-  if (!xdiag && !sameOrigin(req)) return fail(res, 403, 'ORIGIN', 'Cross-site request blocked');
+  if (!sameOrigin(req)) return fail(res, 403, 'ORIGIN', 'Cross-site request blocked');
   try {
     const user = await currentUser(req);
     const action = q(req, 'action') || 'generate';

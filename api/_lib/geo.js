@@ -221,7 +221,7 @@ async function nominatimFind(text, c, r) {
   return (Array.isArray(d) ? d : []).map(x => {
     const t = x.extratags || {}, a = x.address || {}, web = t.website || t['contact:website'];
     return {
-      name: x.name || String(x.display_name || '').split(',')[0], lat: Number(x.lat), lon: Number(x.lon),
+      name: x.name || String(x.display_name || '').split(',')[0], lat: Number(x.lat), lon: Number(x.lon), key: x.category, value: x.type,
       street: [a.road || a.pedestrian, a.house_number].filter(Boolean).join(' '), osm: x.osm_type && x.osm_id ? `${x.osm_type}/${x.osm_id}` : null,
       hours: t.opening_hours || null, cuisine: t.cuisine ? String(t.cuisine).split(';').map(v => v.trim().replace(/_/g, ' ')).slice(0, 3).join(', ') : null,
       website: web && /^https?:\/\//i.test(web) ? web : null, phone: (t.phone || t['contact:phone'] || '').split(';')[0] || null, wikidata: t.wikidata || null
@@ -566,4 +566,4 @@ async function enrichImages(stops, { budgetMs = 7000 } = {}) {
   return stops;
 }
 
-module.exports = { labels, overpass, CAPITALS, wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };
+module.exports = { nominatimFind, labels, overpass, CAPITALS, wikiNearby, enrichImages, photoFor, norm, km, num, geocode, citySuggest, weather, wikiBatch, photon, verifyStops, discover, clusterDays, orderByProximity, addDays, nameMatch };

@@ -142,7 +142,7 @@ function hoursOn(spec, iso) {
  * destination's prefetched lists); each need gets a close, well-documented place that is not used yet.
  * needs: [{ cats, c, maxKm }] → array of places (or null) in the same order.
  */
-async function forNeeds(needs, { used = new Set(), pre = null, cc = '' } = {}) {
+async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = [] } = {}) {
   const base = pre ? await pre.catch(() => null) : null;
   const areas = [];
   for (const n of needs) {
@@ -159,7 +159,7 @@ async function forNeeds(needs, { used = new Set(), pre = null, cc = '' } = {}) {
   }));
   const taken = [...used].map(x => String(x));
   const names = new Set(taken.map(plain)), ids = new Set(taken.filter(x => /^(node|way|relation)\//.test(x)));
-  const picked = [];
+  const picked = avoid.filter(p => Number.isFinite(p.lat) && Number.isFinite(p.lon)).map(p => ({ lat: p.lat, lon: p.lon })); // same spot = same place under another name
   return needs.map(n => {
     const lim = n.maxKm || 1.6;
     const pool = n.cats.flatMap(cat => (n.area.lists && n.area.lists[cat]) || [])
