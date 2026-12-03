@@ -159,7 +159,7 @@
 .map-filter button{border:0;background:rgba(255,255,255,.96);border-radius:999px;padding:8px 13px;font-size:13.5px;font-weight:600;white-space:nowrap;display:inline-flex;align-items:center;gap:6px;box-shadow:var(--shadow-1);color:var(--ink-2)}
 .map-filter button i{width:9px;height:9px;border-radius:50%;background:var(--c)}
 .map-filter button[aria-pressed="true"]{background:var(--brand);color:#fff}
-.map-pin{width:30px;height:30px;border-radius:50%;background:var(--c);border:2.5px solid #fff;display:grid;place-items:center;font:700 13px/1 var(--body);color:#fff;box-shadow:0 4px 12px -2px rgba(29,58,49,.55);transition:transform .15s}
+.map-pin{width:30px;height:30px;border-radius:50%;background:radial-gradient(circle at 34% 28%,color-mix(in srgb,var(--c) 55%,#fff),var(--c) 58%,color-mix(in srgb,var(--c) 78%,#000));border:2.5px solid #fff;display:grid;place-items:center;font:600 12px/1 var(--display);color:#fff;text-shadow:0 1px 1px rgba(0,0,0,.3);box-shadow:0 4px 12px -2px rgba(29,58,49,.55);transition:transform .15s}
 .map-pin.sm{width:24px;height:24px;font-size:11px;border-width:2px}
 .map-pin.hl{transform:scale(1.3);box-shadow:0 0 0 5px color-mix(in srgb,var(--c) 30%,transparent),0 4px 12px -2px rgba(29,58,49,.55)}
 .leaflet-tooltip.pin-label{background:rgba(255,255,255,.96);border:0;border-radius:10px;box-shadow:0 4px 14px -4px rgba(29,58,49,.4);padding:4px 9px;font:600 12.5px/1.25 var(--body);color:var(--ink);max-width:180px;white-space:normal}

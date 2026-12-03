@@ -39,20 +39,20 @@
   };
 
   /* ---------- the OTATAM style ---------- */
-  // Day: a sunny, saturated look, like a clear satellite view painted cleanly. Light blue water, rich greens,
-  // warm sand and land, white streets, golden highways, and a blue sky when the map is tilted.
+  // Day: bright and sunny, in OTATAM's own colours: mint land, rich greens, teal water, white streets,
+  // lime highways (the brand accent), forest-green text, and a teal sky with soft haze when the map is tilted.
   const DAY = {
-    land: '#f3efe3', urban: '#ece6d8', industrial: '#e6e1d4', retail: '#efe4d3',
-    park: '#a6dc8a', wood: '#8bd07a', grass: '#bde8a2', farm: '#e2efc0', wet: '#b2e2cf', sand: '#f7e5b2', ice: '#ffffff', rock: '#e1dbcf',
-    cemetery: '#c3e3b0', school: '#f4e8cf', hospital: '#f8dfdc', pitch: '#a6dc8a',
-    water: '#86d0f5', waterText: '#16679a', waterHalo: 'rgba(255,255,255,.8)',
-    building: '#e7dfd1', buildingLine: '#d6ccba', building3d: '#f4efe6', aeroway: '#e9e4d8', runway: '#d5cfc1', area: '#fbf9f4',
-    road: '#ffffff', major: '#ffffff', roadCase: '#dbd4c5', majorCase: '#cbc2ae', tunnel: '#f6f3ec',
-    mw: '#ffd45c', mwCase: '#e0ad35', trunk: '#ffe596', trunkCase: '#e5c362',
-    path: '#c8bca7', rail: '#c2bbae', ferry: '#2f93d0', boundary: '#ad9fb7', state: '#cfc4b4',
-    text: '#1e2b25', text2: '#45534c', text3: '#6c7972', roadText: '#5b625d', halo: 'rgba(255,255,255,.95)',
-    sky: { 'sky-color': '#4fb3f5', 'horizon-color': '#d6efff', 'fog-color': '#eef7ff', 'sky-horizon-blend': .55, 'horizon-fog-blend': .6, 'fog-ground-blend': .35 },
-    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .85, 6, .55, 8, 0], 'raster-saturation': .35, 'raster-contrast': .05 }
+    land: '#edf5ea', urban: '#e5efe1', industrial: '#e3eadf', retail: '#e9f0e0',
+    park: '#aee09a', wood: '#97d686', grass: '#c3ebb0', farm: '#e3f1cf', wet: '#b5e3d2', sand: '#f4ecc8', ice: '#ffffff', rock: '#dfe6dc',
+    cemetery: '#c6e6b8', school: '#eef0dc', hospital: '#f5e2df', pitch: '#aee09a',
+    water: '#8fd4e8', waterText: '#1c6a7e', waterHalo: 'rgba(255,255,255,.8)',
+    building: '#dce8d8', buildingLine: '#c9d9c4', building3d: '#eef5eb', aeroway: '#e4ece0', runway: '#cfdbcb', area: '#f8fbf6',
+    road: '#ffffff', major: '#ffffff', roadCase: '#d0dccd', majorCase: '#bccbb8', tunnel: '#f1f6ef',
+    mw: '#dff98f', mwCase: '#9fc24a', trunk: '#ecfcbf', trunkCase: '#b9d47a',
+    path: '#b3c9ae', rail: '#b9c7b8', ferry: '#2b8fae', boundary: '#8aa597', state: '#bfd0c4',
+    text: '#173f33', text2: '#3c5e51', text3: '#6a8679', roadText: '#4f6a5f', halo: 'rgba(255,255,255,.95)',
+    sky: { 'sky-color': '#6cc4dc', 'horizon-color': '#e2f5ee', 'fog-color': '#edf5ea', 'sky-horizon-blend': .55, 'horizon-fog-blend': .6, 'fog-ground-blend': .35 },
+    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .8, 6, .5, 8, 0], 'raster-saturation': .1, 'raster-contrast': .05 }
   };
   const NIGHT = {
     land: '#11261e', urban: '#142b22', industrial: '#162a23', retail: '#172e25',
@@ -69,7 +69,7 @@
   };
   OT.MAP_NIGHT = NIGHT; OT.MAP_DAY = DAY;
   // Viewer's map choices: theme (night/day) and 3D buildings. Kept on this device.
-  // (New key: everyone starts on the sunny day map; the old key had night saved by default.)
+  // (New key: everyone starts on the bright day map; the old key had night saved by default.)
   OT.mapPrefs = () => Object.assign({ theme: 'day', d3: false }, OT.LS.get('otatam_map2', {}) || {});
   OT.setMapPrefs = p => OT.LS.set('otatam_map2', Object.assign(OT.mapPrefs(), p));
   const R = ['Noto Sans Regular'], B = ['Noto Sans Bold'], IT = ['Noto Sans Italic'];

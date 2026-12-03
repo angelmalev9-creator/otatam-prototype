@@ -1019,19 +1019,17 @@
     m.addLayer({ id: 'route-link', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['link', 'wait'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'm'], 'link', 2.2, 2.8], 'line-opacity': ['match', ['get', 'm'], 'link', .95, .7], 'line-dasharray': [0, 2] } });
     m.addLayer({ id: 'comet-glow', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 15, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .55 } });
     m.addLayer({ id: 'comet', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 5.5, 'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3 } });
-    // Pins drawn by the map itself (crisp, always round, also in 3D): a circle in the day's colour with a white ring,
-    // the place's photo (or its icon) inside, and a number badge. All days: small numbered circles.
-    m.addLayer({ id: 'pin-shadow', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 22, 'circle-color': 'rgba(0,0,0,.32)', 'circle-blur': .8, 'circle-translate': [0, 2.5] } });
-    m.addLayer({ id: 'pin-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 27, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3, 'circle-stroke-opacity': .85 } });
-    m.addLayer({ id: 'pin', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 20, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
-    m.addLayer({ id: 'pin-face', type: 'symbol', source: 'ot-stops', layout: { 'icon-image': ['get', 'face'], 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': 1 } });
-    m.addLayer({ id: 'pin-badge', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 9.5, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-translate': [15, -15] } });
-    m.addLayer({ id: 'pin-num', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-translate': [15, -15] } });
-    m.addLayer({ id: 'pin-hit', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 24, 'circle-color': '#000000', 'circle-opacity': 0 } });
+    // OTATAM pins (drawn on a canvas, see drawPin): a glossy teardrop in the day's colour with a white sticker edge,
+    // the place's photo or icon in its head and a lime number badge in the display font. All days: smaller teardrops
+    // with the number inside. They stand upright in 3D, drop in with a bounce, and the selected one grows and pulses.
+    m.addLayer({ id: 'pin-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 14, 'circle-color': ['get', 'c'], 'circle-opacity': .18, 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 2.5, 'circle-stroke-opacity': .85, 'circle-pitch-alignment': 'map' } });
+    m.addLayer({ id: 'pin-hit', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 24, 'circle-color': '#000000', 'circle-opacity': 0, 'circle-translate': [0, -36], 'circle-translate-anchor': 'viewport' } });
     // Names in pills that move or hide so they never overlap.
-    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 2.8, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
+    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor-offset': PIN.L.lab, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'icon-padding': 0, 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
+    // Pins go above the names and are placed first, so a name never covers a pin (it moves to another side or hides).
+    m.addLayer({ id: 'pin', type: 'symbol', source: 'ot-stops', layout: { 'icon-image': ['get', 'pin'], 'icon-anchor': 'bottom', 'icon-offset': [0, 6], 'icon-allow-overlap': true, 'icon-ignore-placement': false, 'icon-padding': 0, 'icon-pitch-alignment': 'viewport', 'icon-rotation-alignment': 'viewport', 'symbol-z-order': 'viewport-y' }, paint: { 'icon-translate-anchor': 'viewport' } });
     if (OT.mapPrefs().d3) m.setLayoutProperty('building-3d', 'visibility', 'visible');
-    ['pin-hit', 'stop-label'].forEach(id => {
+    ['pin', 'pin-hit', 'stop-label'].forEach(id => {
       m.on('click', id, e => {
         if (e.originalEvent && e.originalEvent.otStop) return;
         const p = e.features && e.features[0] && e.features[0].properties;
@@ -1064,85 +1062,161 @@
     askRoutes(R.ask);
     glAnimate();
   }
-  // Pin faces: the place's photo cut into a circle, or its kind's icon, drawn once per map and added as images.
+  /* ----- OTATAM pins, drawn on a canvas so they can be glossy and use the brand font ----- */
+  // L: one day (photo or icon in the head, lime number badge). S: all days (number in the head).
+  // lab: where a stop's name pill goes, beside the head (text-variable-anchor-offset, in ems).
+  const PIN = {
+    L: { w: 68, h: 72, r: 21, cy: 30, tip: 66, lab: ['left', [3.45, -3], 'right', [-3.45, -3], 'bottom', [0, -6.4], 'top', [0, 1]] },
+    S: { w: 36, h: 44, r: 13, cy: 16, tip: 38, lab: ['left', [2.15, -1.85], 'right', [-2.15, -1.85], 'bottom', [0, -4], 'top', [0, .9]] }
+  };
+  const FONT = '"Unbounded", "Onest", ui-sans-serif, system-ui, sans-serif';
+  const PIN_PX = () => Math.min(3, Math.max(2, Math.ceil(window.devicePixelRatio || 2)));
   const hash = x => { let h = 5381; for (let i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
-  function face(m, s) {
-    const kind = A.KIND[s.kind] ? s.kind : 'sight', icon = 'ic-' + kind, img = A.shownImage(s);
-    loadFace(m, icon, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(OT.icon(kind).replace(/currentColor/g, '#ffffff').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ')), false);
-    if (img) { const ph = 'ph-' + hash(img); loadFace(m, ph, OT.thumb(img, 160), true); if (m.hasImage(ph)) return ph; }
-    return m.hasImage(icon) ? icon : '';
+  const shade = (hex, k) => { // k > 0: towards white, k < 0: towards black
+    const v = parseInt(String(hex).replace('#', ''), 16) || 0x3b9a77;
+    return 'rgb(' + [v >> 16, (v >> 8) & 255, v & 255].map(ch => Math.round(k > 0 ? ch + (255 - ch) * k : ch * (1 + k))).join(',') + ')';
+  };
+  // Pictures the pins need: photos (cover-cropped into the head) and kind icons (white line icons). Loaded once.
+  const pinPics = new Map();
+  let pinFont = false;
+  function pic(key, src, photo) {
+    let e = pinPics.get(key);
+    if (e) return e.ok ? e.img : null;
+    e = { img: new Image(), ok: false };
+    pinPics.set(key, e);
+    if (photo) { e.img.crossOrigin = 'anonymous'; e.img.referrerPolicy = 'no-referrer'; }
+    e.img.decoding = 'async';
+    e.img.onload = () => { e.ok = true; refreshPins(); };
+    e.img.src = src;
+    return null;
   }
-  function loadFace(m, id, src, photo) {
-    m.otFaces = m.otFaces || new Set();
-    if (m.otFaces.has(id) || m.hasImage(id)) return;
-    m.otFaces.add(id);
-    const im = new Image();
-    if (photo) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; }
-    im.decoding = 'async';
-    im.onload = () => {
-      if (map !== m || !glReady) return;
-      try {
-        const S = 2, D = 40 * S, c = document.createElement('canvas');
-        c.width = c.height = D;
-        const x = c.getContext('2d');
-        if (photo) {
-          x.beginPath(); x.arc(D / 2, D / 2, D / 2, 0, Math.PI * 2); x.closePath(); x.clip();
-          const w = im.naturalWidth || D, h = im.naturalHeight || D, k = Math.max(D / w, D / h);
-          x.drawImage(im, (D - w * k) / 2, (D - h * k) / 2, w * k, h * k);
-        } else x.drawImage(im, 10 * S, 10 * S, D - 20 * S, D - 20 * S);
-        if (!m.hasImage(id)) m.addImage(id, x.getImageData(0, 0, D, D), { pixelRatio: S });
-        refreshPins();
-      } catch { /* a photo the browser won't let us read: the icon stays */ }
+  const kindIcon = kind => pic('ic-' + kind, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(OT.icon(kind).replace(/currentColor/g, '#ffffff').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ')), false);
+  function drawPin(size, c, n, photo, icon) {
+    const P = PIN[size], S = PIN_PX(), cv = document.createElement('canvas');
+    cv.width = P.w * S; cv.height = P.h * S;
+    const x = cv.getContext('2d');
+    x.scale(S, S);
+    const cx = P.w / 2, cy = P.cy, R = P.r, ty = P.tip, b = Math.acos(R / (ty - cy)), big = size === 'L';
+    const drop = () => { x.beginPath(); x.moveTo(cx, ty); x.arc(cx, cy, R, Math.PI / 2 - b, Math.PI / 2 + b, true); x.closePath(); };
+    // Soft shadow on the ground under the tip.
+    x.save(); x.translate(cx, ty + .5); x.scale(1, .34);
+    let g = x.createRadialGradient(0, 0, 0, 0, 0, R * .62);
+    g.addColorStop(0, 'rgba(8,30,22,.45)'); g.addColorStop(1, 'rgba(8,30,22,0)');
+    x.fillStyle = g; x.beginPath(); x.arc(0, 0, R * .62, 0, Math.PI * 2); x.fill(); x.restore();
+    // White sticker edge with a soft shadow.
+    x.save(); drop();
+    x.shadowColor = 'rgba(8,30,22,.38)'; x.shadowBlur = big ? 7 : 4; x.shadowOffsetY = big ? 3 : 2;
+    x.lineJoin = 'round'; x.lineWidth = big ? 6 : 5; x.strokeStyle = '#ffffff'; x.stroke(); x.fillStyle = '#ffffff'; x.fill(); x.restore();
+    // Body: a vertical gradient in the day's colour, with a glossy highlight on the head.
+    drop();
+    g = x.createLinearGradient(0, cy - R, 0, ty);
+    g.addColorStop(0, shade(c, .3)); g.addColorStop(.45, c); g.addColorStop(1, shade(c, -.22));
+    x.fillStyle = g; x.fill();
+    x.save(); drop(); x.clip();
+    g = x.createRadialGradient(cx - R * .35, cy - R * .6, 1, cx - R * .35, cy - R * .6, R * 1.05);
+    g.addColorStop(0, 'rgba(255,255,255,.55)'); g.addColorStop(.55, 'rgba(255,255,255,.08)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    x.fillStyle = g; x.fillRect(0, 0, P.w, P.h); x.restore();
+    const num = (t, px, fill, nx, ny) => {
+      x.font = `600 ${px}px ${FONT}`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = fill;
+      x.fillText(t, nx, ny + px * .06);
     };
-    im.src = src;
+    if (!big) {
+      x.save(); x.shadowColor = 'rgba(0,0,0,.3)'; x.shadowBlur = 2; x.shadowOffsetY = 1;
+      num(String(n), n > 9 ? 10.5 : 12.5, '#ffffff', cx, cy); x.restore();
+      return x.getImageData(0, 0, cv.width, cv.height);
+    }
+    // Head: the place's photo in a white ring, or its icon on a deeper disc.
+    const fr = R - 4.5;
+    x.save(); x.beginPath(); x.arc(cx, cy, fr, 0, Math.PI * 2); x.closePath();
+    if (photo) {
+      x.clip();
+      const w = photo.naturalWidth || 1, h = photo.naturalHeight || 1, k = Math.max(fr * 2 / w, fr * 2 / h);
+      x.drawImage(photo, cx - w * k / 2, cy - h * k / 2, w * k, h * k);
+      x.restore(); x.beginPath(); x.arc(cx, cy, fr, 0, Math.PI * 2); x.lineWidth = 2; x.strokeStyle = 'rgba(255,255,255,.95)'; x.stroke();
+    } else {
+      g = x.createRadialGradient(cx, cy - fr * .3, 1, cx, cy, fr);
+      g.addColorStop(0, shade(c, .12)); g.addColorStop(1, shade(c, -.28));
+      x.fillStyle = g; x.fill(); x.restore();
+      if (icon) x.drawImage(icon, cx - 10, cy - 10, 20, 20);
+    }
+    // Lime number badge (the OTATAM accent), top right of the head.
+    x.font = `600 12px ${FONT}`;
+    const bh = 21, bw = Math.max(bh, x.measureText(String(n)).width + 11), bx = cx + R * .74, by = cy - R * .74;
+    const pill = pad => { const r = bh / 2 + pad, l = bx - bw / 2 - pad, rt = bx + bw / 2 + pad; x.beginPath(); x.moveTo(l + r, by - r); x.lineTo(rt - r, by - r); x.arc(rt - r, by, r, -Math.PI / 2, Math.PI / 2); x.lineTo(l + r, by + r); x.arc(l + r, by, r, Math.PI / 2, Math.PI * 1.5); x.closePath(); };
+    x.save(); pill(2.5); x.shadowColor = 'rgba(8,30,22,.35)'; x.shadowBlur = 4; x.shadowOffsetY = 1.5; x.fillStyle = '#ffffff'; x.fill(); x.restore();
+    pill(0); g = x.createLinearGradient(0, by - bh / 2, 0, by + bh / 2);
+    g.addColorStop(0, '#f2ffc4'); g.addColorStop(.5, '#dff98f'); g.addColorStop(1, '#c4e85c');
+    x.fillStyle = g; x.fill();
+    num(String(n), 12, '#173f33', bx, by);
+    return x.getImageData(0, 0, cv.width, cv.height);
+  }
+  // The pin image for a stop (drawn and added on first use). Its id changes when its photo, icon or the font arrives.
+  function pinFor(m, s, n, c, one, noPhoto) {
+    const size = one ? 'L' : 'S', kind = A.KIND[s.kind] ? s.kind : 'sight';
+    let photo = null, icon = null, face = '';
+    if (one) {
+      const img = noPhoto ? null : A.shownImage(s);
+      if (img) { photo = pic('ph-' + hash(img), OT.thumb(img, 160), true); if (photo) face = 'p' + hash(img); }
+      if (!photo) { icon = kindIcon(kind); if (icon) face = 'k' + kind; }
+    }
+    const id = `otpin:${size}:${c}:${n}:${face}:${pinFont ? 1 : 0}`;
+    if (!m.hasImage(id)) {
+      try { m.addImage(id, drawPin(size, c, n, photo, icon), { pixelRatio: PIN_PX() }); }
+      catch { if (photo) return pinFor(m, s, n, c, one, true); } // a photo the browser won't let us read: the icon instead
+    }
+    return id;
   }
   function pinData() {
     const m = map, one = mapFilter !== 'all', pts = [];
+    if (!pinFont && !m.otFontAsked && document.fonts && document.fonts.load) {
+      m.otFontAsked = true;
+      document.fonts.load(`600 12px ${FONT}`).then(f => { if (f && f.length) { pinFont = true; refreshPins(); } }).catch(() => {});
+    }
     T.days.forEach((d, di) => {
       if (one && mapFilter !== String(di)) return;
       const c = A.dayColor(di);
-      d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si, face: one ? face(m, s) : '' }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
+      d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si, pin: pinFor(m, s, si + 1, c, one) }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
     });
     return { type: 'FeatureCollection', features: pts };
   }
-  // A face image arrived: redraw the pins (once for a batch).
+  // A photo, an icon or the font arrived: redraw the pins (once for a batch).
   function refreshPins() {
     clearTimeout(pinTimer);
     const m = map;
     pinTimer = setTimeout(() => { if (map === m && glReady) m.getSource('ot-stops').setData(pinData()); }, 80);
   }
-  // Pin sizes: one day big with a photo and badge, all days small numbered circles.
+  // The selected stop: its pin grows a little and a ring pulses on the ground under it.
+  function pinHL() {
+    if (!map || !glReady) return;
+    map.setFilter('pin-hl', ['==', ['get', 'id'], glHl || '']);
+    map.setLayoutProperty('pin', 'icon-size', ['case', ['==', ['get', 'id'], glHl || ''], 1.16, 1]);
+  }
+  // Pins drop in from above with a little bounce (k from 0 to 1).
+  const bounce = k => { const a = 7.5625, d = 2.75; if (k < 1 / d) return a * k * k; if (k < 2 / d) return a * (k -= 1.5 / d) * k + .75; if (k < 2.5 / d) return a * (k -= 2.25 / d) * k + .9375; return a * (k -= 2.625 / d) * k + .984375; };
   function pinStyle(one, k = 1) {
-    const m = map, r = one ? 20 : 9, f = Math.max(0, Math.min(1, (k - .45) / .55));
-    const back = k >= 1 ? 1 : 1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2); // a little overshoot, like a pop
-    m.setPaintProperty('pin', 'circle-radius', Math.max(0, r * back));
-    m.setPaintProperty('pin', 'circle-stroke-width', one ? 3 : 2);
-    m.setPaintProperty('pin-shadow', 'circle-radius', Math.max(0, (r + 2) * back));
-    m.setPaintProperty('pin-hit', 'circle-radius', one ? 24 : 14);
-    m.setPaintProperty('pin-face', 'icon-opacity', one ? f : 0);
-    m.setPaintProperty('pin-badge', 'circle-opacity', one ? f : 0);
-    m.setPaintProperty('pin-badge', 'circle-stroke-opacity', one ? f : 0);
-    m.setPaintProperty('pin-num', 'text-opacity', one ? f : Math.min(1, k * 1.6));
-    m.setPaintProperty('pin-num', 'text-translate', one ? [15, -15] : [0, 0]);
-    m.setPaintProperty('pin-hl', 'circle-radius', r + 7);
+    const m = map, P = one ? PIN.L : PIN.S;
+    k = Math.max(0, Math.min(1, k)); // an animation frame can be stamped a moment before the start
+    m.setPaintProperty('pin', 'icon-opacity', Math.min(1, k * 3));
+    m.setPaintProperty('pin', 'icon-translate', [0, -(one ? 30 : 18) * (1 - bounce(k))]);
+    m.setPaintProperty('pin-hit', 'circle-radius', one ? 24 : 15);
+    m.setPaintProperty('pin-hit', 'circle-translate', [0, -(P.tip - P.cy)]);
   }
   function glUpdate(animate) {
     const m = map, one = mapFilter !== 'all', w = one ? 0 : 1;
     m.getSource('ot-stops').setData(pinData());
-    m.setLayoutProperty('pin-num', 'text-size', one ? 11 : 10);
     m.setPaintProperty('route-casing', 'line-width', BW.edge[w]);
     m.setPaintProperty('route-line', 'line-width', BW.line[w]);
     m.setPaintProperty('route-ride', 'line-width', BW.line[w]);
     m.setPaintProperty('route-glow', 'line-width', BW.glow[w]);
-    m.setLayoutProperty('stop-label', 'text-radial-offset', one ? 2.75 : 1.75);
+    m.setLayoutProperty('stop-label', 'text-variable-anchor-offset', one ? PIN.L.lab : PIN.S.lab);
     m.setLayerZoomRange('stop-label', one ? 0 : 14.5, 24);
-    m.setFilter('pin-hl', ['==', ['get', 'id'], glHl || '']);
+    pinHL();
     closeCard(true);
     cancelAnimationFrame(glDraw);
     if (animate && !calm()) {
       glRoutes(0); pinStyle(one, 0);
       const t0 = performance.now();
-      const step = now => { if (map !== m) return; const k = Math.min(1, (now - t0) / 700); setRoutes(1 - Math.pow(1 - k, 3)); pinStyle(one, k); if (k < 1) glDraw = requestAnimationFrame(step); };
+      const step = now => { if (map !== m) return; const k = Math.min(1, (now - t0) / 800); setRoutes(1 - Math.pow(1 - Math.min(1, k * 1.15), 3)); pinStyle(one, k); if (k < 1) glDraw = requestAnimationFrame(step); };
       glDraw = requestAnimationFrame(step);
     } else { glRoutes(1); pinStyle(one, 1); }
     fitMap(animate);
@@ -1152,10 +1226,10 @@
     cancelAnimationFrame(glAnim); glAnim = 0;
     const m = map;
     if (!GL || !m || !glReady) return;
-    const src = m.getSource('ot-comet'), one = mapFilter !== 'all', r = one ? 20 : 9;
+    const src = m.getSource('ot-comet'), one = mapFilter !== 'all', r = one ? 9 : 6;
     const tr = one && !calm() ? glTrails[0] : null;
     if (!tr) src.setData(none());
-    m.setPaintProperty('pin-hl', 'circle-radius', r + 7); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .85);
+    m.setPaintProperty('pin-hl', 'circle-radius', r + 4); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .85);
     if (calm() || (!tr && !glHl)) return;
     const path = tr ? tr.geometry.coordinates : [], c = tr ? tr.properties.c : '', cum = [0];
     for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + OT.km(path[i - 1][1], path[i - 1][0], path[i][1], path[i][0]));
@@ -1166,7 +1240,7 @@
       glAnim = requestAnimationFrame(tick);
       if (now - last < 33 || document.hidden || !m.getContainer().clientWidth) return;
       last = now;
-      if (glHl) { const q = (now % 1600) / 1600; m.setPaintProperty('pin-hl', 'circle-radius', r + 5 + 12 * q); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .9 * (1 - q)); }
+      if (glHl) { const q = (now % 1600) / 1600; m.setPaintProperty('pin-hl', 'circle-radius', r + 2 + 16 * q); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .9 * (1 - q)); m.setPaintProperty('pin-hl', 'circle-opacity', .22 * (1 - q)); }
       if (!tr) return;
       const dist = ((now % period) / period) * total;
       let j = 1; while (j < cum.length - 1 && cum[j] < dist) j++;
@@ -1338,7 +1412,7 @@
     if (GL) {
       glHl = id;
       if (map && glReady) {
-        map.setFilter('pin-hl', ['==', ['get', 'id'], id]);
+        pinHL();
         glAnimate();
         if (pan && !switched && f0 && okLL(f0.s)) map.easeTo({ center: [Number(f0.s.lon), Number(f0.s.lat)], duration: 500 });
       }
