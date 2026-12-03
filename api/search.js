@@ -74,6 +74,14 @@ module.exports = async function handler(req, res) {
       ]);
       return send(res, 200, { region: process.env.VERCEL_REGION, out });
     }
+    if (type === 'xnear' && process.env.VERCEL_ENV !== 'production') {
+      const P = require('./_lib/places');
+      const c = { lat: 38.7111, lon: -9.1366 };
+      const r = {};
+      for (const cat of ['restaurant', 'cafe', 'souvenir', 'market', 'viewpoint']) { try { const l = await P.nearby([cat], c); r[cat] = l.slice(0, 4).map(x => `${x.name} ${x.km.toFixed(2)}km ${x.osm}`); } catch (e) { r[cat] = 'ERR ' + e.message; } }
+      let raw = null; try { raw = await (await fetch('https://photon.komoot.io/api/?q=restaurant&lat=38.7111&lon=-9.1366&limit=5&lang=en&osm_tag=amenity:restaurant', { headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)' } })).text(); } catch (e) { raw = String(e); }
+      return send(res, 200, { r, raw: raw.slice(0, 600) });
+    }
     if (type === 'xgen' && process.env.VERCEL_ENV !== 'production') {
       const ai = require('./_lib/ai');
       const lang = q(req, 'lang') || 'bg';
