@@ -364,7 +364,7 @@
       body.innerHTML = `<h1>${esc(t('Where are you going?'))}</h1><p class="sub">${esc(t('A city, an island, a region — wherever you’re dreaming of.'))}</p>
         <div class="big-input">${I('search')}<input class="input" id="wDest" autocomplete="off" placeholder="${esc(t('e.g. Lisbon'))}" value="${esc(W.place ? W.place.name : W.query)}" aria-label="${esc(t('Destination'))}"><div class="suggest" hidden role="listbox"></div></div>
         <p class="err" hidden></p>
-        ${W.place ? `<div class="picked">${I('check')}${esc(W.place.name)}${W.place.country ? ', ' + esc(W.place.country) : ''}</div><figure class="picked-photo" hidden></figure>` : ''}
+        ${W.place ? `<div class="picked">${I('check')}${esc(W.place.name)}${/^PCL/.test(W.place.featureCode || '') ? (W.place.startCity ? ' · ' + esc(t('the trip starts in {c}', { c: W.place.startCity })) : '') : [W.place.admin, W.place.country].filter(Boolean).map(x => ', ' + esc(x)).join('')}</div><figure class="picked-photo" hidden></figure>` : ''}
         <div><p class="small muted" style="margin:0 0 10px">${esc(t('Or start with one of these:'))}</p>${A.destTiles('data-pop')}</div>`;
       if (W.place) A.placePhoto(W.place).then(ph => {
         const f = $('.picked-photo', body);
@@ -380,7 +380,9 @@
         try {
           const r = await OT.api('/api/search?type=city&lang=' + OT.lang + '&q=' + encodeURIComponent(q));
           results = r.results; act = -1;
-          box.innerHTML = results.map((x, i) => `<button type="button" role="option" data-i="${i}">${I('pin')}<span><b>${esc(x.name)}</b><br><small>${esc([x.admin, x.country].filter(Boolean).join(', '))}</small></span></button>`).join('');
+          // A country says so, and where the trip starts; a town says its region and country.
+          const sub = x => /^PCL/.test(x.featureCode || '') ? (x.startCity ? t('Country · the trip starts in {c}', { c: x.startCity }) : t('Country')) : [x.admin, x.country].filter(Boolean).join(', ');
+          box.innerHTML = results.map((x, i) => `<button type="button" role="option" data-i="${i}">${I(/^PCL/.test(x.featureCode || '') ? 'globe' : 'pin')}<span><b>${esc(x.name)}</b><br><small>${esc(sub(x))}</small></span></button>`).join('');
           box.hidden = !results.length;
           $$('button', box).forEach(b => b.onclick = () => pick(results[+b.dataset.i]));
         } catch { box.hidden = true; }

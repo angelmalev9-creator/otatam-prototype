@@ -70,13 +70,54 @@ async function geocode(name, lang = 'en') {
   return out;
 }
 
+/* Country names a traveller may type, in English and Bulgarian (from the runtime's own country names, plus the
+   common and older names), so "Turkey" means the country and not a village called Turkey in Texas. */
+const COUNTRY_ALIASES = {
+  TR: ['turkey', 'turkiye', 'турция'], US: ['usa', 'us', 'america', 'united states of america', 'сащ', 'америка'], GB: ['uk', 'britain', 'great britain', 'england', 'scotland', 'wales', 'англия', 'великобритания', 'шотландия'],
+  AE: ['uae', 'emirates', 'оаэ', 'емирствата'], CZ: ['czech republic', 'чехия'], NL: ['holland', 'холандия'], KR: ['korea', 'корея'], RU: ['russia', 'русия'],
+  CI: ['ivory coast'], MK: ['macedonia', 'македония'], CV: ['cape verde'], MM: ['burma'], SZ: ['swaziland'], VA: ['vatican'], BA: ['bosnia', 'босна']
+};
+let COUNTRIES = null;
+function countryIndex() {
+  if (COUNTRIES) return COUNTRIES;
+  COUNTRIES = new Map();
+  const codes = Object.keys(CAPITALS).concat(Object.keys(COUNTRY_ALIASES));
+  let en = null, bg = null;
+  try { en = new Intl.DisplayNames(['en'], { type: 'region' }); bg = new Intl.DisplayNames(['bg'], { type: 'region' }); } catch {}
+  for (const cc of new Set(codes)) {
+    const names = [...(COUNTRY_ALIASES[cc] || [])];
+    if (en) { try { names.push(en.of(cc)); } catch {} }
+    if (bg) { try { names.push(bg.of(cc)); } catch {} }
+    names.filter(Boolean).forEach(n => COUNTRIES.set(norm(n), cc));
+  }
+  return COUNTRIES;
+}
+const countryName = (cc, lang) => { try { return new Intl.DisplayNames([lang === 'bg' ? 'bg' : 'en'], { type: 'region' }).of(cc); } catch { return cc; } };
+
 async function citySuggest(q, lang = 'en') {
-  const rows = await geoSearch(q, lang === 'bg' ? 'bg' : 'en', 8);
-  return rows
+  const L = lang === 'bg' ? 'bg' : 'en';
+  const cc = countryIndex().get(norm(q));
+  const rows = await geoSearch(q, L, 8);
+  let list = rows
     .filter(r => r.latitude != null)
     .sort((a, b) => (b.population || 0) - (a.population || 0) + (scoreGeo(b, q) - scoreGeo(a, q)) * 1000)
-    .slice(0, 6)
     .map(r => ({ name: r.name, country: r.country || '', countryCode: r.country_code || '', admin: r.admin1 || '', lat: r.latitude, lon: r.longitude, timezone: r.timezone || 'auto', population: r.population || null, featureCode: r.feature_code || '' }));
+  if (cc) {
+    // The traveller typed a country: offer the country first (the trip starts in its best-known city), and
+    // drop villages elsewhere that merely share its name.
+    list = list.filter(r => r.countryCode === cc || (r.population || 0) >= 50000);
+    if (!list.some(r => r.countryCode === cc && /^PCL/.test(r.featureCode))) {
+      const city = CAPITALS[cc];
+      const c = city ? (await geoSearch(city, L, 5).catch(() => [])).find(r => r.country_code === cc) : null;
+      if (c) list.unshift({ name: countryName(cc, L), country: countryName(cc, L), countryCode: cc, admin: '', lat: c.latitude, lon: c.longitude, timezone: c.timezone || 'auto', population: null, featureCode: 'PCLI', startCity: c.name });
+    }
+  }
+  // A country entry says where the trip starts.
+  for (const r of list) if (/^PCL/.test(r.featureCode) && !r.startCity && CAPITALS[r.countryCode]) {
+    const c = (await geoSearch(CAPITALS[r.countryCode], L, 5).catch(() => [])).find(x => x.country_code === r.countryCode);
+    if (c) r.startCity = c.name;
+  }
+  return list.slice(0, 6);
 }
 
 /* ---------------- Weather ---------------- */

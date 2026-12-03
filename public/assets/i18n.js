@@ -851,4 +851,7 @@ window.OT.BG = {
   "No photo of this place yet. This is {x}, {d} away · Wikimedia Commons": "Още няма снимка на самото място. Това е {x}, на {d} оттук · Wikimedia Commons",
   "Realistic map": "Реалистична карта",
   "3D view of the spot": "3D изглед на мястото",
+  "Country · the trip starts in {c}": "Държава · пътуването започва от {c}",
+  "Country": "Държава",
+  "the trip starts in {c}": "пътуването започва от {c}",
 };

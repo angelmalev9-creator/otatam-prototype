@@ -142,7 +142,7 @@ async function generate(req, res, user) {
   try {
     const p = b.place;
     if (p && p.name && geo.num(p.lat) != null && geo.num(p.lon) != null) {
-      dest = { name: String(p.name).slice(0, 80), searchName: String(p.name).slice(0, 80), country: String(p.country || '').slice(0, 80), countryCode: String(p.countryCode || '').slice(0, 4), lat: Number(p.lat), lon: Number(p.lon), timezone: p.timezone || 'auto' };
+      dest = { name: String(p.name).slice(0, 80), searchName: String(p.name).slice(0, 80), admin: String(p.admin || '').slice(0, 80), country: String(p.country || '').slice(0, 80), countryCode: String(p.countryCode || '').slice(0, 4), lat: Number(p.lat), lon: Number(p.lon), timezone: p.timezone || 'auto', population: geo.num(p.population) };
       const fc = String(p.featureCode || '');
       // A whole country: plan around its capital or best-known city instead of the country's geographic centre.
       if (/^PCL/.test(fc) || (dest.country && dest.name.toLowerCase() === dest.country.toLowerCase())) {
@@ -184,6 +184,14 @@ async function generate(req, res, user) {
   if (plan && Array.isArray(plan.days)) {
     const flat = [];
     plan.days.slice(0, wantDays).forEach((d, di) => (d.stops || []).slice(0, per + 7).forEach((s, si) => flat.push({ ...s, _d: di, _i: si })));
+    // The planner wrote a trip for somewhere else (a village that shares a famous name, like Turkey in North
+    // Carolina, read as the country): say so instead of showing a plan of the few places that happen to match.
+    const far = flat.filter(s => geo.num(s.lat) != null && geo.num(s.lon) != null && Math.min(geo.km(dest.lat, dest.lon, +s.lat, +s.lon), Math.abs(+s.lon) <= 90 ? geo.km(dest.lat, dest.lon, +s.lon, +s.lat) : 1e9) > (dest.wide ? 400 : 250));
+    if (flat.length >= 3 && far.length >= flat.length * 0.6) {
+      console.log('[ai.generate] destination mismatch', JSON.stringify({ dest: [dest.name, dest.admin, dest.country], far: far.length, of: flat.length }));
+      const where = [dest.name, dest.admin, dest.country].filter(Boolean).join(', ');
+      return fail(res, 409, 'DEST_MISMATCH', lang === 'bg' ? `Избраната дестинация е ${where} — малко място със същото име. Върнете се и изберете правилното място (например държавата или голям град).` : `The destination you picked is ${where}, a small place with the same name. Go back and pick the right one (for example the country or a big city).`);
+    }
     const verified = await geo.verifyStops(flat, dest, { maxKm: dest.wide ? 180 : 70, budgetMs: clamp(62000 - (Date.now() - t0), 8000, 24000) });
     days = plan.days.slice(0, wantDays).map((d, di) => ({
       id: rid('d'), title: String(d.title || '').replace(/^\s*(day|ден)\s*\d+\s*[:\-–—.·]\s*/i, '').slice(0, 90), area: String(d.area || '').slice(0, 90), notes: '',

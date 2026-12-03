@@ -171,7 +171,7 @@ Day structure (stops in time order):
 - Restaurants, cafés and shops must be long-established, well-known places you are confident still exist; prefer ones with an English Wikipedia article or a strong reputation.
 ${party ? '- ' + party + '\n' : ''}Return only JSON that matches the schema.`;
   const user = [
-    `Destination: ${p.dest.searchName && p.dest.searchName !== p.dest.name ? `${p.dest.searchName} (${p.dest.name})` : p.dest.name}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)})`,
+    `Destination: ${p.dest.searchName && p.dest.searchName !== p.dest.name ? `${p.dest.searchName} (${p.dest.name})` : p.dest.name}${p.dest.admin ? ', ' + p.dest.admin : ''}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)}). Plan only around these coordinates, even if the name is also the name of a country or a better-known city elsewhere.`,
     `Days: ${p.days}${p.startDate ? `, starting ${p.startDate}` : ''}`,
     `Who: ${p.travellers} traveller(s)${p.party ? ` — ${p.party}` : ''}`,
     `Pace: ${p.pace}`,
