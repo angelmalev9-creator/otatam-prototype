@@ -74,6 +74,22 @@ module.exports = async function handler(req, res) {
       ]);
       return send(res, 200, { region: process.env.VERCEL_REGION, out });
     }
+    if (type === 'xgen' && process.env.VERCEL_ENV !== 'production') {
+      const ai = require('./_lib/ai');
+      const lang = q(req, 'lang') || 'bg';
+      const sug = await geo.citySuggest(q(req, 'dest') || 'Lisbon', lang).catch(e => ({ err: e.message }));
+      const g = await geo.geocode(q(req, 'dest') || 'Lisbon', lang).catch(e => ({ err: e.message }));
+      if (q(req, 'only') === 'geo') return send(res, 200, { sug: Array.isArray(sug) ? sug.slice(0, 5) : sug, g });
+      const dest = g;
+      const params = { dest, days: 3, startDate: '2026-12-20', travellers: 2, party: 'couple', pace: 'balanced', style: 'value', interests: ['culture', 'food'], notes: '', lang };
+      const { system, user } = ai.planPrompt(params);
+      const t0 = Date.now();
+      const plan = await ai.chatJSON(req, { system, user, schema: ai.planSchema, name: 'itinerary', maxTokens: 12000 });
+      const flat = [];
+      plan.days.forEach((d, di) => (d.stops || []).forEach(s => flat.push({ ...s, _d: di })));
+      const ver = await geo.verifyStops(flat, dest, { maxKm: 70 });
+      return send(res, 200, { ms: Date.now() - t0, dest: { name: dest.name, lat: dest.lat, lon: dest.lon, country: dest.country }, stops: flat.map((s, i) => ({ n: s.name, wiki: s.wiki, q: s.q, lat: s.lat, lon: s.lon, kind: s.kind, slot: s.slot, ok: ver[i] ? ver[i].verified : null })) });
+    }
     if (type === 'city') {
       const term = String(q(req, 'q') || '').trim().slice(0, 60);
       if (term.length < 2) return send(res, 200, { results: [] });
