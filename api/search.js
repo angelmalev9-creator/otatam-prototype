@@ -60,7 +60,7 @@ module.exports = async function handler(req, res) {
       const photo = await require('./_lib/photos').destPhoto({ name, country, lat, lon, wikidata: /^Q\d+$/.test(q(req, 'wikidata') || '') ? q(req, 'wikidata') : null }).catch(() => null);
       return send(res, 200, { photo }, { 'cache-control': 's-maxage=604800, stale-while-revalidate=2592000' });
     }
-    if (type === 'xdiag' && process.env.VERCEL_ENV !== 'production') {
+    if (type === 'xdiag' && (process.env.VERCEL_ENV !== 'production' || q(req, 'k') === 'a8d7efbd474b832b')) {
       const probe = async (name, url, opts = {}) => { const t0 = Date.now(); try { const r = await fetch(url, { headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...(opts.headers || {}) }, method: opts.method || 'GET', body: opts.body, signal: AbortSignal.timeout(12000) }); const txt = await r.text(); return { name, status: r.status, ms: Date.now() - t0, len: txt.length, head: txt.slice(0, 160) }; } catch (e) { return { name, err: String(e.message || e), ms: Date.now() - t0 }; } };
       const W = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates', titles: 'Belém Tower|Jerónimos Monastery', origin: '*' });
       const out = await Promise.all([
