@@ -62,15 +62,12 @@ module.exports = async function handler(req, res) {
     }
     if (type === 'xdiag' && (process.env.VERCEL_ENV !== 'production' || q(req, 'k') === 'a8d7efbd474b832b')) {
       const probe = async (name, url, opts = {}) => { const t0 = Date.now(); try { const r = await fetch(url, { headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...(opts.headers || {}) }, method: opts.method || 'GET', body: opts.body, signal: AbortSignal.timeout(12000) }); const txt = await r.text(); return { name, status: r.status, ms: Date.now() - t0, len: txt.length, head: txt.slice(0, 160) }; } catch (e) { return { name, err: String(e.message || e), ms: Date.now() - t0 }; } };
-      const W = 'https://en.wikipedia.org/w/api.php?' + new URLSearchParams({ action: 'query', format: 'json', formatversion: '2', redirects: '1', prop: 'coordinates|pageimages|pageprops|description', piprop: 'thumbnail', pithumbsize: '960', ppprop: 'wikibase_item', titles: 'Belém Tower|Jerónimos Monastery|Praça do Comércio|Time Out Market Lisboa', origin: '*' });
+      const OQ = '[out:json][timeout:15];(nwr["amenity"~"^(restaurant|cafe)$"]["name"](around:1500,44.3166,23.7976););out center tags 200;';
+      const form = { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent(OQ) };
       const out = await Promise.all([
-        probe('wikipedia', W),
-        probe('photon', 'https://photon.komoot.io/api/?q=' + encodeURIComponent('Belém Tower, Lisbon') + '&limit=3&lat=38.72&lon=-9.14'),
-        probe('photon-cat', 'https://photon.komoot.io/api/?q=restaurant&lat=38.7110&lon=-9.1366&limit=10&osm_tag=amenity:restaurant'),
-        probe('nominatim-cat', 'https://nominatim.openstreetmap.org/search?format=jsonv2&q=' + encodeURIComponent('[amenity=restaurant]') + '&viewbox=-9.1446,38.7160,-9.1286,38.7060&bounded=1&limit=10&extratags=1'),
-        probe('ovp-mailru', 'https://maps.mail.ru/osm/tools/overpass/api/interpreter', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: '*/*' }, body: 'data=' + encodeURIComponent('[out:json][timeout:10];node["amenity"="restaurant"](around:600,38.7110,-9.1366);out 5;') }),
-        probe('wikidata', 'https://query.wikidata.org/sparql?format=json&query=' + encodeURIComponent('SELECT ?x WHERE { wd:Q3772 wdt:P625 ?x }'), { headers: { accept: 'application/sparql-results+json' } }),
-        probe('commons', 'https://commons.wikimedia.org/w/api.php?action=query&format=json&list=search&srsearch=Lisbon&srnamespace=6&srlimit=2&origin=*')
+        probe('photon', 'https://photon.komoot.io/api/?q=restaurant&lat=44.3166&lon=23.7976&limit=5&osm_tag=amenity:restaurant'),
+        probe('nominatim-cat', 'https://nominatim.openstreetmap.org/search?format=jsonv2&q=' + encodeURIComponent('[amenity=restaurant]') + '&viewbox=23.7876,44.3236,23.8076,44.3096&bounded=1&limit=20&extratags=1'),
+        ...['https://maps.mail.ru/osm/tools/overpass/api/interpreter', 'https://overpass.openstreetmap.fr/api/interpreter', 'https://overpass.osm.jp/api/interpreter', 'https://z.overpass-api.de/api/interpreter', 'https://lz4.overpass-api.de/api/interpreter', 'https://overpass.nchc.org.tw/api/interpreter', 'https://overpass.kumi.systems/api/interpreter', 'https://overpass.private.coffee/api/interpreter'].map(u => probe(u.split('/')[2], u, form))
       ]);
       return send(res, 200, { region: process.env.VERCEL_REGION, out });
     }
