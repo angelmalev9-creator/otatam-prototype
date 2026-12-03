@@ -7,7 +7,8 @@
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
   let map = null, layer = null, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
   // Vector map state: GL is null until we know whether this browser gets the branded map.
-  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '';
+  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0;
+  const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const okLL = s => s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
   const mapResize = () => { if (map) { if (map.invalidateSize) map.invalidateSize(); else map.resize(); } };
   let saveTimer = null, saveState = 'saved', pendingSave = false;
@@ -90,7 +91,7 @@
     if (pendingSave) flushSave();
     stopGps();
     if (map) { map.remove(); map = null; layer = null; markers.clear(); }
-    glReady = false; glPop = null;
+    glReady = false; glPop = null; cancelAnimationFrame(glAnim);
     aiOpen = false; root = null;
   };
 
@@ -914,25 +915,58 @@
       glLang = OT.lang; glReady = false; glPop = null;
       const m = map = OT.vmap(el, { center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 });
       m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
+      m.addControl(mapButtons(), 'bottom-left');
       m.on('load', () => { if (map !== m) return; glLayers(m); glReady = true; glUpdate(false); });
       return;
     }
     if (glReady) glUpdate(true);
   }
+  // 3D and day/night buttons, in the same group style as zoom.
+  function mapButtons() {
+    let box = null;
+    return {
+      onAdd() {
+        const p = OT.mapPrefs(), night = p.theme !== 'day';
+        box = document.createElement('div');
+        box.className = 'maplibregl-ctrl maplibregl-ctrl-group ot-map-btns';
+        box.innerHTML = `<button type="button" data-mp="d3" aria-pressed="${!!p.d3}" title="${esc(t('3D view'))}" aria-label="${esc(t('3D view'))}"><b>3D</b></button><button type="button" data-mp="theme" title="${esc(night ? t('Day map') : t('Night map'))}" aria-label="${esc(night ? t('Day map') : t('Night map'))}">${I(night ? 'sun' : 'moon')}</button>`;
+        box.querySelector('[data-mp="d3"]').onclick = e => {
+          const d3 = !OT.mapPrefs().d3;
+          OT.setMapPrefs({ d3 }); e.currentTarget.setAttribute('aria-pressed', String(d3));
+          if (map && glReady) { map.setLayoutProperty('building-3d', 'visibility', d3 ? 'visible' : 'none'); fitMap(true); }
+        };
+        box.querySelector('[data-mp="theme"]').onclick = () => {
+          OT.setMapPrefs({ theme: OT.mapPrefs().theme === 'day' ? 'night' : 'day' });
+          if (map) { map.remove(); map = null; glReady = false; }
+          drawMap();
+        };
+        return box;
+      },
+      onRemove() { if (box) box.remove(); box = null; }
+    };
+  }
   function glLayers(m) {
-    const none = { type: 'FeatureCollection', features: [] }, round = { 'line-cap': 'round', 'line-join': 'round' };
+    const night = m.otTheme !== 'day', none = { type: 'FeatureCollection', features: [] }, round = { 'line-cap': 'round', 'line-join': 'round' };
     m.addSource('ot-route', { type: 'geojson', data: none });
     m.addSource('ot-stops', { type: 'geojson', data: none });
-    m.addLayer({ id: 'route-shadow', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': 'rgba(23,63,51,.28)', 'line-width': 16, 'line-blur': 7, 'line-translate': [0, 3] } });
-    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': '#fff', 'line-width': 12 } });
+    // Day: a soft drop shadow. Night: the route glows in its day colour.
+    m.addLayer({ id: 'route-shadow', type: 'line', source: 'ot-route', layout: round, paint: night
+      ? { 'line-color': ['get', 'c'], 'line-width': 22, 'line-blur': 12, 'line-opacity': .55 }
+      : { 'line-color': 'rgba(23,63,51,.28)', 'line-width': 16, 'line-blur': 7, 'line-translate': [0, 3] } });
+    m.addLayer({ id: 'route-casing', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': night ? '#0d1f18' : '#fff', 'line-width': 12 } });
     m.addLayer({ id: 'route-line', type: 'line', source: 'ot-route', layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': 7 } });
-    m.addLayer({ id: 'route-arrows', type: 'symbol', source: 'ot-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'ot-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, .6, 17, .8], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false } });
-    m.addLayer({ id: 'stop-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 23, 'circle-color': ['get', 'c'], 'circle-opacity': .28 } });
-    m.addLayer({ id: 'stop-shadow', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 15, 'circle-color': 'rgba(23,63,51,.45)', 'circle-blur': .8, 'circle-translate': [0, 3] } });
+    // Moving dashes show the direction of travel; with reduced motion, still arrows do.
+    m.addLayer({ id: 'route-flow', type: 'line', source: 'ot-route', layout: { 'line-join': 'round', visibility: 'none' }, paint: { 'line-color': 'rgba(255,255,255,.9)', 'line-width': 2.6, 'line-dasharray': FLOW[0] } });
+    m.addLayer({ id: 'route-arrows', type: 'symbol', source: 'ot-route', layout: { 'symbol-placement': 'line', 'symbol-spacing': 70, 'icon-image': 'ot-arrow', 'icon-size': ['interpolate', ['linear'], ['zoom'], 12, .6, 17, .8], 'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-rotation-alignment': 'map', 'icon-keep-upright': false, visibility: 'none' } });
+    m.addLayer({ id: 'stop-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 23, 'circle-color': ['get', 'c'], 'circle-opacity': .3 } });
+    m.addLayer({ id: 'stop-shadow', type: 'circle', source: 'ot-stops', paint: night
+      ? { 'circle-radius': 17, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .6 }
+      : { 'circle-radius': 15, 'circle-color': 'rgba(23,63,51,.45)', 'circle-blur': .8, 'circle-translate': [0, 3] } });
     m.addLayer({ id: 'stop-dot', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 14, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } });
     m.addLayer({ id: 'stop-num', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 13, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#fff' } });
     m.addLayer({ id: 'stop-hit', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 22, 'circle-color': '#000', 'circle-opacity': 0 } });
-    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.9, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': '#1d3a31' } });
+    m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 1.9, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
+    if (OT.mapPrefs().d3) m.setLayoutProperty('building-3d', 'visibility', 'visible');
     const open = e => {
       const p = e.features && e.features[0] && e.features[0].properties;
       if (!p) return;
@@ -951,6 +985,25 @@
       m.on('mouseleave', id, () => { m.getCanvas().style.cursor = ''; });
     });
   }
+  // Dash steps that make the white dashes travel along the route (one step about every 60 ms).
+  const FLOW = [[0, 4, 3], [0.5, 4, 2.5], [1, 4, 2], [1.5, 4, 1.5], [2, 4, 1], [2.5, 4, 0.5], [3, 4, 0], [0, 0.5, 3, 3.5], [0, 1, 3, 3], [0, 1.5, 3, 2.5], [0, 2, 3, 2], [0, 2.5, 3, 1.5], [0, 3, 3, 1], [0, 3.5, 3, 0.5]];
+  function glAnimate() {
+    cancelAnimationFrame(glAnim); glAnim = 0;
+    const m = map;
+    if (!GL || !m || !glReady || calm()) return;
+    const one = mapFilter !== 'all', r = one ? 14 : 11;
+    if (!one && !glHl) return;
+    let step = 0, last = 0;
+    const tick = now => {
+      if (map !== m || !glReady) return;
+      glAnim = requestAnimationFrame(tick);
+      if (now - last < 60 || document.hidden || !m.getContainer().clientWidth) return;
+      last = now;
+      if (one) { step = (step + 1) % FLOW.length; m.setPaintProperty('route-flow', 'line-dasharray', FLOW[step]); }
+      if (glHl) { const k = (now % 1600) / 1600; m.setPaintProperty('stop-hl', 'circle-radius', r + 4 + 14 * k); m.setPaintProperty('stop-hl', 'circle-opacity', .5 * (1 - k)); }
+    };
+    glAnim = requestAnimationFrame(tick);
+  }
   function glUpdate(animate) {
     const m = map, one = mapFilter !== 'all', lines = [], pts = [];
     T.days.forEach((d, di) => {
@@ -961,23 +1014,26 @@
     });
     m.getSource('ot-route').setData({ type: 'FeatureCollection', features: lines });
     m.getSource('ot-stops').setData({ type: 'FeatureCollection', features: pts });
-    // One day: a bold route with direction arrows, like a sat-nav. All days: lighter dotted lines.
-    const r = one ? 14 : 11;
-    m.setLayoutProperty('route-shadow', 'visibility', one ? 'visible' : 'none');
-    m.setLayoutProperty('route-arrows', 'visibility', one ? 'visible' : 'none');
+    // One day: a bold route like a sat-nav, with travelling dashes. All days: lighter dotted lines.
+    const r = one ? 14 : 11, vis = v => (v ? 'visible' : 'none');
+    m.setLayoutProperty('route-shadow', 'visibility', vis(one));
+    m.setLayoutProperty('route-flow', 'visibility', vis(one && !calm()));
+    m.setLayoutProperty('route-arrows', 'visibility', vis(one && calm()));
     m.setPaintProperty('route-casing', 'line-width', one ? 12 : 7);
     m.setPaintProperty('route-line', 'line-width', one ? 7 : 3.5);
     m.setPaintProperty('route-line', 'line-opacity', one ? 1 : .85);
     m.setPaintProperty('route-line', 'line-dasharray', one ? null : [.01, 2.2]);
     m.setPaintProperty('stop-dot', 'circle-radius', r);
     m.setPaintProperty('stop-dot', 'circle-stroke-width', one ? 3 : 2.5);
-    m.setPaintProperty('stop-shadow', 'circle-radius', r + 1);
+    m.setPaintProperty('stop-shadow', 'circle-radius', r + (m.otTheme !== 'day' ? 3 : 1));
     m.setPaintProperty('stop-hl', 'circle-radius', r + 9);
+    m.setPaintProperty('stop-hl', 'circle-opacity', .3);
     m.setLayoutProperty('stop-num', 'text-size', one ? 13 : 11);
     m.setLayerZoomRange('stop-label', one ? 0 : 14.5, 24);
     m.setFilter('stop-hl', ['==', ['get', 'id'], glHl || '']);
     if (glPop) { glPop.remove(); glPop = null; }
     fitMap(animate);
+    glAnimate();
   }
   function stopBounds() {
     let w = 180, so = 90, e = -180, n = -90, any = false;
@@ -995,8 +1051,12 @@
       if (w < 60 || h < 60) return;
       const b = stopBounds();
       if (!b) { map.jumpTo({ center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 }); return; }
-      const p = Math.round(Math.min(56, w / 6, h / 6));
-      map.fitBounds(b, { padding: { top: Math.round(Math.min(p + 44, h / 3)), bottom: p, left: p, right: p }, maxZoom: 16, duration: animate ? 800 : 0 });
+      const p = Math.round(Math.min(56, w / 6, h / 6)), d3 = !!OT.mapPrefs().d3;
+      // Fit flat, then tilt for 3D (a little further out so the far end of the day stays in view).
+      const cam = map.cameraForBounds(b, { padding: { top: Math.round(Math.min(p + 44, h / 3)), bottom: p, left: p, right: p }, maxZoom: 16 });
+      if (!cam) { map.jumpTo({ center: [(b[0][0] + b[1][0]) / 2, (b[0][1] + b[1][1]) / 2], pitch: d3 ? 55 : 0 }); return; }
+      const to = { center: cam.center, zoom: Math.min(16, cam.zoom - (d3 ? .45 : 0)), pitch: d3 ? 55 : 0, bearing: 0 };
+      if (animate) map.easeTo(Object.assign(to, { duration: 900 })); else map.jumpTo(to);
       return;
     }
     const pts = [];
@@ -1028,6 +1088,7 @@
       glHl = id;
       if (map && glReady) {
         map.setFilter('stop-hl', ['==', ['get', 'id'], id]);
+        glAnimate();
         if (pan && !switched && f0 && okLL(f0.s)) map.easeTo({ center: [Number(f0.s.lon), Number(f0.s.lat)], duration: 500 });
       }
       return;
@@ -1232,8 +1293,10 @@
     if (!box.isConnected) return null;
     const ll = [Number(s.lon), Number(s.lat)];
     if (lib) {
-      const pm = OT.vmap(box, { center: ll, zoom: 15.6, scrollZoom: false });
+      // A tilted "arrival" view with 3D buildings around the place.
+      const pm = OT.vmap(box, { center: ll, zoom: 16.2, pitch: 50, scrollZoom: false });
       pm.addControl(new lib.NavigationControl({ showCompass: false }), 'top-right');
+      pm.on('load', () => pm.setLayoutProperty('building-3d', 'visibility', 'visible'));
       const el = document.createElement('div');
       el.innerHTML = `<div class="map-pin big" style="--c:var(--brand)">${I(kind)}</div>`;
       new lib.Marker({ element: el }).setLngLat(ll).addTo(pm);
