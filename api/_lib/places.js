@@ -24,7 +24,6 @@ const OSM_TYPE = { N: 'node', W: 'way', R: 'relation' };
 
 // Nominatim category tags used when Photon is unavailable (one tag per request, one request per second).
 const NOMI = { restaurant: ['amenity=restaurant'], cafe: ['amenity=cafe'], pastry: ['shop=pastry'], souvenir: ['shop=gift', 'shop=souvenir'], market: ['amenity=marketplace'], viewpoint: ['tourism=viewpoint'], bar: ['amenity=bar'] };
-const ALIAS = { mercado: 'market', markt: 'market', mirador: 'viewpoint', miradouro: 'viewpoint', belvedere: 'viewpoint' };
 const CUISINE = s => String(s || '').split(';').map(x => x.trim().replace(/_/g, ' ')).filter(Boolean).slice(0, 3).join(', ');
 
 function boxAround(c, r) {
@@ -50,67 +49,93 @@ async function photonCat(cat, c, { limit = 30, box } = {}) {
   }).filter(keep);
 }
 
-async function nominatimCat(cat, box, limit = 40) {
-  const def = CATS[cat], tags = NOMI[ALIAS[cat] || cat] || [];
+async function nominatimTag(tag, box, limit = 40) {
+  const d = await getJSON('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: `[${tag}]`, format: 'jsonv2', viewbox: [box.w, box.n, box.e, box.s].map(v => v.toFixed(5)).join(','), bounded: '1', limit: String(limit), extratags: '1', addressdetails: '1' }), { timeout: 7000 });
   const out = [];
-  for (const tag of tags) {
-    const d = await getJSON('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: `[${tag}]`, format: 'jsonv2', viewbox: [box.w, box.n, box.e, box.s].map(v => v.toFixed(5)).join(','), bounded: '1', limit: String(limit), extratags: '1', addressdetails: '1' }), { timeout: 7000 });
-    for (const x of Array.isArray(d) ? d : []) {
-      const lat = Number(x.lat), lon = Number(x.lon), t = x.extratags || {}, a = x.address || {};
-      if (!x.name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
-      const web = t.website || t['contact:website'];
-      out.push({
-        name: String(x.name).slice(0, 120), lat, lon, kind: def.kind, cat,
-        address: [a.road || a.pedestrian, a.house_number].filter(Boolean).join(' ') || null,
-        osm: x.osm_type && x.osm_id ? `${x.osm_type}/${x.osm_id}` : null,
-        ...(t.opening_hours ? { hours: String(t.opening_hours).slice(0, 160) } : {}),
-        ...(t.cuisine ? { cuisine: CUISINE(t.cuisine).slice(0, 80) } : {}),
-        ...(web && /^https?:\/\//i.test(web) ? { website: String(web).slice(0, 300) } : {}),
-        ...(t.phone || t['contact:phone'] ? { phone: String(t.phone || t['contact:phone']).split(';')[0].slice(0, 40) } : {})
-      });
-    }
+  for (const x of Array.isArray(d) ? d : []) {
+    const lat = Number(x.lat), lon = Number(x.lon), t = x.extratags || {}, a = x.address || {};
+    if (!x.name || !Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+    const web = t.website || t['contact:website'];
+    out.push({
+      name: String(x.name).slice(0, 120), lat, lon,
+      address: [a.road || a.pedestrian, a.house_number].filter(Boolean).join(' ') || null,
+      osm: x.osm_type && x.osm_id ? `${x.osm_type}/${x.osm_id}` : null,
+      ...(t.opening_hours ? { hours: String(t.opening_hours).slice(0, 160) } : {}),
+      ...(t.cuisine ? { cuisine: CUISINE(t.cuisine).slice(0, 80) } : {}),
+      ...(web && /^https?:\/\//i.test(web) ? { website: String(web).slice(0, 300) } : {}),
+      ...(t.phone || t['contact:phone'] ? { phone: String(t.phone || t['contact:phone']).split(';')[0].slice(0, 40) } : {}),
+      ...(t.wikidata ? { wikidata: t.wikidata } : {})
+    });
   }
   return out.filter(keep);
 }
-
-/** Every place of one category in an area: Photon first, Nominatim when Photon fails or finds almost nothing. */
-async function catIn(cat, c, r) {
-  const box = boxAround(c, r);
-  let list = [];
-  try { list = await photonCat(cat, c, { box }); } catch (e) { console.error('[places] photon', cat, e.message, e.detail || ''); }
-  if (list.length < 3 && NOMI[cat]) { // aliases (mercado, mirador…) share their main category's fallback
-    try { list = list.concat(await nominatimCat(cat, box)); } catch (e) { console.error('[places] nominatim', cat, e.message, e.detail || ''); }
-  }
-  return list;
+async function nominatimCat(cat, box) {
+  const def = CATS[cat], out = [];
+  for (const tag of NOMI[cat] || []) (await nominatimTag(tag, box)).forEach(x => out.push({ ...x, kind: def.kind, cat }));
+  return out;
 }
 
+/** Every place of one category in an area: Photon and OpenStreetMap's own category search (Nominatim). */
+async function catIn(cat, c, r, { photonOnly = false } = {}) {
+  const box = boxAround(c, r);
+  const [ph, no] = await Promise.all([
+    photonCat(cat, c, { box }).catch(e => { console.error('[places] photon', cat, e.message, e.detail || ''); return []; }),
+    photonOnly || !NOMI[cat] ? [] : nominatimCat(cat, box).catch(e => { console.error('[places] nominatim', cat, e.message, e.detail || ''); return []; })
+  ]);
+  return no.concat(ph); // Nominatim first: it carries hours, cuisine and website
+}
+
+// Lists for a destination are fetched once, while the planner is still thinking, and kept for a few hours.
+const PRE = new Map();
+const PRE_CATS = ['restaurant', 'cafe', 'pastry', 'souvenir', 'market', 'mercado', 'markt', 'viewpoint', 'mirador', 'miradouro', 'belvedere', 'bar'];
+function prefetch(c, r = 3.5) {
+  const key = `${c.lat.toFixed(2)},${c.lon.toFixed(2)},${r}`;
+  const hit = PRE.get(key);
+  if (hit && Date.now() - hit.at < 6 * 3600e3) return hit.p;
+  const lists = {};
+  const p = Promise.all(PRE_CATS.map(cat => catIn(cat, c, r).then(l => { lists[cat] = l; }))).then(() => ({ c, r, lists }));
+  PRE.set(key, { at: Date.now(), p });
+  if (PRE.size > 200) PRE.delete(PRE.keys().next().value);
+  p.then(x => { if (!Object.values(x.lists).some(l => l.length)) PRE.delete(key); }).catch(() => PRE.delete(key));
+  return p;
+}
+
+const plain = n => String(n || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9\u0400-\u04ff]+/g, '');
+// Signals that a place is established and well kept on the map: its own Wikidata entry, a website, hours, cuisine.
+const quality = p => (p.wikidata ? 2 : 0) + (p.website ? 1 : 0) + (p.hours ? 1 : 0) + (p.cuisine ? 0.5 : 0);
+
 /**
- * Real places for many needs at once. Needs that sit close together share one search per category, so a
- * whole city trip costs a handful of requests. Each need gets the closest place not used yet.
+ * Real places for many needs at once. Needs close to each other share one search per category (or the
+ * destination's prefetched lists); each need gets a close, well-documented place that is not used yet.
  * needs: [{ cats, c, maxKm }] → array of places (or null) in the same order.
  */
-async function forNeeds(needs, { used = new Set() } = {}) {
+async function forNeeds(needs, { used = new Set(), pre = null } = {}) {
+  const base = pre ? await pre.catch(() => null) : null;
   const areas = [];
   for (const n of needs) {
+    if (base && km(base.c.lat, base.c.lon, n.c.lat, n.c.lon) <= base.r * 0.6) { n.area = base; continue; }
     let a = areas.find(x => km(x.c.lat, x.c.lon, n.c.lat, n.c.lon) <= 3);
     if (!a) { a = { c: n.c, pts: [], cats: new Set() }; areas.push(a); }
     a.pts.push(n.c); n.cats.forEach(k => a.cats.add(k)); n.area = a;
   }
-  const jobs = [];
-  for (const a of areas) {
+  await Promise.all(areas.map(async a => {
     const c = { lat: a.pts.reduce((s, p) => s + p.lat, 0) / a.pts.length, lon: a.pts.reduce((s, p) => s + p.lon, 0) / a.pts.length };
-    const r = Math.min(6, 2.6 + Math.max(0, ...a.pts.map(p => km(c.lat, c.lon, p.lat, p.lon))));
+    const r = Math.min(5, 2.2 + Math.max(0, ...a.pts.map(p => km(c.lat, c.lon, p.lat, p.lon))));
     a.lists = {};
-    for (const cat of a.cats) jobs.push(catIn(cat, c, r).then(l => { a.lists[cat] = l; }));
-  }
-  await Promise.all(jobs);
-  const taken = new Set([...used].map(x => String(x).toLowerCase()));
+    await Promise.all([...a.cats].map(cat => catIn(cat, c, r).then(l => { a.lists[cat] = l; })));
+  }));
+  const taken = [...used].map(x => String(x));
+  const names = new Set(taken.map(plain)), ids = new Set(taken.filter(x => /^(node|way|relation)\//.test(x)));
+  const picked = [];
   return needs.map(n => {
-    const pool = n.cats.flatMap(cat => n.area.lists[cat] || []).filter(p => !taken.has(p.name.toLowerCase()) && !(p.osm && taken.has(p.osm)));
-    const best = pool.map(p => ({ p, d: km(n.c.lat, n.c.lon, p.lat, p.lon) })).filter(x => x.d <= (n.maxKm || 1.6)).sort((x, y) => x.d - y.d)[0];
+    const lim = n.maxKm || 1.6;
+    const pool = n.cats.flatMap(cat => (n.area.lists && n.area.lists[cat]) || [])
+      .filter(p => !names.has(plain(p.name)) && !(p.osm && ids.has(p.osm)) && !picked.some(o => km(o.lat, o.lon, p.lat, p.lon) < 0.04))
+      .map(p => ({ p, d: km(n.c.lat, n.c.lon, p.lat, p.lon) })).filter(x => x.d <= lim);
+    // Close matters most; a better-documented place may be a little further away.
+    const best = pool.sort((x, y) => (x.d - quality(x.p) * 0.25) - (y.d - quality(y.p) * 0.25))[0];
     if (!best) return null;
-    taken.add(best.p.name.toLowerCase());
-    if (best.p.osm) taken.add(best.p.osm);
+    names.add(plain(best.p.name)); if (best.p.osm) ids.add(best.p.osm); picked.push(best.p);
     return best.p;
   });
 }
@@ -144,4 +169,4 @@ async function details(stops) {
   }
 }
 
-module.exports = { nearby, forNeeds, details, CHAINS };
+module.exports = { nearby, forNeeds, prefetch, details, CHAINS };

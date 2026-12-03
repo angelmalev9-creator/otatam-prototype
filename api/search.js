@@ -77,13 +77,14 @@ module.exports = async function handler(req, res) {
       const t0 = Date.now();
       const near = (dx, dy) => ({ lat: c.lat + dy, lon: c.lon + dx });
       const needs = [['restaurant'], ['restaurant'], ['cafe', 'pastry'], ['souvenir', 'market', 'mercado', 'markt'], ['viewpoint', 'mirador', 'miradouro', 'belvedere'], ['bar'], ['restaurant'], ['restaurant']].map((cats, i) => ({ cats, c: near((i % 3) * 0.004, (i % 2) * 0.003), maxKm: 2.5 }));
-      const picks = await P.forNeeds(needs);
+      const pre = P.prefetch(c, 3); await pre; const t05 = Date.now();
+      const picks = await P.forNeeds(needs, { pre });
       const r = picks.map((p, i) => needs[i].cats[0] + ': ' + (p ? `${p.name} | ${p.osm} | ${p.hours || ''} | ${p.cuisine || ''}` : '—'));
       const t1 = Date.now();
       const nom = {};
       for (const tag of ['shop=gift', 'shop=souvenir', 'amenity=marketplace', 'tourism=viewpoint']) { try { const d = await require('./_lib/http').getJSON('https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ q: `[${tag}]`, format: 'jsonv2', viewbox: [c.lon - 0.04, c.lat + 0.03, c.lon + 0.04, c.lat - 0.03].join(','), bounded: '1', limit: '10' })); nom[tag] = d.map(x => x.name).filter(Boolean).slice(0, 5); } catch (e) { nom[tag] = 'ERR ' + e.message; } }
       const raw = '';
-      return send(res, 200, { ms: t1 - t0, r, nom, nomMs: Date.now() - t1 });
+      return send(res, 200, { ms: t1 - t0, preMs: t05 - t0, r, nom, nomMs: Date.now() - t1 });
     }
     if (type === 'xgen' && process.env.VERCEL_ENV !== 'production') {
       const ai = require('./_lib/ai');

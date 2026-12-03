@@ -64,7 +64,7 @@ const FILL = {
   evening: { cats: ['bar'], maxKm: 1.5, slot: 'evening', minutes: 75, en: d => `Bar ${d} from dinner for a drink to end the day.`, bg: d => `Бар на ${d} от вечерята — за едно питие в края на деня.` }
 };
 
-async function completeDays(days, dest, { party, pace, lang, wantShops }) {
+async function completeDays(days, dest, { party, pace, lang, wantShops, pre }) {
   const places = require('./_lib/places');
   const used = new Set(days.flatMap(d => d.stops.flatMap(s => [s.name.toLowerCase(), s.osm].filter(Boolean))));
   let shops = days.reduce((n, d) => n + d.stops.filter(s => s.role === 'shopping').length, 0);
@@ -87,7 +87,7 @@ async function completeDays(days, dest, { party, pace, lang, wantShops }) {
   });
   if (!needs.length) return;
   // Needs close to each other share one search per category; each gets the closest place not used yet.
-  const picks = await places.forNeeds(needs, { used });
+  const picks = await places.forNeeds(needs, { used, pre });
   console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role.slice(0, 2) + (picks[k] ? '+' : '-'))));
   needs.forEach((n, k) => {
     const f = FILL[n.role], p = picks[k];
@@ -167,6 +167,9 @@ async function generate(req, res, user) {
   const per = PACE[pace];
   const t0 = Date.now();
   const weatherP = geo.weather(dest.lat, dest.lon, startDate, wantDays).catch(() => ({ mode: 'none', daily: [] }));
+  // Restaurants, cafés, shops and viewpoints around the centre load while the planner works.
+  const preP = dest.wide ? null : require('./_lib/places').prefetch({ lat: dest.lat, lon: dest.lon }, dest.population && dest.population > 1500000 ? 4 : 3);
+  if (preP) preP.catch(() => {});
   const coverP = Promise.race([require('./_lib/photos').destPhoto({ name: dest.searchName || dest.name, country: dest.country, lat: dest.lat, lon: dest.lon, wide: !!dest.wide }).catch(() => null), new Promise(r => setTimeout(() => r(null), 12000))]);
 
   let plan = null, aiError = null;
@@ -235,7 +238,7 @@ async function generate(req, res, user) {
   dedupe(days);
   days = days.filter(d => d.stops.length);
   if (days.length) {
-    try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)) }), new Promise(r => setTimeout(r, 15000))]); }
+    try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP }), new Promise(r => setTimeout(r, 15000))]); }
     catch (e) { console.error('[ai.generate] complete failed:', e.message); }
     console.log('[ai.generate] roles', JSON.stringify(days.map(d => d.stops.map(s => s.role[0] + (s.filled ? '*' : '')).join(''))));
     await geo.enrichImages(days.flatMap(d => d.stops));
