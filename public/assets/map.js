@@ -39,16 +39,20 @@
   };
 
   /* ---------- the OTATAM style ---------- */
+  // Day: a sunny, saturated look, like a clear satellite view painted cleanly. Light blue water, rich greens,
+  // warm sand and land, white streets, golden highways, and a blue sky when the map is tilted.
   const DAY = {
-    land: '#eef3ec', urban: '#e7eee5', industrial: '#e8eae2', retail: '#ecefe5',
-    park: '#cfe8c5', wood: '#c6e2bb', grass: '#d6ecca', farm: '#e8f0e0', wet: '#d4e9de', sand: '#f3ecd4', ice: '#f4f8f8', rock: '#e5e9e3',
-    cemetery: '#d8e7d2', school: '#f0ebdc', hospital: '#f2e5e3', pitch: '#cbe6c2',
-    water: '#a6d6e2', waterText: '#3b7b8b', waterHalo: 'rgba(255,255,255,.7)',
-    building: '#e1e8df', buildingLine: '#d2dbd0', building3d: '#e4ebe2', aeroway: '#e3e9e2', runway: '#d4ddd4', area: '#f8faf6',
-    road: '#ffffff', major: '#ffffff', roadCase: '#d8e0d6', majorCase: '#c6d1c5', tunnel: '#f3f6f1',
-    mw: '#dcf28d', mwCase: '#a7c35a', trunk: '#ecf8bb', trunkCase: '#bdd282',
-    path: '#b5c6b3', rail: '#bcc7be', ferry: '#6fa8ba', boundary: '#94a99d', state: '#bfcdc4',
-    text: '#1d3a31', text2: '#4b665b', text3: '#71877d', roadText: '#5a6e65', halo: 'rgba(255,255,255,.94)'
+    land: '#f3efe3', urban: '#ece6d8', industrial: '#e6e1d4', retail: '#efe4d3',
+    park: '#a6dc8a', wood: '#8bd07a', grass: '#bde8a2', farm: '#e2efc0', wet: '#b2e2cf', sand: '#f7e5b2', ice: '#ffffff', rock: '#e1dbcf',
+    cemetery: '#c3e3b0', school: '#f4e8cf', hospital: '#f8dfdc', pitch: '#a6dc8a',
+    water: '#86d0f5', waterText: '#16679a', waterHalo: 'rgba(255,255,255,.8)',
+    building: '#e7dfd1', buildingLine: '#d6ccba', building3d: '#f4efe6', aeroway: '#e9e4d8', runway: '#d5cfc1', area: '#fbf9f4',
+    road: '#ffffff', major: '#ffffff', roadCase: '#dbd4c5', majorCase: '#cbc2ae', tunnel: '#f6f3ec',
+    mw: '#ffd45c', mwCase: '#e0ad35', trunk: '#ffe596', trunkCase: '#e5c362',
+    path: '#c8bca7', rail: '#c2bbae', ferry: '#2f93d0', boundary: '#ad9fb7', state: '#cfc4b4',
+    text: '#1e2b25', text2: '#45534c', text3: '#6c7972', roadText: '#5b625d', halo: 'rgba(255,255,255,.95)',
+    sky: { 'sky-color': '#4fb3f5', 'horizon-color': '#d6efff', 'fog-color': '#eef7ff', 'sky-horizon-blend': .55, 'horizon-fog-blend': .6, 'fog-ground-blend': .35 },
+    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .85, 6, .55, 8, 0], 'raster-saturation': .35, 'raster-contrast': .05 }
   };
   const NIGHT = {
     land: '#11261e', urban: '#142b22', industrial: '#162a23', retail: '#172e25',
@@ -59,12 +63,15 @@
     road: '#28473a', major: '#3a6153', roadCase: '#0d1f18', majorCase: '#0b1a14', tunnel: '#1d362c',
     mw: '#c2e065', mwCase: '#3d5820', trunk: '#93b44e', trunkCase: '#33491d',
     path: '#3b5c4e', rail: '#36504a', ferry: '#3f8ea3', boundary: '#5c7c6e', state: '#3b584c',
-    text: '#e8f2ec', text2: '#bfd3c8', text3: '#8ca99b', roadText: '#a5bdb1', halo: 'rgba(13,31,24,.92)'
+    text: '#e8f2ec', text2: '#bfd3c8', text3: '#8ca99b', roadText: '#a5bdb1', halo: 'rgba(13,31,24,.92)',
+    sky: { 'sky-color': '#0a1c26', 'horizon-color': '#1d3d45', 'fog-color': '#11261e', 'sky-horizon-blend': .6, 'horizon-fog-blend': .7, 'fog-ground-blend': .4 },
+    relief: { 'raster-opacity': ['interpolate', ['linear'], ['zoom'], 0, .5, 6, .3, 8, 0], 'raster-saturation': -.4, 'raster-brightness-max': .35 }
   };
   OT.MAP_NIGHT = NIGHT; OT.MAP_DAY = DAY;
   // Viewer's map choices: theme (night/day) and 3D buildings. Kept on this device.
-  OT.mapPrefs = () => Object.assign({ theme: 'night', d3: false }, OT.LS.get('otatam_map', {}) || {});
-  OT.setMapPrefs = p => OT.LS.set('otatam_map', Object.assign(OT.mapPrefs(), p));
+  // (New key: everyone starts on the sunny day map; the old key had night saved by default.)
+  OT.mapPrefs = () => Object.assign({ theme: 'day', d3: false }, OT.LS.get('otatam_map2', {}) || {});
+  OT.setMapPrefs = p => OT.LS.set('otatam_map2', Object.assign(OT.mapPrefs(), p));
   const R = ['Noto Sans Regular'], B = ['Noto Sans Bold'], IT = ['Noto Sans Italic'];
   const Z = (pairs, base = 1.4) => ['interpolate', ['exponential', base], ['zoom'], ...pairs.flat()];
   const LIN = pairs => ['interpolate', ['linear'], ['zoom'], ...pairs.flat()];
@@ -108,8 +115,11 @@
       version: 8,
       name: 'OTATAM ' + (theme === 'day' ? 'Day' : 'Night'),
       transition: { duration: 0, delay: 0 },
+      sky: C.sky,
       glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
       sources: {
+        // Shaded relief for the far-out view (Natural Earth, from OpenFreeMap); it fades out before city zooms.
+        relief: { type: 'raster', tiles: ['https://tiles.openfreemap.org/natural_earth/ne2sr/{z}/{x}/{y}.png'], tileSize: 256, maxzoom: 6, attribution: 'Natural Earth' },
         openmaptiles: {
           type: 'vector', url: 'https://tiles.openfreemap.org/planet',
           attribution: '<a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> <a href="https://www.openmaptiles.org/" target="_blank" rel="noopener">© OpenMapTiles</a> Data from <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
@@ -117,6 +127,7 @@
       },
       layers: [
         { id: 'background', type: 'background', paint: { 'background-color': C.land } },
+        { id: 'relief', type: 'raster', source: 'relief', maxzoom: 8, paint: C.relief },
         omt('landcover', 'fill', 'landcover', { paint: { 'fill-color': ['match', CLS, 'wood', C.wood, 'grass', C.grass, 'wetland', C.wet, 'sand', C.sand, 'ice', C.ice, 'farmland', C.farm, 'rock', C.rock, C.grass], 'fill-opacity': LIN([[4, .55], [10, .8], [15, .9]]) } }),
         omt('landuse', 'fill', 'landuse', {
           filter: isCls(['residential', 'suburb', 'quarter', 'neighbourhood', 'commercial', 'retail', 'industrial', 'railway', 'garages', 'cemetery', 'hospital', 'school', 'university', 'college', 'kindergarten', 'stadium', 'pitch', 'playground', 'track', 'theme_park', 'zoo']),

@@ -171,7 +171,7 @@
 .pop-actions{display:flex;gap:6px;margin-top:8px}
 .pop-actions button,.pop-actions a{border:0;background:var(--brand-soft);border-radius:999px;padding:6px 11px;font-size:13px;font-weight:600;text-decoration:none;color:var(--brand)}
 /* Branded vector map (MapLibre) */
-.trip-map .map,.place-map{background:#eef3ec}
+.trip-map .map,.place-map{background:#f3efe3}
 .trip-map .map.map-night,.place-map.map-night{background:#11261e}
 .maplibregl-map .ot-map-btns button{display:grid;place-items:center;color:var(--ink-2)}
 .maplibregl-map .ot-map-btns button b{font:700 12px/1 var(--body);letter-spacing:.02em}
@@ -189,23 +189,6 @@
 .maplibregl-map .maplibregl-popup-close-button:hover{background:var(--brand-soft);color:var(--brand)}
 .map-pin.big{width:40px;height:40px;border-width:3px;box-shadow:0 6px 16px -3px rgba(29,58,49,.6)}
 .map-pin.big svg{width:19px;height:19px}
-/* Bump-style pins: the place's photo in a ring of the day's colour; they pop in one after another */
-.bp{width:46px;height:46px}
-.bp.sm{width:26px;height:26px}
-.bp.hl{z-index:5}
-.bp-pin{position:relative;width:100%;height:100%;border-radius:50%;border:3px solid #fff;background:var(--c);padding:0;cursor:pointer;display:grid;place-items:center;box-shadow:0 0 0 2px var(--c),0 8px 18px -6px rgba(0,0,0,.55);animation:bp-pop .55s cubic-bezier(.2,1.5,.4,1) backwards;animation-delay:calc(var(--i) * 55ms);transition:transform .25s cubic-bezier(.2,1.6,.4,1)}
-.bp-pin img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;border-radius:50%}
-.bp-ic{color:#fff;display:grid;place-items:center}
-.bp-ic .ic{width:20px;height:20px}
-.bp-pin b{position:absolute;top:-8px;right:-8px;min-width:21px;height:21px;padding:0 5px;border-radius:999px;background:var(--c);color:#fff;font:800 11px/17px var(--body);border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.3);text-align:center}
-.bp.sm .bp-pin{border-width:2px;box-shadow:0 0 0 1.5px var(--c),0 4px 10px -3px rgba(0,0,0,.5)}
-.bp.sm .bp-pin b{position:static;min-width:0;height:auto;padding:0;border:0;box-shadow:none;background:none;font:800 11px/1 var(--body)}
-.bp-pin:hover,.bp-pin:focus-visible{transform:scale(1.12)}
-.bp.hl .bp-pin{transform:scale(1.25)}
-.bp.hl .bp-pin::after{content:"";position:absolute;inset:-7px;border-radius:50%;border:3px solid var(--c);animation:bp-ring 1.6s ease-out infinite;pointer-events:none}
-.bp.new .bp-pin{animation:bp-pop .75s cubic-bezier(.2,1.8,.4,1) backwards}
-@keyframes bp-pop{0%{transform:scale(0) translateY(14px);opacity:0}60%{transform:scale(1.18);opacity:1}100%{transform:scale(1)}}
-@keyframes bp-ring{0%{transform:scale(.9);opacity:.9}100%{transform:scale(1.7);opacity:0}}
 /* The card that slides up when a stop is tapped */
 .mcard{position:absolute;left:12px;right:12px;bottom:12px;z-index:6;max-width:460px;max-height:calc(100% - 84px);overflow:auto;margin:0 auto;background:var(--surface);border-radius:22px;box-shadow:0 24px 60px -12px rgba(0,0,0,.55);display:grid;grid-template-columns:118px 1fr;transform:translateY(calc(100% + 28px));opacity:0;transition:transform .45s cubic-bezier(.2,1.25,.3,1),opacity .2s;font:14px/1.45 var(--body);color:var(--ink)}
 .mcard.open{transform:none;opacity:1}
@@ -232,7 +215,7 @@
 .mcard-note{margin:0}
 @keyframes mc-in{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @media (max-width:560px){.mcard{grid-template-columns:1fr;left:8px;right:8px;bottom:8px}.mcard-ph{min-height:0;height:118px}}
-@media (prefers-reduced-motion:reduce){.bp-pin,.bp.new .bp-pin,.bp.hl .bp-pin::after,.mcard-swap{animation:none}.mcard{transition:opacity .2s}}
+@media (prefers-reduced-motion:reduce){.mcard-swap{animation:none}.mcard{transition:opacity .2s}}
 .maplibregl-map.map-night .maplibregl-ctrl.maplibregl-ctrl-group:not(:empty),.map-night .maplibregl-ctrl-group:not(:empty){background:rgba(23,63,51,.92);box-shadow:0 0 0 1px rgba(223,249,143,.18),0 8px 24px -8px rgba(0,0,0,.6)}
 .map-night .maplibregl-ctrl-group button+button{border-top-color:rgba(255,255,255,.12)}
 .map-night .maplibregl-ctrl-group button .maplibregl-ctrl-icon{filter:invert(1) brightness(1.4)}

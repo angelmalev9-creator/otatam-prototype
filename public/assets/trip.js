@@ -7,7 +7,7 @@
   let T = null, TID = null, SHARE = null, tab = 'plan', root = null, readOnly = false, offline = false;
   let map = null, layer = null, rlayer = null, routeRedraw = 0, mapFilter = 'all', mapAuto = true, dayObserver = null, markers = new Map();
   // Vector map state: GL is null until we know whether this browser gets the branded map.
-  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0, glDraw = 0, glPins = [], glCard = null, glCardStop = null;
+  let GL = null, glWait = false, glReady = false, glLang = '', glPop = null, glHl = '', glAnim = 0, glDraw = 0, glCard = null, glCardStop = null, pinTimer = 0;
   const PHOTO_V = A.PHOTO_V; // photo-matching method version; stops checked with an older one are re-checked
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   const okLL = s => s && Number.isFinite(Number(s.lat)) && Number.isFinite(Number(s.lon));
@@ -92,7 +92,7 @@
     if (pendingSave) flushSave();
     stopGps();
     if (map) { map.remove(); map = null; layer = null; markers.clear(); }
-    glReady = false; glPop = null; glPins = []; glCard = null; cancelAnimationFrame(glAnim); cancelAnimationFrame(glDraw);
+    glReady = false; glPop = null; glCard = null; cancelAnimationFrame(glAnim); cancelAnimationFrame(glDraw);
     aiOpen = false; root = null;
   };
 
@@ -969,7 +969,7 @@
   function drawGL(el) {
     if (!map || map.getContainer() !== el || glLang !== OT.lang) {
       if (map) map.remove();
-      glLang = OT.lang; glReady = false; glPop = null; glPins.forEach(x => x.remove()); glPins = []; glCard = null;
+      glLang = OT.lang; glReady = false; glPop = null; glCard = null;
       const m = map = OT.vmap(el, { center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 });
       m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'bottom-left');
       m.addControl(mapButtons(), 'bottom-left');
@@ -994,7 +994,7 @@
         };
         box.querySelector('[data-mp="theme"]').onclick = () => {
           OT.setMapPrefs({ theme: OT.mapPrefs().theme === 'day' ? 'night' : 'day' });
-          if (map) { map.remove(); map = null; glReady = false; glPins = []; glCard = null; }
+          if (map) { map.remove(); map = null; glReady = false; glCard = null; }
           drawMap();
         };
         return box;
@@ -1019,16 +1019,28 @@
     m.addLayer({ id: 'route-link', type: 'line', source: 'ot-route', filter: ['match', ['get', 'm'], ['link', 'wait'], true, false], layout: round, paint: { 'line-color': ['get', 'c'], 'line-width': ['match', ['get', 'm'], 'link', 2.2, 2.8], 'line-opacity': ['match', ['get', 'm'], 'link', .95, .7], 'line-dasharray': [0, 2] } });
     m.addLayer({ id: 'comet-glow', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 15, 'circle-color': ['get', 'c'], 'circle-blur': 1, 'circle-opacity': .55 } });
     m.addLayer({ id: 'comet', type: 'circle', source: 'ot-comet', paint: { 'circle-radius': 5.5, 'circle-color': '#ffffff', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3 } });
-    // Names in pills that move or hide so they never overlap (the round pins themselves are HTML, above the map).
+    // Pins drawn by the map itself (crisp, always round, also in 3D): a circle in the day's colour with a white ring,
+    // the place's photo (or its icon) inside, and a number badge. All days: small numbered circles.
+    m.addLayer({ id: 'pin-shadow', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 22, 'circle-color': 'rgba(0,0,0,.32)', 'circle-blur': .8, 'circle-translate': [0, 2.5] } });
+    m.addLayer({ id: 'pin-hl', type: 'circle', source: 'ot-stops', filter: ['==', ['get', 'id'], ''], paint: { 'circle-radius': 27, 'circle-color': 'rgba(0,0,0,0)', 'circle-stroke-color': ['get', 'c'], 'circle-stroke-width': 3, 'circle-stroke-opacity': .85 } });
+    m.addLayer({ id: 'pin', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 20, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 3 } });
+    m.addLayer({ id: 'pin-face', type: 'symbol', source: 'ot-stops', layout: { 'icon-image': ['get', 'face'], 'icon-allow-overlap': true, 'icon-ignore-placement': true }, paint: { 'icon-opacity': 1 } });
+    m.addLayer({ id: 'pin-badge', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 9.5, 'circle-color': ['get', 'c'], 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2, 'circle-translate': [15, -15] } });
+    m.addLayer({ id: 'pin-num', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['to-string', ['get', 'n']], 'text-font': ['Noto Sans Bold'], 'text-size': 11, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#ffffff', 'text-translate': [15, -15] } });
+    m.addLayer({ id: 'pin-hit', type: 'circle', source: 'ot-stops', paint: { 'circle-radius': 24, 'circle-color': '#000000', 'circle-opacity': 0 } });
+    // Names in pills that move or hide so they never overlap.
     m.addLayer({ id: 'stop-label', type: 'symbol', source: 'ot-stops', layout: { 'text-field': ['get', 'name'], 'text-font': ['Noto Sans Bold'], 'text-size': 12, 'text-max-width': 11, 'text-variable-anchor': ['left', 'right', 'top', 'bottom'], 'text-radial-offset': 2.8, 'text-justify': 'auto', 'text-padding': 3, 'icon-image': night ? 'ot-pill-dark' : 'ot-pill', 'icon-text-fit': 'both', 'icon-text-fit-padding': [3, 7, 3, 7], 'symbol-sort-key': ['get', 'n'] }, paint: { 'text-color': night ? '#f1f8f3' : '#1d3a31' } });
     if (OT.mapPrefs().d3) m.setLayoutProperty('building-3d', 'visibility', 'visible');
-    m.on('click', 'stop-label', e => {
-      const p = e.features && e.features[0] && e.features[0].properties;
-      if (e.originalEvent) e.originalEvent.otStop = true;
-      if (p) openCard(Number(p.di), Number(p.si));
+    ['pin-hit', 'stop-label'].forEach(id => {
+      m.on('click', id, e => {
+        if (e.originalEvent && e.originalEvent.otStop) return;
+        const p = e.features && e.features[0] && e.features[0].properties;
+        if (e.originalEvent) e.originalEvent.otStop = true;
+        if (p) openCard(Number(p.di), Number(p.si));
+      });
+      m.on('mouseenter', id, () => { m.getCanvas().style.cursor = 'pointer'; });
+      m.on('mouseleave', id, () => { m.getCanvas().style.cursor = ''; });
     });
-    m.on('mouseenter', 'stop-label', () => { m.getCanvas().style.cursor = 'pointer'; });
-    m.on('mouseleave', 'stop-label', () => { m.getCanvas().style.cursor = ''; });
     m.on('click', e => { if (!(e.originalEvent && e.originalEvent.otStop)) closeCard(); });
   }
 
@@ -1052,60 +1064,100 @@
     askRoutes(R.ask);
     glAnimate();
   }
-  function glUpdate(animate) {
-    const m = map, one = mapFilter !== 'all', pts = [], w = one ? 0 : 1;
+  // Pin faces: the place's photo cut into a circle, or its kind's icon, drawn once per map and added as images.
+  const hash = x => { let h = 5381; for (let i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return (h >>> 0).toString(36); };
+  function face(m, s) {
+    const kind = A.KIND[s.kind] ? s.kind : 'sight', icon = 'ic-' + kind, img = A.shownImage(s);
+    loadFace(m, icon, 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(OT.icon(kind).replace(/currentColor/g, '#ffffff').replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" ')), false);
+    if (img) { const ph = 'ph-' + hash(img); loadFace(m, ph, OT.thumb(img, 160), true); if (m.hasImage(ph)) return ph; }
+    return m.hasImage(icon) ? icon : '';
+  }
+  function loadFace(m, id, src, photo) {
+    m.otFaces = m.otFaces || new Set();
+    if (m.otFaces.has(id) || m.hasImage(id)) return;
+    m.otFaces.add(id);
+    const im = new Image();
+    if (photo) { im.crossOrigin = 'anonymous'; im.referrerPolicy = 'no-referrer'; }
+    im.decoding = 'async';
+    im.onload = () => {
+      if (map !== m || !glReady) return;
+      try {
+        const S = 2, D = 40 * S, c = document.createElement('canvas');
+        c.width = c.height = D;
+        const x = c.getContext('2d');
+        if (photo) {
+          x.beginPath(); x.arc(D / 2, D / 2, D / 2, 0, Math.PI * 2); x.closePath(); x.clip();
+          const w = im.naturalWidth || D, h = im.naturalHeight || D, k = Math.max(D / w, D / h);
+          x.drawImage(im, (D - w * k) / 2, (D - h * k) / 2, w * k, h * k);
+        } else x.drawImage(im, 10 * S, 10 * S, D - 20 * S, D - 20 * S);
+        if (!m.hasImage(id)) m.addImage(id, x.getImageData(0, 0, D, D), { pixelRatio: S });
+        refreshPins();
+      } catch { /* a photo the browser won't let us read: the icon stays */ }
+    };
+    im.src = src;
+  }
+  function pinData() {
+    const m = map, one = mapFilter !== 'all', pts = [];
     T.days.forEach((d, di) => {
       if (one && mapFilter !== String(di)) return;
       const c = A.dayColor(di);
-      d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
+      d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si, face: one ? face(m, s) : '' }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
     });
-    m.getSource('ot-stops').setData({ type: 'FeatureCollection', features: pts });
+    return { type: 'FeatureCollection', features: pts };
+  }
+  // A face image arrived: redraw the pins (once for a batch).
+  function refreshPins() {
+    clearTimeout(pinTimer);
+    const m = map;
+    pinTimer = setTimeout(() => { if (map === m && glReady) m.getSource('ot-stops').setData(pinData()); }, 80);
+  }
+  // Pin sizes: one day big with a photo and badge, all days small numbered circles.
+  function pinStyle(one, k = 1) {
+    const m = map, r = one ? 20 : 9, f = Math.max(0, Math.min(1, (k - .45) / .55));
+    const back = k >= 1 ? 1 : 1 + 2.70158 * Math.pow(k - 1, 3) + 1.70158 * Math.pow(k - 1, 2); // a little overshoot, like a pop
+    m.setPaintProperty('pin', 'circle-radius', Math.max(0, r * back));
+    m.setPaintProperty('pin', 'circle-stroke-width', one ? 3 : 2);
+    m.setPaintProperty('pin-shadow', 'circle-radius', Math.max(0, (r + 2) * back));
+    m.setPaintProperty('pin-hit', 'circle-radius', one ? 24 : 14);
+    m.setPaintProperty('pin-face', 'icon-opacity', one ? f : 0);
+    m.setPaintProperty('pin-badge', 'circle-opacity', one ? f : 0);
+    m.setPaintProperty('pin-badge', 'circle-stroke-opacity', one ? f : 0);
+    m.setPaintProperty('pin-num', 'text-opacity', one ? f : Math.min(1, k * 1.6));
+    m.setPaintProperty('pin-num', 'text-translate', one ? [15, -15] : [0, 0]);
+    m.setPaintProperty('pin-hl', 'circle-radius', r + 7);
+  }
+  function glUpdate(animate) {
+    const m = map, one = mapFilter !== 'all', w = one ? 0 : 1;
+    m.getSource('ot-stops').setData(pinData());
+    m.setLayoutProperty('pin-num', 'text-size', one ? 11 : 10);
     m.setPaintProperty('route-casing', 'line-width', BW.edge[w]);
     m.setPaintProperty('route-line', 'line-width', BW.line[w]);
     m.setPaintProperty('route-ride', 'line-width', BW.line[w]);
     m.setPaintProperty('route-glow', 'line-width', BW.glow[w]);
-    m.setLayoutProperty('stop-label', 'text-radial-offset', one ? 2.8 : 1.9);
+    m.setLayoutProperty('stop-label', 'text-radial-offset', one ? 2.75 : 1.75);
     m.setLayerZoomRange('stop-label', one ? 0 : 14.5, 24);
-    makePins(one);
+    m.setFilter('pin-hl', ['==', ['get', 'id'], glHl || '']);
     closeCard(true);
     cancelAnimationFrame(glDraw);
     if (animate && !calm()) {
-      glRoutes(0);
+      glRoutes(0); pinStyle(one, 0);
       const t0 = performance.now();
-      const step = now => { if (map !== m) return; const k = Math.min(1, (now - t0) / 700); setRoutes(1 - Math.pow(1 - k, 3)); if (k < 1) glDraw = requestAnimationFrame(step); };
+      const step = now => { if (map !== m) return; const k = Math.min(1, (now - t0) / 700); setRoutes(1 - Math.pow(1 - k, 3)); pinStyle(one, k); if (k < 1) glDraw = requestAnimationFrame(step); };
       glDraw = requestAnimationFrame(step);
-    } else glRoutes(1);
+    } else { glRoutes(1); pinStyle(one, 1); }
     fitMap(animate);
   }
-  // Round pins: the place's photo (or its icon) in a white ring of the day's colour, with its number.
-  function makePins(one) {
-    glPins.forEach(x => x.remove()); glPins = [];
-    let i = 0;
-    T.days.forEach((d, di) => {
-      if (one && mapFilter !== String(di)) return;
-      const c = A.dayColor(di);
-      d.stops.forEach((s, si) => {
-        if (!okLL(s)) return;
-        const el = document.createElement('div'), img = one ? A.shownImage(s) : null, kind = A.KIND[s.kind] ? s.kind : 'sight';
-        el.className = 'bp' + (one ? '' : ' sm') + (glHl === s.id ? ' hl' : '');
-        el.dataset.id = s.id;
-        el.style.setProperty('--c', c); el.style.setProperty('--i', String(Math.min(i++, 30)));
-        el.innerHTML = `<button type="button" class="bp-pin" aria-label="${esc(`${si + 1}. ${s.name}`)}">${img ? `<img src="${esc(OT.thumb(img, 160))}" alt="" decoding="async" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}<span class="bp-ic">${one ? I(kind) : ''}</span><b>${si + 1}</b></button>`;
-        el.firstChild.onclick = e => { e.stopPropagation(); openCard(di, si); };
-        glPins.push(new maplibregl.Marker({ element: el, anchor: 'center' }).setLngLat([Number(s.lon), Number(s.lat)]).addTo(map));
-      });
-    });
-  }
-
   // The travelling light: a small dot gliding along the day's street route (not while it loads, not with reduced motion).
   function glAnimate() {
     cancelAnimationFrame(glAnim); glAnim = 0;
     const m = map;
     if (!GL || !m || !glReady) return;
-    const src = m.getSource('ot-comet');
-    const tr = mapFilter !== 'all' && glTrails[0];
-    if (!tr || calm()) { src.setData(none()); return; }
-    const path = tr.geometry.coordinates, c = tr.properties.c, cum = [0];
+    const src = m.getSource('ot-comet'), one = mapFilter !== 'all', r = one ? 20 : 9;
+    const tr = one && !calm() ? glTrails[0] : null;
+    if (!tr) src.setData(none());
+    m.setPaintProperty('pin-hl', 'circle-radius', r + 7); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .85);
+    if (calm() || (!tr && !glHl)) return;
+    const path = tr ? tr.geometry.coordinates : [], c = tr ? tr.properties.c : '', cum = [0];
     for (let i = 1; i < path.length; i++) cum.push(cum[i - 1] + OT.km(path[i - 1][1], path[i - 1][0], path[i][1], path[i][0]));
     const total = cum[cum.length - 1] || 1, period = Math.max(5000, Math.min(14000, total * 1100));
     let last = 0;
@@ -1114,6 +1166,8 @@
       glAnim = requestAnimationFrame(tick);
       if (now - last < 33 || document.hidden || !m.getContainer().clientWidth) return;
       last = now;
+      if (glHl) { const q = (now % 1600) / 1600; m.setPaintProperty('pin-hl', 'circle-radius', r + 5 + 12 * q); m.setPaintProperty('pin-hl', 'circle-stroke-opacity', .9 * (1 - q)); }
+      if (!tr) return;
       const dist = ((now % period) / period) * total;
       let j = 1; while (j < cum.length - 1 && cum[j] < dist) j++;
       const k = (dist - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1), a = path[j - 1], b = path[j];
@@ -1200,7 +1254,7 @@
       mutate(tr => { const d = tr.days[di]; const i = d.stops.findIndex(x => x.id === key); if (i >= 0) d.stops.splice(i, 1, fresh); });
       OT.toast(r.reply || t('Swapped for {x}', { x: fresh.name }), { action: t('Undo'), onAction: () => mutate(tr => { const d = tr.days[di]; const i = d.stops.findIndex(x => x.id === fresh.id); if (i >= 0) d.stops.splice(i, 1, old); }) });
       // Show the new stop's card on the map (once the map has redrawn).
-      if (GL && map) setTimeout(() => { const f = findStop(fresh.id); if (f) { const pin = glPins.find(x => x.getElement().dataset.id === fresh.id); if (pin) pin.getElement().classList.add('new'); openCard(f.di, f.si); } }, 120);
+      if (GL && map) setTimeout(() => { const f = findStop(fresh.id); if (f) openCard(f.di, f.si); }, 120);
     } catch (e) {
       if (e.code === 'QUOTA') {
         const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
@@ -1284,7 +1338,8 @@
     if (GL) {
       glHl = id;
       if (map && glReady) {
-        glPins.forEach(x => { const e = x.getElement(); e.classList.toggle('hl', e.dataset.id === id); });
+        map.setFilter('pin-hl', ['==', ['get', 'id'], id]);
+        glAnimate();
         if (pan && !switched && f0 && okLL(f0.s)) map.easeTo({ center: [Number(f0.s.lon), Number(f0.s.lat)], duration: 500 });
       }
       return;
