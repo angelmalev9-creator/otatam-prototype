@@ -89,19 +89,47 @@ function q(req, name) {
   try { return new URL(req.url, 'http://x').searchParams.get(name); } catch { return null; }
 }
 
-async function getJSON(url, { timeout = 8000, headers = {}, method = 'GET', body: payload } = {}) {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), timeout);
-  try {
-    const r = await fetch(url, {
-      method,
-      signal: ctl.signal,
-      headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...headers },
-      body: payload
-    });
-    if (!r.ok) throw new Error(`Provider error ${r.status}`);
-    return await r.json();
-  } finally { clearTimeout(timer); }
+// Free public services ask for gentle use: a few requests at a time per host (Photon), one per second
+// for Nominatim, and a short wait and retry when a service says "too many requests".
+const LIMITS = { 'photon.komoot.io': { max: 3, gap: 60 }, 'nominatim.openstreetmap.org': { max: 1, gap: 1100 } };
+const lanes = new Map();
+async function slot(host) {
+  const L = LIMITS[host];
+  if (!L) return () => {};
+  const lane = lanes.get(host) || { active: 0, last: 0, queue: [] };
+  lanes.set(host, lane);
+  if (lane.active >= L.max) await new Promise(r => lane.queue.push(r));
+  lane.active++;
+  const wait = lane.last + L.gap - Date.now();
+  lane.last = Math.max(Date.now(), lane.last + L.gap);
+  if (wait > 0) await new Promise(r => setTimeout(r, wait));
+  return () => { lane.active--; const next = lane.queue.shift(); if (next) next(); };
+}
+
+async function getJSON(url, { timeout = 8000, headers = {}, method = 'GET', body: payload, retries = 2 } = {}) {
+  let host = '';
+  try { host = new URL(url).hostname; } catch {}
+  for (let attempt = 0; ; attempt++) {
+    const release = await slot(host);
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), timeout);
+    let r;
+    try {
+      r = await fetch(url, {
+        method,
+        signal: ctl.signal,
+        headers: { 'user-agent': 'OTATAM/2.0 (+https://otatam-prod.vercel.app)', accept: 'application/json', ...headers },
+        body: payload
+      });
+      if ((r.status === 429 || r.status === 503) && attempt < retries) {
+        const after = Math.min(2500, (Number(r.headers.get('retry-after')) || 0) * 1000 || 400 * (attempt + 1) ** 2);
+        await new Promise(res => setTimeout(res, after));
+        continue;
+      }
+      if (!r.ok) throw new Error(`Provider error ${r.status}`);
+      return await r.json();
+    } finally { clearTimeout(timer); release(); }
+  }
 }
 
 module.exports = { send, fail, body, rawBody, cookies, setCookie, ip, ipKey, origin, sameOrigin, memoryLimit, q, getJSON };

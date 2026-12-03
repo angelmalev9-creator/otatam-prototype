@@ -12,7 +12,12 @@ const CATS = {
   pastry: { q: 'pastry', tags: ['shop:pastry', 'shop:confectionery'], kind: 'cafe' },
   souvenir: { q: 'souvenir', tags: ['shop:gift', 'shop:souvenir', 'shop:craft', 'shop:art'], kind: 'shopping' },
   market: { q: 'market', tags: ['amenity:marketplace'], kind: 'shopping' },
+  mercado: { q: 'mercado', tags: ['amenity:marketplace'], kind: 'shopping' },
+  markt: { q: 'markt', tags: ['amenity:marketplace'], kind: 'shopping' },
   viewpoint: { q: 'viewpoint', tags: ['tourism:viewpoint'], kind: 'viewpoint' },
+  mirador: { q: 'mirador', tags: ['tourism:viewpoint'], kind: 'viewpoint' },
+  miradouro: { q: 'miradouro', tags: ['tourism:viewpoint'], kind: 'viewpoint' },
+  belvedere: { q: 'belvedere', tags: ['tourism:viewpoint'], kind: 'viewpoint' },
   bar: { q: 'bar', tags: ['amenity:bar', 'amenity:pub'], kind: 'nightlife' }
 };
 const OSM_TYPE = { N: 'node', W: 'way', R: 'relation' };
@@ -37,6 +42,7 @@ async function photonCat(cat, c, limit = 20) {
 /** Closest real places of these categories to c, skipping names already used. */
 async function nearby(cats, c, { used = new Set(), maxKm = 1.6 } = {}) {
   const lists = await Promise.allSettled(cats.map(cat => photonCat(cat, c)));
+  lists.forEach((r, i) => { if (r.status === 'rejected') console.error('[places]', cats[i], r.reason && r.reason.message); });
   const all = lists.flatMap(r => (r.status === 'fulfilled' ? r.value : []));
   const seen = new Set();
   const out = all.filter(x => { const k = x.name.toLowerCase(); if (used.has(k) || seen.has(k)) return false; seen.add(k); return true; }).sort((a, b) => a.km - b.km);

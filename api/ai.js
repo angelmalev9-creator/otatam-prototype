@@ -59,8 +59,8 @@ const FILL = {
   lunch: { cats: ['restaurant'], slot: 'lunch', minutes: 75, en: d => `Restaurant ${d} from your morning stops — an easy place for lunch.`, bg: d => `Ресторант на ${d} от сутрешните ви спирки — удобен за обяд.` },
   dinner: { cats: ['restaurant'], slot: 'evening', minutes: 90, en: d => `Restaurant ${d} from where the day ends — for dinner.`, bg: d => `Ресторант на ${d} от мястото, където завършва денят — за вечеря.` },
   coffee: { cats: ['cafe', 'pastry'], slot: 'afternoon', minutes: 30, en: d => `Café ${d} off your route for a coffee or something sweet.`, bg: d => `Кафене на ${d} от маршрута — за кафе или нещо сладко.` },
-  shopping: { cats: ['market', 'souvenir'], slot: 'afternoon', minutes: 45, en: d => `Market or shop ${d} from your route for souvenirs and local products.`, bg: d => `Пазар или магазин на ${d} от маршрута — за сувенири и местни продукти.` },
-  sunset: { cats: ['viewpoint'], slot: 'evening', minutes: 45, en: d => `Viewpoint ${d} away for the evening light before dinner.`, bg: d => `Панорамна точка на ${d} — за залеза преди вечеря.` }
+  shopping: { cats: ['souvenir', 'market', 'mercado', 'markt'], slot: 'afternoon', minutes: 45, en: d => `Market or shop ${d} from your route for souvenirs and local products.`, bg: d => `Пазар или магазин на ${d} от маршрута — за сувенири и местни продукти.` },
+  sunset: { cats: ['viewpoint', 'mirador', 'miradouro', 'belvedere'], slot: 'evening', minutes: 45, en: d => `Viewpoint ${d} away for the evening light before dinner.`, bg: d => `Панорамна точка на ${d} — за залеза преди вечеря.` }
 };
 
 async function completeDays(days, dest, { party, pace, lang, wantShops }) {
@@ -80,7 +80,8 @@ async function completeDays(days, dest, { party, pace, lang, wantShops }) {
     if (shops < wantShops && !has('shopping') && (di % 2 === 1 || di === days.length - 1)) { needs.push({ d, role: 'shopping', c: anchor(visits) }); shops++; }
   });
   // Look everything up at once, then hand out places one by one so no place is used twice.
-  const lists = await Promise.all(needs.map(n => places.nearby(FILL[n.role].cats, n.c).catch(() => [])));
+  const lists = await Promise.all(needs.map(n => places.nearby(FILL[n.role].cats, n.c, { maxKm: n.role === 'sunset' || n.role === 'shopping' ? 2.5 : 1.6 }).catch(e => { console.error('[complete]', n.role, e.message); return []; })));
+  console.log('[complete]', JSON.stringify(needs.map((n, k) => n.role[0] + lists[k].length)));
   needs.forEach((n, k) => {
     const f = FILL[n.role], p = lists[k].find(x => !used.has(x.name.toLowerCase()));
     if (!p) return;
