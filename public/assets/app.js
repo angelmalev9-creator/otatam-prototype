@@ -436,6 +436,20 @@
       <rect class="flash-all" width="600" height="210" fill="#fff"/>
     </svg>`;
   }
+  const BUDGET_STEPS = [0, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1500, 1800, 2000, 2500, 3000, 4000, 5000, 6500, 8000, 10000];
+  // Where coins land in the jar, bottom up: three loose columns.
+  const COIN_AT = Array.from({ length: 16 }, (_, i) => [[42, 66, 88][i % 3] + ((i * 7) % 5) - 2, 116 - Math.floor(i / 3) * 8 - (i % 3 === 1 ? 3 : 0)]);
+  const JAR = `<svg viewBox="0 0 130 134" fill="none">
+    <defs><clipPath id="jarIn"><path d="M33 50q-11 9-11 23v38q0 13 13 13h60q13 0 13-13v-38q0-14-11-23z"/></clipPath></defs>
+    <ellipse class="jar-glow" cx="65" cy="88" rx="52" ry="40" fill="#dff98f"/>
+    <path class="jar-glass" d="M34 34h62q5 0 5 5v9q12 9 12 25v38q0 17-17 17H34q-17 0-17-17V73q0-16 12-25v-9q0-5 5-5z" fill="rgba(255,255,255,.65)"/>
+    <g clip-path="url(#jarIn)"><g class="coins"></g></g>
+    <text class="jar-inf" x="65" y="96" text-anchor="middle">∞</text>
+    <path class="jar-glass-line" d="M34 34h62q5 0 5 5v9q12 9 12 25v38q0 17-17 17H34q-17 0-17-17V73q0-16 12-25v-9q0-5 5-5z" stroke="#235f4b" stroke-width="2.5" stroke-linejoin="round"/>
+    <path d="M29 62q-5 6-5 14v26" stroke="#fff" stroke-width="3.2" stroke-linecap="round" opacity=".9"/>
+    <rect class="jar-lid" x="27" y="20" width="76" height="14" rx="5" fill="#dff98f" stroke="#235f4b" stroke-width="2.5"/>
+    <g class="jar-sparks" fill="#ffd56b"><path d="M108 12l2 5 5 2-5 2-2 5-2-5-5-2 5-2z"/><path d="M20 10l1.4 3.6 3.6 1.4-3.6 1.4L20 20l-1.4-3.6L15 15l3.6-1.4z"/><path d="M118 40l1.2 3 3 1.2-3 1.2-1.2 3-1.2-3-3-1.2 3-1.2z"/></g>
+  </svg>`;
   const PARTY = [['solo', 'Solo', 'Just me', 1, 'user'], ['couple', 'Couple', 'Two of us', 2, 'users'], ['friends', 'Friends', 'A small group', 4, 'users'], ['family', 'Family', 'With kids', 4, 'home']];
 
   async function wizard(params) {
@@ -632,6 +646,65 @@
       flight();
     }
 
+    // Budget: a jar that fills with coins (by money per person per day), a counting number, a slider with
+    // steps that suit trips, and three amounts sized to this trip. Empty means no limit.
+    function budgetWidget(box) {
+      const input = $('.budget-input', box), range = $('.budget-range', box), sub = $('.budget-sub', box), picks = $('.budget-picks', box);
+      const coinsG = $('.coins', box), jar = $('.jar', box);
+      const people = Math.max(1, W.travellers || 1), days = Math.max(1, W.days || 1);
+      const nice = n => n < 1000 ? Math.round(n / 50) * 50 : Math.round(n / 100) * 100;
+      const sugg = [45, 90, 170].map(d => nice(d * people * days));
+      picks.innerHTML = `<button type="button" class="bpick" data-b="">${esc(t('No limit'))}</button>` + sugg.map(v => `<button type="button" class="bpick" data-b="${v}">${esc(OT.money(v, 'EUR', 0))}</button>`).join('');
+      let shown = Number(W.budget) || 0, raf = 0, coins = 0;
+      const stepOf = v => { if (!v) return 0; let best = 1; BUDGET_STEPS.forEach((x, i) => { if (i && Math.abs(x - v) < Math.abs(BUDGET_STEPS[best] - v)) best = i; }); return best; };
+      const tween = to => {
+        cancelAnimationFrame(raf);
+        if (document.activeElement === input) return;
+        const from = shown, t0 = performance.now(), dur = 420;
+        if (!to) { shown = 0; input.value = ''; return; }
+        const tick = now => {
+          const k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+          shown = Math.round(from + (to - from) * e);
+          input.value = String(shown);
+          if (k < 1) raf = requestAnimationFrame(tick); else shown = to;
+        };
+        raf = requestAnimationFrame(tick);
+      };
+      const fill = n => {
+        const live = [...coinsG.querySelectorAll('.coin-at:not(.gone)')];
+        for (let i = live.length; i < n; i++) {
+          const [x, y] = COIN_AT[i];
+          const g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+          g.setAttribute('class', 'coin-at'); g.setAttribute('transform', `translate(${x} ${y})`);
+          g.innerHTML = `<g class="coin" style="animation-delay:${(i - live.length) * 70}ms"><ellipse cy="2.6" rx="14" ry="4.6" fill="#c98a1e"/><ellipse rx="14" ry="4.6" fill="#ffd56b" stroke="#c98a1e" stroke-width="1"/><ellipse rx="8" ry="2.4" fill="none" stroke="#e8b13d" stroke-width="1"/></g>`;
+          coinsG.appendChild(g);
+        }
+        live.slice(n).reverse().forEach((g, j) => { g.classList.add('gone'); setTimeout(() => g.remove(), 420 + j * 40); });
+        if (n !== coins) { jar.classList.remove('wobble'); void jar.offsetWidth; jar.classList.add('wobble'); }
+        coins = n;
+      };
+      const paint = (from) => {
+        const v = Number(W.budget) || 0;
+        const ppd = v ? v / people / days : 0;
+        const n = v ? Math.max(1, Math.min(COIN_AT.length, Math.round(Math.sqrt(ppd / 300) * COIN_AT.length))) : 0;
+        fill(n);
+        box.classList.toggle('none', !v);
+        box.classList.toggle('rich', ppd >= 200);
+        const idx = stepOf(v);
+        if (from !== 'range') range.value = String(idx);
+        range.style.setProperty('--p', (idx / (BUDGET_STEPS.length - 1) * 100) + '%');
+        sub.innerHTML = v
+          ? `<b>≈ ${esc(OT.money(ppd, 'EUR', 0))}</b> ${esc(t('per person a day'))} <span>· ${esc(OT.pl(people, 'traveller'))}, ${esc(OT.pl(days, 'day'))}</span>`
+          : esc(t('We’ll keep to your spending style. Slide or pick an amount to set a budget.'));
+        $$('.bpick', picks).forEach(b => b.setAttribute('aria-pressed', String((Number(b.dataset.b) || 0) === v)));
+        if (from !== 'input') tween(v);
+      };
+      range.oninput = () => { const v = BUDGET_STEPS[Number(range.value)] || 0; W.budget = v ? String(v) : ''; paint('range'); };
+      input.oninput = () => { const v = Math.max(0, Math.round(Number(input.value) || 0)); W.budget = v ? String(v) : ''; shown = v; paint('input'); };
+      $$('.bpick', picks).forEach(b => b.onclick = () => { W.budget = b.dataset.b; paint('pick'); b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); });
+      paint('init');
+    }
+
     function stepVibe(body) {
       body.innerHTML = `<h1>${esc(t('What’s your kind of trip?'))}</h1><p class="sub">${esc(t('Pick as many as you like. This decides which places make the cut.'))}</p>
         <div class="trip-scene">${tripScene()}<div class="scene-tag"><b></b><span></span></div><p class="scene-hint">${esc(t('Pick what you love — your trip takes shape here.'))}</p></div>
@@ -639,7 +712,17 @@
         <div class="row" style="gap:24px;align-items:flex-start">
           <div class="field"><span>${esc(t('Pace'))}</span><div class="seg">${[['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['fast', 'Packed']].map(([k, l]) => `<button aria-pressed="${W.pace === k}" data-pace="${k}">${esc(t(l))}</button>`).join('')}</div></div>
           <div class="field"><span>${esc(t('Spending style'))}</span><div class="seg">${[['save', 'Save money'], ['value', 'Best value'], ['comfort', 'Comfort']].map(([k, l]) => `<button aria-pressed="${W.style === k}" data-style="${k}">${esc(t(l))}</button>`).join('')}</div></div>
-          <label class="field"><span>${esc(t('Total budget, € (optional)'))}</span><input class="input" type="number" min="0" step="50" id="wBudget" value="${esc(W.budget)}" style="width:180px"></label>
+        </div>
+        <div class="field budget-field"><span>${esc(t('Total budget, € (optional)'))}</span>
+          <div class="budget">
+            <div class="jar" aria-hidden="true">${JAR}</div>
+            <div class="budget-main">
+              <div class="budget-amount"><span class="cur">€</span><input class="budget-input" type="number" inputmode="numeric" min="0" step="50" id="wBudget" value="${esc(W.budget)}" placeholder="${esc(t('No limit'))}" aria-label="${esc(t('Total budget in euros'))}"></div>
+              <p class="budget-sub"></p>
+              <input class="budget-range" type="range" min="0" max="${BUDGET_STEPS.length - 1}" step="1" aria-label="${esc(t('Total budget in euros'))}">
+              <div class="budget-picks"></div>
+            </div>
+          </div>
         </div>
         <label class="field"><span>${esc(t('Anything else we should know? (optional)'))}</span><textarea class="textarea" id="wNotes" maxlength="600" placeholder="${esc(t('e.g. We love seafood and sunsets, hate long queues, one of us can’t walk far.'))}">${esc(W.notes)}</textarea></label>`;
       const scene = $('.trip-scene', body);
@@ -659,7 +742,7 @@
       $$('[data-pace]', body).forEach(b => b.onclick = () => { W.pace = b.dataset.pace; $$('[data-pace]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); paint(); });
       $$('[data-style]', body).forEach(b => b.onclick = () => { W.style = b.dataset.style; $$('[data-style]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); paint(); });
       paint();
-      $('#wBudget', body).oninput = e => { W.budget = e.target.value; };
+      budgetWidget($('.budget', body));
       $('#wNotes', body).oninput = e => { W.notes = e.target.value; };
     }
 

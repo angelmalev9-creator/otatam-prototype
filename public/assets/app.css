@@ -939,3 +939,52 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .scene-svg .el{transition:opacity .3s}
   .scene-svg .walker{display:none}
 }
+
+/* Budget: a jar that fills with coins, a counting number, a stepped slider and amounts sized to the trip. */
+.budget-field{margin-top:4px}
+.budget{display:grid;grid-template-columns:132px minmax(0,1fr);gap:22px;align-items:center;padding:18px 22px;border:1px solid var(--line);border-radius:24px;background:linear-gradient(135deg,var(--surface) 0%,var(--surface) 55%,#f3f9e6 100%);box-shadow:var(--s1,0 1px 2px rgba(0,0,0,.04))}
+.jar{width:132px;height:136px;transform-origin:50% 90%}
+.jar svg{width:100%;height:100%;overflow:visible}
+.jar.wobble{animation:jar-wobble .6s ease-in-out}
+.jar-glow{opacity:0;transform-box:fill-box;transform-origin:center;transition:opacity .5s}
+.budget.rich .jar-glow{opacity:.55;animation:jar-glow 2.4s ease-in-out infinite}
+.jar-sparks path{opacity:0;transform-box:fill-box;transform-origin:center}
+.budget.rich .jar-sparks path{animation:tw 1.8s ease-in-out infinite}
+.budget.rich .jar-sparks path:nth-child(2){animation-delay:.6s}
+.budget.rich .jar-sparks path:nth-child(3){animation-delay:1.2s}
+.jar-inf{font-size:30px;font-weight:600;font-family:inherit;fill:#9fb3aa;opacity:0;transition:opacity .4s}
+.budget.none .jar-inf{opacity:1;animation:breathe 2.6s ease-in-out infinite}
+.jar .coin{transform-box:fill-box;transform-origin:center;animation:coin-drop .62s cubic-bezier(.3,1.35,.5,1) backwards}
+.jar .coin-at.gone .coin{animation:coin-out .4s ease-in forwards}
+.budget-amount{display:flex;align-items:baseline;gap:4px;color:var(--ink)}
+.budget-amount .cur{font-size:26px;font-weight:700;color:var(--brand)}
+.budget-input{border:0;background:transparent;padding:0;margin:0;font-family:inherit;font-size:38px;font-weight:700;line-height:1.1;color:var(--ink);width:100%;min-width:0;letter-spacing:-.01em;-moz-appearance:textfield;appearance:textfield;outline:none}
+.budget-input::-webkit-outer-spin-button,.budget-input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.budget-input::placeholder{color:var(--muted);font-weight:600;font-size:30px}
+.budget-input:focus{box-shadow:0 2px 0 var(--brand)}
+.budget-sub{margin:4px 0 12px;font-size:14px;color:var(--muted);min-height:20px}
+.budget-sub b{color:var(--brand);font-size:15px}
+.budget-range{-webkit-appearance:none;appearance:none;width:100%;height:28px;background:transparent;margin:0 0 10px;cursor:pointer}
+.budget-range::-webkit-slider-runnable-track{height:8px;border-radius:999px;background:linear-gradient(to right,var(--brand) 0,#3b9a77 var(--p,0%),var(--line) var(--p,0%))}
+.budget-range::-moz-range-track{height:8px;border-radius:999px;background:linear-gradient(to right,var(--brand) 0,#3b9a77 var(--p,0%),var(--line) var(--p,0%))}
+.budget-range::-webkit-slider-thumb{-webkit-appearance:none;width:26px;height:26px;margin-top:-9px;border-radius:50%;background:#dff98f;border:3px solid var(--brand);box-shadow:0 4px 12px rgba(35,95,75,.25);transition:transform .15s}
+.budget-range::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:#dff98f;border:3px solid var(--brand);box-shadow:0 4px 12px rgba(35,95,75,.25)}
+.budget-range:active::-webkit-slider-thumb{transform:scale(1.18)}
+.budget-range:focus-visible{outline:2px solid var(--brand);outline-offset:4px;border-radius:999px}
+.budget-picks{display:flex;flex-wrap:wrap;gap:8px}
+.bpick{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:7px 14px;font:inherit;font-size:14px;font-weight:600;color:var(--ink-2);cursor:pointer;transition:background .2s,color .2s,border-color .2s}
+.bpick:hover{border-color:var(--brand)}
+.bpick[aria-pressed="true"]{background:var(--brand);border-color:var(--brand);color:#fff}
+.bpick.pop{animation:chip-pop .4s cubic-bezier(.3,1.6,.5,1)}
+@keyframes coin-drop{0%{transform:translateY(-96px) rotate(-25deg);opacity:0}25%{opacity:1}70%{transform:translateY(2px) rotate(4deg)}100%{transform:none}}
+@keyframes coin-out{to{transform:translateY(-80px) rotate(30deg);opacity:0}}
+@keyframes jar-wobble{20%{transform:rotate(-3deg)}45%{transform:rotate(2.5deg)}70%{transform:rotate(-1.2deg)}100%{transform:none}}
+@keyframes jar-glow{0%,100%{transform:scale(.92)}50%{transform:scale(1.05)}}
+@keyframes breathe{0%,100%{opacity:.45}50%{opacity:1}}
+@media (max-width:640px){
+  .budget{grid-template-columns:86px minmax(0,1fr);gap:14px;padding:14px 16px}
+  .jar{width:86px;height:90px}
+  .budget-input{font-size:32px}.budget-input::placeholder{font-size:24px}
+}
+@media (prefers-reduced-motion:reduce){.jar.wobble,.jar .coin,.jar .coin-at.gone .coin,.budget.rich .jar-glow,.budget.rich .jar-sparks path,.budget.none .jar-inf,.bpick.pop{animation:none!important}.budget.rich .jar-sparks path{opacity:1}}
+.budget.none .cur{display:none}

@@ -953,4 +953,7 @@ window.OT.BG = {
   "More days": "Още дни",
   "Pro launch list": "Списък за старта на Pro",
   "Pick what you love — your trip takes shape here.": "Изберете какво обичате — пътуването ви се оформя тук.",
+  "Total budget in euros": "Общ бюджет в евро",
+  "per person a day": "на човек на ден",
+  "We’ll keep to your spending style. Slide or pick an amount to set a budget.": "Ще се водим по стила ви на харчене. Плъзнете или изберете сума, за да зададете бюджет.",
 };
