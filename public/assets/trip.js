@@ -331,16 +331,21 @@
     return `<li class="stop ${s.done ? 'done' : ''} ${last ? 'last' : ''}" ${readOnly ? '' : 'draggable="true"'} data-d="${di}" data-s="${si}" id="stop-${esc(s.id)}">
       <div class="rail"><i class="num">${n}</i></div>
       <article class="stop-card k-${kind}" data-hl="${esc(s.id)}">
-        ${OT.photo((A.stopPic(s, T) || {}).url, kind, { cls: 'stop-media', note: (A.stopPic(s, T) || {}).note, attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 120px', geo: [s.lat, s.lon] })}
+        <div class="stop-pic">
+          ${OT.photo((A.stopPic(s, T) || {}).url, kind, { cls: 'stop-media', note: (A.stopPic(s, T) || {}).note, attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 300px', geo: [s.lat, s.lon] })}
+          <span class="pic-time">${at != null ? `≈${clockOf(at)}` : esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>
+          ${ROLE[s.role] ? `<span class="pic-role r-${esc(s.role)}">${I(ROLE[s.role][1])}${esc(t(ROLE[s.role][0]))}</span>` : ''}
+        </div>
         <div class="stop-main">
           <button class="stop-name" data-act="details" data-d="${di}" data-s="${si}">${esc(s.name)}</button>
-          <div class="stop-meta">${at != null ? `<b class="stop-time">≈${clockOf(at)}</b> · ` : `${esc(t(A.SLOT[s.slot] || 'Anytime'))} · `}${esc(dur(s.minutes))}${s.book ? ` · <span class="book">${esc(t('Book ahead'))}</span>` : ''}</div>
-          ${roleTags(s, di)}
+          <div class="stop-meta">${I('clock')}<span>${esc(dur(s.minutes))}</span>${s.book ? `<span class="book">${I('ticket')}${esc(t('Book ahead'))}</span>` : ''}</div>
+          ${roleTags(s, di, true)}
           ${s.why ? `<p class="stop-why">${esc(s.why)}</p>` : ''}
           ${s.tip ? `<p class="stop-tip">${I('star')}<span>${esc(s.tip)}</span></p>` : ''}
           ${s.note ? `<p class="stop-note">${esc(s.note)}</p>` : ''}
           <div class="stop-actions">
             <a class="nav-link" href="${esc(gdir(s))}" target="_blank" rel="noopener">${I('nav')}${esc(t('Navigate'))}</a>
+            <button class="more-link" data-act="details" data-d="${di}" data-s="${si}">${esc(t('Details'))}</button>
             ${readOnly ? '' : `<button class="icon-btn" data-act="stop-menu" data-d="${di}" data-s="${si}" aria-label="${esc(t('More options'))}" title="${esc(t('More options'))}">${I('dots')}</button>`}
           </div>
         </div>
@@ -349,10 +354,10 @@
 
   const CUISINE_BG = { regional: 'местна кухня', local: 'местна кухня', traditional: 'традиционна', portuguese: 'португалска', spanish: 'испанска', italian: 'италианска', french: 'френска', greek: 'гръцка', turkish: 'турска', bulgarian: 'българска', romanian: 'румънска', serbian: 'сръбска', balkan: 'балканска', croatian: 'хърватска', hungarian: 'унгарска', czech: 'чешка', austrian: 'австрийска', german: 'германска', polish: 'полска', british: 'британска', irish: 'ирландска', mediterranean: 'средиземноморска', seafood: 'морски дарове', fish: 'риба', tapas: 'тапас', pizza: 'пица', pasta: 'паста', burger: 'бургери', steak_house: 'стекхаус', 'steak house': 'стекхаус', grill: 'скара', barbecue: 'барбекю', vegetarian: 'вегетарианска', vegan: 'веганска', international: 'интернационална', asian: 'азиатска', chinese: 'китайска', japanese: 'японска', sushi: 'суши', indian: 'индийска', thai: 'тайландска', lebanese: 'ливанска', mexican: 'мексиканска', american: 'американска', coffee_shop: 'кафе', 'coffee shop': 'кафе', cake: 'торти', pastry: 'сладкарница', ice_cream: 'сладолед', 'ice cream': 'сладолед', crepe: 'палачинки', breakfast: 'закуска', brunch: 'брънч', wine: 'вино', fado: 'фадо' };
   const cuisineLabel = c => OT.lang === 'bg' ? String(c).split(',').map(x => CUISINE_BG[x.trim().toLowerCase()] || x.trim()).join(', ') : c;
-  function roleTags(s, di) {
+  function roleTags(s, di, noRole) {
     const r = ROLE[s.role], h = stopHours(s, dayDate(di));
     const tags = [];
-    if (r) tags.push(`<span class="role-tag r-${esc(s.role)}">${I(r[1])}${esc(t(r[0]))}</span>`);
+    if (r && !noRole) tags.push(`<span class="role-tag r-${esc(s.role)}">${I(r[1])}${esc(t(r[0]))}</span>`);
     if (s.romantic) tags.push(`<span class="role-tag r-love">${I('heart')}${esc(t('Romantic'))}</span>`);
     if (s.cuisine) tags.push(`<span class="role-tag r-plain">${esc(cuisineLabel(s.cuisine))}</span>`);
     if (h && h.closed) tags.push(`<span class="role-tag r-warn">${I('clock')}${esc(t('Closed on this day'))}</span>`);
@@ -434,12 +439,46 @@
         ${T.summary ? `<p class="summary">${esc(T.summary)}</p>` : ''}
         ${T.generatedBy === 'data' ? `<p class="trust-line">${I('info')}<span>${esc(t('Built from the most documented places nearby. Ask OTATAM to adjust it any time.'))}</span></p>` : ''}
         ${weatherStrip()}
+        ${photoSwapHTML()}
         ${T.tips && T.tips.length ? `<details class="tips"><summary>${esc(t('Local tips for {city}', { city: A.destName(T.destination) }))}</summary><ul>${T.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>
       ${T.days.map((d, di) => lockedDay(di) ? '' : dayHTML(d, di)).join('')}
       ${anyLocked() ? lockedDaysHTML() : ''}
       ${readOnly || anyLocked() ? '' : `<button class="add-link" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}
       <p class="trust-line foot">${esc(t('Every stop is a real place checked on Wikipedia or OpenStreetMap. Hours and prices change — check before you go.'))}</p>`;
+  }
+
+  // Trips made before every meal and break had to have a photo: offer to swap the ones without for similar
+  // places nearby that have one. Only on a press; places with nothing better nearby are left alone after.
+  const photoless = () => readOnly || !T || T.photoSwapOff ? [] : allStops().map(x => x.s).filter(s => ROLE[s.role] && !s.image && s.imgTried === 2 && !s.noSwap);
+  function photoSwapHTML() {
+    const n = photoless().length;
+    if (!n) return '';
+    return `<div class="banner banner-photo"><span class="bp-ic">${I('camera')}</span><p>${esc(t('{n} in this plan have no photo yet. Swap them for similar places nearby that do?', { n: OT.pl(n, 'stop') }))}</p><div class="row"><button class="btn btn-go btn-sm" data-act="photo-swap">${esc(t('Swap for places with photos'))}</button><button class="btn btn-quiet btn-sm" data-act="photo-keep">${esc(t('Keep them'))}</button></div></div>`;
+  }
+  async function photoSwapRun(btn) {
+    const list = photoless();
+    if (!list.length) return;
+    const ids = new Set(list.map(s => s.id));
+    btn.disabled = true; btn.innerHTML = `<span class="spin"></span>${esc(t('Looking for places with photos…'))}`;
+    const D = T.destination;
+    const compact = { destination: { name: D.name, lat: D.lat, lon: D.lon, countryCode: D.countryCode, admin: D.admin, timezone: D.timezone }, startDate: T.startDate,
+      days: T.days.map(d => ({ stops: d.stops.map(s => ({ id: s.id, name: s.name, lat: s.lat, lon: s.lon, role: s.role, slot: s.slot, minutes: s.minutes, romantic: !!s.romantic, osm: s.osm || null, image: s.image || null })) })) };
+    let r;
+    try { r = await OT.api('/api/ai?action=photos', { method: 'POST', body: { trip: compact, lang: OT.lang }, timeout: 45000 }); }
+    catch (e) { btn.disabled = false; btn.textContent = t('Swap for places with photos'); OT.toast(e.message, { bad: true }); return; }
+    const before = JSON.parse(JSON.stringify(T.days));
+    const byId = new Map((r.swaps || []).map(w => [w.id, w.stop]));
+    mutate(tr => {
+      tr.days.forEach(d => { d.stops = d.stops.map(s => {
+        const n = byId.get(s.id);
+        if (n) return { ...n, id: s.id, note: s.note || '', done: !!s.done, swappedFrom: s.name };
+        return ids.has(s.id) ? { ...s, noSwap: true } : s;
+      }); });
+    }, { full: true });
+    const k = byId.size, left = ids.size - k;
+    const msg = !k ? t('Nothing similar nearby has a photo, so these stay.') : left ? t('Swapped {n}. {m} had nothing similar nearby with a photo.', { n: OT.pl(k, 'stop'), m: left }) : t('Swapped {n} — every meal and break now has a photo.', { n: OT.pl(k, 'stop') });
+    OT.toast(msg, k ? { action: t('Undo'), onAction: () => mutate(tr => { tr.days = before; }, { full: true }) } : {});
   }
 
   function lockedDaysHTML() {
@@ -1782,6 +1821,8 @@
       case 'ai': aiOpen ? closeAI() : openAI(); break;
       case 'save-account': saveToAccount(); break;
       case 'unlock-days': unlockDays(); break;
+      case 'photo-swap': photoSwapRun(el); break;
+      case 'photo-keep': mutate(tr => { tr.photoSwapOff = true; }); break;
       case 'claim-trial': try { el.disabled = true; await claimTrial(); } catch (err) { el.disabled = false; OT.toast(err.message, { bad: true }); } break;
       case 'pro': proWall('', el.dataset.f || null); break;
       case 'copy-shared': copyShared(); break;

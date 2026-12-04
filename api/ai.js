@@ -1,6 +1,6 @@
 // AI itinerary generation and AI editing. Every stop is verified against Wikipedia or OpenStreetMap.
 const crypto = require('crypto');
-const { send, fail, body, q, sameOrigin } = require('./_lib/http');
+const { send, fail, body, q, sameOrigin, ipKey, memoryLimit } = require('./_lib/http');
 const { currentUser } = require('./_lib/auth');
 const plans = require('./_lib/plans');
 const geo = require('./_lib/geo');
@@ -60,6 +60,7 @@ function orderDay(stops) {
 }
 const meters = (a, b) => { const m = geo.km(a.lat, a.lon, b.lat, b.lon) * 1000; return m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1)} km`; };
 const FILL = {
+  breakfast: { cats: ['cafe', 'pastry'], maxKm: 1.2, slot: 'morning', minutes: 45, en: d => `Café ${d} from your first stop — for breakfast.`, bg: d => `Кафене на ${d} от първата спирка — за закуска.` },
   lunch: { cats: ['restaurant'], maxKm: 2, slot: 'lunch', minutes: 75, en: d => `Restaurant ${d} from your morning stops — an easy place for lunch.`, bg: d => `Ресторант на ${d} от сутрешните ви спирки — удобен за обяд.` },
   dinner: { cats: ['restaurant'], maxKm: 2, slot: 'evening', minutes: 90, en: d => `Restaurant ${d} from where the day ends — for dinner.`, bg: d => `Ресторант на ${d} от мястото, където завършва денят — за вечеря.` },
   coffee: { cats: ['cafe', 'pastry'], maxKm: 1.6, slot: 'afternoon', minutes: 30, en: d => `Café ${d} off your route for a coffee or something sweet.`, bg: d => `Кафене на ${d} от маршрута — за кафе или нещо сладко.` },
@@ -142,6 +143,58 @@ async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, wa
   if (out.removed || out.moved || out.dropped || out.sunsets) console.log('[repair]', JSON.stringify({ ...out, why: r.removed.map(x => `${x.role}:${x.why}`).concat(r.moved.map(m => `visit:${m.why}`), r.dropped.map(m => `drop:${m.why}`)) }));
   return out;
 }
+/* ---------------- Every meal and break with a real photo ---------------- */
+// A café, restaurant, bar, shop or viewpoint that has no photo of its own (Wikimedia, its OpenStreetMap entry or
+// its own website) is swapped for the closest place of the same kind that does: same role, same time of day,
+// open then, within walking distance. Up to three candidates per stop, their photos checked together.
+// A stop is only kept without a photo when nothing nearby has one.
+async function photoSwap(days, { dest, lang, pre = null, calDays = [], budgetMs = 8000, only = null }) {
+  const t0 = Date.now();
+  const left = () => budgetMs - (Date.now() - t0);
+  const todo = [];
+  days.forEach((d, di) => d.stops.forEach((s, at) => {
+    if (!s.image && FILL[s.role] && Number.isFinite(Number(s.lat)) && (!only || only.has(s.id))) todo.push({ d, di, s });
+  }));
+  if (!todo.length) return { swapped: 0, left: 0, swaps: [] };
+  const places = require('./_lib/places');
+  const cc = String(dest.countryCode || '').toUpperCase();
+  const all = days.flatMap(d => d.stops);
+  const used = new Set(all.flatMap(s => [String(s.name || '').toLowerCase(), s.osm].filter(Boolean)));
+  const avoid = all.filter(s => s.role !== 'visit');
+  const cands = todo.map(() => []);
+  for (let round = 0; round < 3 && left() > budgetMs * 0.45; round++) {
+    const needs = todo.map(x => {
+      const c = calDays[x.di] || {};
+      return { role: x.s.role, c: { lat: Number(x.s.lat), lon: Number(x.s.lon) }, date: c.date || null, holiday: !!c.holiday, window: cal.windowOf(x.s.role, cc), cats: FILL[x.s.role].cats, maxKm: Math.min(FILL[x.s.role].maxKm, 1.4) };
+    });
+    let picks = [];
+    try { picks = await Promise.race([places.forNeeds(needs, { used, pre, cc, avoid }), sleep(Math.max(400, left() - budgetMs * 0.45), [])]); }
+    catch (e) { console.error('[photoSwap] candidates:', e.message); }
+    if (!picks.some(Boolean)) break;
+    picks.forEach((p, k) => {
+      if (!p) return;
+      used.add(String(p.name || '').toLowerCase()); if (p.osm) used.add(p.osm);
+      const x = todo[k], f = FILL[x.s.role];
+      cands[k].push(cleanStop({ ...p, role: x.s.role, slot: x.s.slot || f.slot, minutes: x.s.minutes || f.minutes, romantic: !!x.s.romantic, why: (lang === 'bg' ? f.bg : f.en)(meters(x.s, p)), tip: '', verified: 'osm', filled: true }, 0, lang));
+    });
+  }
+  const flat = cands.flat();
+  if (flat.length && left() > 800) await Promise.race([geo.enrichImages(flat, { budgetMs: Math.max(800, left() - 300) }), sleep(Math.max(800, left()))]);
+  const swaps = [];
+  todo.forEach((x, k) => {
+    const pick = cands[k].find(c => c.image);
+    if (!pick) return;
+    const at = x.d.stops.indexOf(x.s);
+    if (at < 0) return;
+    pick.id = x.s.id; // the stop keeps its place in the day (and its notes, done mark and bookings on the client)
+    x.d.stops[at] = pick;
+    swaps.push({ id: x.s.id, from: x.s.name, stop: pick });
+  });
+  const out = { swapped: swaps.length, left: todo.length - swaps.length, swaps };
+  console.log('[photoSwap]', JSON.stringify({ todo: todo.length, cands: flat.length, withPhoto: flat.filter(c => c.image).length, swapped: out.swapped, ms: Date.now() - t0 }));
+  return out;
+}
+
 function repairNote(fix, lang) {
   const bg = lang === 'bg', parts = [];
   if (fix.replaced) parts.push(bg ? `смених ${fix.replaced} ${fix.replaced === 1 ? 'място, затворено' : 'места, затворени'} по това време` : `replaced ${fix.replaced} ${fix.replaced === 1 ? 'place that is' : 'places that are'} closed at that time`);
@@ -368,6 +421,10 @@ async function generate(req, res, user) {
       return fail(res, 422, 'THIN', lang === 'bg' ? `Около ${where} има достатъчно проверени места за ${good === 1 ? '1 пълен ден' : good + ' пълни дни'}, не за ${wantDays}. Планирайте ${good === 1 ? '1 ден' : good + ' дни'} или изберете по-голям град наблизо.` : `Around ${where} there are enough verified places for ${good} full day${good === 1 ? '' : 's'}, not ${wantDays}. Plan ${good} day${good === 1 ? '' : 's'}, or pick a bigger place nearby.`, { fitDays: good });
     }
     await Promise.race([geo.enrichImages(days.flatMap(d => d.stops)), new Promise(r => setTimeout(r, clamp(84000 - (Date.now() - t0), 1500, 12000)))]);
+    if (Date.now() - t0 < 79000) {
+      try { await photoSwap(days, { dest, lang, pre: preP, calDays: calOf(await Promise.race([weatherP, sleep(500, null)])), budgetMs: clamp(85500 - (Date.now() - t0), 2000, 9000) }); }
+      catch (e) { console.error('[ai.generate] photoSwap failed:', e.message); }
+    }
   }
   if (!days.length) {
     track('trip_generate_failed', { user, props: { dest: dest.name, err: String(aiError || '').slice(0, 200) } });
@@ -482,11 +539,37 @@ async function edit(req, res, user) {
     const added = days.flatMap(d => d.stops).filter(s => s.filled && !s.image);
     if (added.length) await Promise.race([geo.enrichImages(added), sleep(6000)]);
   } catch (e) { console.error('[ai.edit] repair failed:', e.message); }
+  try {
+    const fresh = new Set(days.flatMap(d => d.stops).filter(s => s.added === 'ai' || s.filled).map(s => s.id));
+    if (fresh.size) await photoSwap(days, { dest: { ...dest, countryCode: cc }, lang, calDays: calFor(days.length), budgetMs: 7000, only: fresh });
+  } catch (e) { console.error('[ai.edit] photoSwap failed:', e.message); }
 
   await plans.commit(quota, 'edit');
   await plans.commit(tq, 'edit'); // only a change that reaches the trip counts towards its free changes
   track('ai_edit', { user, props: { dest: dest.name, dropped: dropped.length } });
   return send(res, 200, { reply: (String(out.reply || '').slice(0, 600) + repairNote(fix, lang)).trim(), changed: true, days, dropped, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier, tripUsed: tq.limit == null ? null : tq.used + 1, tripLimit: tq.limit } });
+}
+
+/* ---------------- Photos for a saved trip ---------------- */
+// Trips made before every meal and break had to have a photo: the traveller can swap the ones without for
+// similar places nearby that have one (they press a button; nothing changes on its own).
+async function photos(req, res, user) {
+  if (!memoryLimit(ipKey(req) + ':photoswap', 6, 600000)) return fail(res, 429, 'RATE', 'Too many requests. Try again in a few minutes.');
+  const b = body(req);
+  const lang = b.lang === 'bg' ? 'bg' : 'en';
+  const trip = b.trip;
+  if (!trip || !Array.isArray(trip.days) || !trip.destination || trip.days.length > 21) return fail(res, 400, 'BAD_INPUT', 'Missing trip.');
+  const td = trip.destination;
+  const dest = { name: String(td.name || ''), lat: Number(td.lat), lon: Number(td.lon), countryCode: String(td.countryCode || '').toLowerCase(), admin: td.admin || null, timezone: td.timezone || null };
+  if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lon)) return fail(res, 400, 'BAD_INPUT', 'Missing destination.');
+  const days = trip.days.map(d => ({ stops: (Array.isArray(d.stops) ? d.stops : []).slice(0, 30).map(s => ({
+    id: String(s.id || ''), name: String(s.name || '').slice(0, 120), lat: Number(s.lat), lon: Number(s.lon), role: String(s.role || ''), slot: s.slot, minutes: s.minutes,
+    romantic: !!s.romantic, osm: s.osm || null, image: s.image || null
+  })) }));
+  const calDays = cal.calendar({ startDate: /^\d{4}-\d{2}-\d{2}$/.test(trip.startDate || '') ? trip.startDate : null, days: days.length, cc: dest.countryCode, admin: dest.admin, lat: dest.lat, lon: dest.lon, tz: dest.timezone });
+  const r = await photoSwap(days, { dest, lang, calDays, budgetMs: 20000 });
+  track('photo_swap', { user, props: { dest: dest.name, swapped: r.swapped, left: r.left } });
+  return send(res, 200, { swaps: r.swaps.map(w => ({ id: w.id, from: w.from, stop: w.stop })), left: r.left });
 }
 
 /* ---------------- Swap one stop ---------------- */
@@ -627,6 +710,10 @@ async function fill(req, res, user) {
     }
   }
   await Promise.race([geo.enrichImages(fresh), new Promise(r => setTimeout(r, clamp(80000 - (Date.now() - t0), 1500, 12000)))]);
+  try {
+    const r = await photoSwap([day], { dest, lang, calDays: [{ date, holiday: null }], budgetMs: clamp(85000 - (Date.now() - t0), 2000, 7000), only: new Set(fresh.map(x => x.id)) });
+    r.swaps.forEach(w => { const k = fresh.findIndex(x => x.id === w.id); if (k >= 0) fresh[k] = w.stop; });
+  } catch (e) { console.error('[ai.fill] photoSwap failed:', e.message); }
   await plans.commit(quota, 'edit');
   track('day_filled', { user, props: { dest: dest.name, added: fresh.length } });
   return send(res, 200, { added: fresh.map(x => ({ ...x, added: 'fill' })), order: day.stops.map(x => x.id), usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
@@ -642,6 +729,7 @@ module.exports = async function handler(req, res) {
     if (action === 'edit') return await edit(req, res, user);
     if (action === 'swap') return await swap(req, res, user);
     if (action === 'fill') return await fill(req, res, user);
+    if (action === 'photos') return await photos(req, res, user);
     return fail(res, 404, 'UNKNOWN', 'Unknown action');
   } catch (e) {
     return fail(res, 500, 'SERVER', 'Something went wrong. Please try again.');
@@ -650,3 +738,4 @@ module.exports = async function handler(req, res) {
 
 // For tests: the calendar check on its own.
 module.exports.repair = repair;
+module.exports.photoSwap = photoSwap;

@@ -982,4 +982,12 @@ window.OT.BG = {
   "Send it to your calendar, to your maps or GPS app as a .gpx file, or print it as a clean PDF.": "Изпратете го в календара си, в приложението за карти или GPS като .gpx файл или го отпечатайте като изчистен PDF.",
   "Travel once a year? There’s a pass for that": "Пътувате веднъж в годината? Има пропуск за това",
   "Coming with Pro: a Trip Pass gives one trip everything in Pro for {pass}, with no subscription.": "Идва с Pro: Trip Pass дава на едно пътуване всичко от Pro за {pass}, без абонамент.",
+  "{n} in this plan have no photo yet. Swap them for similar places nearby that do?": "{n} в този план все още нямат снимка. Да ги сменим ли с подобни места наблизо, които имат?",
+  "Swap for places with photos": "Смени с места със снимки",
+  "Keep them": "Остави ги",
+  "Looking for places with photos…": "Търсим места със снимки…",
+  "Nothing similar nearby has a photo, so these stay.": "Наблизо няма подобни места със снимка, затова тези остават.",
+  "Swapped {n}. {m} had nothing similar nearby with a photo.": "Сменени: {n}. За {m} наблизо нямаше подобно място със снимка.",
+  "Swapped {n} — every meal and break now has a photo.": "Сменени: {n} — вече всяко хранене и почивка има снимка.",
+  "Café {d} from your first stop — for breakfast.": "Кафене на {d} от първата спирка — за закуска.",
 };

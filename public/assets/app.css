@@ -1060,3 +1060,47 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .dyk-nav{display:none}
 }
 @media (prefers-reduced-motion:reduce){.dyk,.dyk *,.dyk:before,.dyk:after,.dyk *:after{animation:none!important}.dyk-draw{stroke-dashoffset:0}.dyk-bub,.dyk-icon,.dyk-pill,.dyk-up{opacity:1;transform:none}}
+
+/* Stop cards: a big photo panel (time and what the stop is for on top of it) and a calm text side. */
+.stop-card{grid-template-columns:minmax(210px,40%) minmax(0,1fr);gap:0;padding:0;overflow:hidden;border-radius:22px;border:1px solid var(--line);box-shadow:0 1px 2px rgba(23,63,51,.04);margin-bottom:6px;transition:box-shadow .25s,transform .25s}
+.stop-card:hover{box-shadow:0 14px 34px rgba(23,63,51,.1);transform:translateY(-1px)}
+.stop-pic{position:relative;min-height:180px;overflow:hidden;background:var(--paper-2)}
+.stop-pic .stop-media{position:absolute;inset:0;width:100%;height:100%;border-radius:0}
+.stop-pic .stop-media img{transition:transform .6s cubic-bezier(.2,.8,.2,1)}
+.stop-card:hover .stop-pic .stop-media img{transform:scale(1.045)}
+.stop-pic:after{content:"";position:absolute;inset:0;pointer-events:none;background:linear-gradient(180deg,rgba(10,24,19,.28) 0,rgba(10,24,19,0) 34%,rgba(10,24,19,0) 70%,rgba(10,24,19,.22))}
+.pic-time{position:absolute;z-index:2;left:10px;top:10px;padding:5px 11px;border-radius:999px;background:rgba(13,30,24,.72);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);color:#fff;font-weight:700;font-size:13.5px;font-variant-numeric:tabular-nums;letter-spacing:.01em;pointer-events:none}
+.pic-role{position:absolute;z-index:2;right:10px;top:10px;display:inline-flex;align-items:center;gap:5px;padding:5px 11px 5px 9px;border-radius:999px;background:rgba(255,255,255,.9);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);font-size:12.5px;font-weight:700;color:color-mix(in srgb,var(--rc,#2c6b56) 80%,#000);box-shadow:0 2px 8px rgba(0,0,0,.12);pointer-events:none}
+.pic-role .ic{width:14px;height:14px}
+.pic-role.r-breakfast,.pic-role.r-coffee{--rc:#b5762a}.pic-role.r-lunch,.pic-role.r-dinner{--rc:#c0582f}.pic-role.r-shopping{--rc:#b0457a}.pic-role.r-sunset{--rc:#c4682a}.pic-role.r-evening{--rc:#5a4fb0}
+.stop-pic .ph-note{z-index:2}
+.stop-main{padding:16px 18px 10px 20px;gap:7px}
+.stop-name{font-size:19px;font-weight:700;letter-spacing:-.015em;line-height:1.25}
+.stop-meta{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;font-size:13.5px;color:var(--muted)}
+.stop-meta>.ic{width:14px;height:14px;margin-right:-7px}
+.stop-meta .book{display:inline-flex;align-items:center;gap:5px;color:var(--warn);font-weight:600}
+.stop-meta .book .ic{width:14px;height:14px}
+.stop-why{-webkit-line-clamp:3;font-size:14.5px;color:var(--ink-2)}
+.stop-tip{background:#f6faea;border-radius:12px;padding:8px 11px;font-size:13.5px}
+.stop-actions{margin-top:4px;gap:8px;justify-content:flex-start}
+.stop-actions .nav-link{border:1px solid color-mix(in srgb,var(--brand) 35%,#fff);border-radius:999px;padding:7px 14px;background:var(--surface);transition:background .15s}
+.stop-actions .nav-link:hover{background:var(--brand-soft);text-decoration:none}
+.more-link{border:0;background:transparent;font:inherit;font-size:14px;font-weight:600;color:var(--ink-2);padding:7px 8px;cursor:pointer}
+.more-link:hover{color:var(--brand)}
+.stop-actions .icon-btn{margin-left:auto}
+.stop.done .stop-card{opacity:.72}
+.stop.done .stop-pic .stop-media{filter:grayscale(.6)}
+@media (max-width:640px){
+  .stop-card{grid-template-columns:1fr;padding:0;border-radius:20px}
+  .stop-pic{min-height:0;aspect-ratio:16/10}
+  .stop-main{padding:12px 14px 8px}
+  .stop-name{font-size:18px}
+  .stop-card:hover{transform:none}
+}
+@media print{.stop-pic{min-height:120px}.pic-time,.pic-role{background:#fff;color:#000}}
+@media (prefers-reduced-motion:reduce){.stop-card,.stop-pic .stop-media img{transition:none}.stop-card:hover{transform:none}.stop-card:hover .stop-pic .stop-media img{transform:none}}
+.banner-photo{background:linear-gradient(135deg,#fff 0%,#f6faea 100%);border-color:color-mix(in srgb,var(--brand) 18%,#fff)}
+.banner-photo .bp-ic{width:38px;height:38px;border-radius:12px;background:var(--lime);display:grid;place-items:center;color:var(--forest);flex:none}
+.banner-photo .bp-ic .ic{width:20px;height:20px}
+.banner-photo p{flex:1;min-width:200px;margin:0}
+.banner-photo .spin{display:inline-block;width:14px;height:14px;border-width:2px;margin-right:8px;vertical-align:-2px}
