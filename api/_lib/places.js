@@ -128,7 +128,8 @@ const { hoursOn, openBetween } = require('../../public/assets/calendar.js');
  */
 // With `many`, each need gets a list of up to that many places instead of one, the ones most likely to have a
 // photo of their own first (a photo or Wikidata entry on OpenStreetMap, then a website), nearer ones before farther.
-const photoLikely = (p, d) => (p.pic ? 4 : 0) + (p.wikidata ? 3 : 0) + (p.website ? 1.5 : 0) - d * 1.5;
+// Local food and well-kept entries still count, so a vegan burger bar doesn't win Christmas dinner on its website alone.
+const photoLikely = (p, d, cc) => (p.pic ? 4 : 0) + (p.wikidata ? 2 : 0) + (p.website ? 1.5 : 0) + quality(p, cc) * 0.6 - d * 1.5;
 async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = [], many = 0 } = {}) {
   const base = pre ? await pre.catch(() => null) : null;
   const areas = [];
@@ -160,7 +161,7 @@ async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = 
       })
       .map(p => ({ p, d: km(n.c.lat, n.c.lon, p.lat, p.lon) })).filter(x => x.d <= lim);
     if (many) {
-      const list = pool.sort((x, y) => photoLikely(y.p, y.d) - photoLikely(x.p, x.d)).slice(0, many).map(x => x.p);
+      const list = pool.sort((x, y) => photoLikely(y.p, y.d, cc) - photoLikely(x.p, x.d, cc)).slice(0, many).map(x => x.p);
       list.forEach(p => { names.add(plain(p.name)); if (p.osm) ids.add(p.osm); picked.push(p); });
       return list;
     }
