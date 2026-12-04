@@ -64,7 +64,8 @@ async function nominatimTag(tag, box, limit = 40) {
       ...(t.cuisine ? { cuisine: CUISINE(t.cuisine).slice(0, 80) } : {}),
       ...(web && /^https?:\/\//i.test(web) ? { website: String(web).slice(0, 300) } : {}),
       ...(t.phone || t['contact:phone'] ? { phone: String(t.phone || t['contact:phone']).split(';')[0].slice(0, 40) } : {}),
-      ...(t.wikidata ? { wikidata: t.wikidata } : {})
+      ...(t.wikidata ? { wikidata: t.wikidata } : {}),
+      ...(t.image || t.wikimedia_commons || t['image:0'] ? { pic: true } : {})
     });
   }
   return out.filter(keep);
@@ -125,7 +126,10 @@ const { hoursOn, openBetween } = require('../../public/assets/calendar.js');
  * destination's prefetched lists); each need gets a close, well-documented place that is not used yet.
  * needs: [{ cats, c, maxKm }] → array of places (or null) in the same order.
  */
-async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = [] } = {}) {
+// With `many`, each need gets a list of up to that many places instead of one, the ones most likely to have a
+// photo of their own first (a photo or Wikidata entry on OpenStreetMap, then a website), nearer ones before farther.
+const photoLikely = (p, d) => (p.pic ? 4 : 0) + (p.wikidata ? 3 : 0) + (p.website ? 1.5 : 0) - d * 1.5;
+async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = [], many = 0 } = {}) {
   const base = pre ? await pre.catch(() => null) : null;
   const areas = [];
   for (const n of needs) {
@@ -155,6 +159,11 @@ async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = 
         return !n.window || !h.open || openBetween(h.open, n.window[0], n.window[1], n.window[2]); // open when the meal is
       })
       .map(p => ({ p, d: km(n.c.lat, n.c.lon, p.lat, p.lon) })).filter(x => x.d <= lim);
+    if (many) {
+      const list = pool.sort((x, y) => photoLikely(y.p, y.d) - photoLikely(x.p, x.d)).slice(0, many).map(x => x.p);
+      list.forEach(p => { names.add(plain(p.name)); if (p.osm) ids.add(p.osm); picked.push(p); });
+      return list;
+    }
     // Close matters most; a better-documented place may be a little further away.
     const best = pool.sort((x, y) => (x.d - quality(x.p, cc) * 0.25) - (y.d - quality(y.p, cc) * 0.25))[0];
     if (!best) return null;

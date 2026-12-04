@@ -608,7 +608,7 @@ async function photoFor(s) {
 }
 
 /** Finds or upgrades photos. Stops already checked with the current method are skipped. */
-async function enrichImages(stops, { budgetMs = 7000 } = {}) {
+async function enrichImages(stops, { budgetMs = 7000, concurrency = 6 } = {}) {
   const V = require('./photos').PHOTO_V;
   const todo = stops.filter(s => s && s.imgV !== V && Number.isFinite(Number(s.lat)));
   if (!todo.length) return stops;
@@ -616,7 +616,7 @@ async function enrichImages(stops, { budgetMs = 7000 } = {}) {
   const t0 = Date.now();
   const tags = await Promise.race([require('./placephoto').osmTags(todo).catch(() => new Map()), new Promise(r => setTimeout(() => r(new Map()), Math.min(3000, budgetMs / 3)))]);
   todo.forEach(s => { Object.defineProperty(s, '_tags', { value: tags.get(s.osm) || {}, enumerable: false, configurable: true }); });
-  const work = pool(todo, 6, async s => { const p = await photoFor(s); if (p) Object.assign(s, p); });
+  const work = pool(todo, concurrency, async s => { const p = await photoFor(s); if (p) Object.assign(s, p); });
   await Promise.race([work, new Promise(r => setTimeout(r, Math.max(1000, budgetMs - (Date.now() - t0))))]);
   return stops;
 }

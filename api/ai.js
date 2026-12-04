@@ -146,7 +146,7 @@ async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, wa
 /* ---------------- Every meal and break with a real photo ---------------- */
 // A café, restaurant, bar, shop or viewpoint that has no photo of its own (Wikimedia, its OpenStreetMap entry or
 // its own website) is swapped for the closest place of the same kind that does: same role, same time of day,
-// open then, within walking distance. Up to three candidates per stop, their photos checked together.
+// open then, within walking distance. Up to five candidates per stop, likeliest to have a photo first, checked together.
 // A stop is only kept without a photo when nothing nearby has one.
 async function photoSwap(days, { dest, lang, pre = null, calDays = [], budgetMs = 8000, only = null }) {
   const t0 = Date.now();
@@ -161,25 +161,20 @@ async function photoSwap(days, { dest, lang, pre = null, calDays = [], budgetMs 
   const all = days.flatMap(d => d.stops);
   const used = new Set(all.flatMap(s => [String(s.name || '').toLowerCase(), s.osm].filter(Boolean)));
   const avoid = all.filter(s => s.role !== 'visit');
-  const cands = todo.map(() => []);
-  for (let round = 0; round < 3 && left() > budgetMs * 0.45; round++) {
-    const needs = todo.map(x => {
-      const c = calDays[x.di] || {};
-      return { role: x.s.role, c: { lat: Number(x.s.lat), lon: Number(x.s.lon) }, date: c.date || null, holiday: !!c.holiday, window: cal.windowOf(x.s.role, cc), cats: FILL[x.s.role].cats, maxKm: Math.min(FILL[x.s.role].maxKm, 1.4) };
-    });
-    let picks = [];
-    try { picks = await Promise.race([places.forNeeds(needs, { used, pre, cc, avoid }), sleep(Math.max(400, left() - budgetMs * 0.45), [])]); }
-    catch (e) { console.error('[photoSwap] candidates:', e.message); }
-    if (!picks.some(Boolean)) break;
-    picks.forEach((p, k) => {
-      if (!p) return;
-      used.add(String(p.name || '').toLowerCase()); if (p.osm) used.add(p.osm);
-      const x = todo[k], f = FILL[x.s.role];
-      cands[k].push(cleanStop({ ...p, role: x.s.role, slot: x.s.slot || f.slot, minutes: x.s.minutes || f.minutes, romantic: !!x.s.romantic, why: (lang === 'bg' ? f.bg : f.en)(meters(x.s, p)), tip: '', verified: 'osm', filled: true }, 0, lang));
-    });
-  }
+  // One search: up to five places per stop, the likeliest to have a photo first; their photos are checked together.
+  const needs = todo.map(x => {
+    const c = calDays[x.di] || {};
+    return { role: x.s.role, c: { lat: Number(x.s.lat), lon: Number(x.s.lon) }, date: c.date || null, holiday: !!c.holiday, window: cal.windowOf(x.s.role, cc), cats: FILL[x.s.role].cats, maxKm: Math.min(FILL[x.s.role].maxKm, 1.4) };
+  });
+  let lists = [];
+  try { lists = await Promise.race([places.forNeeds(needs, { used, pre, cc, avoid, many: 5 }), sleep(Math.max(1000, budgetMs * 0.4), [])]); }
+  catch (e) { console.error('[photoSwap] candidates:', e.message); }
+  const cands = todo.map((x, k) => (lists[k] || []).map(p => {
+    const f = FILL[x.s.role];
+    return cleanStop({ ...p, role: x.s.role, slot: x.s.slot || f.slot, minutes: x.s.minutes || f.minutes, romantic: !!x.s.romantic, why: (lang === 'bg' ? f.bg : f.en)(meters(x.s, p)), tip: '', verified: 'osm', filled: true }, 0, lang);
+  }));
   const flat = cands.flat();
-  if (flat.length && left() > 800) await Promise.race([geo.enrichImages(flat, { budgetMs: Math.max(800, left() - 300) }), sleep(Math.max(800, left()))]);
+  if (flat.length && left() > 800) await Promise.race([geo.enrichImages(flat, { budgetMs: Math.max(800, left() - 300), concurrency: 12 }), sleep(Math.max(800, left()))]);
   const swaps = [];
   todo.forEach((x, k) => {
     const pick = cands[k].find(c => c.image);
@@ -422,7 +417,7 @@ async function generate(req, res, user) {
     }
     await Promise.race([geo.enrichImages(days.flatMap(d => d.stops)), new Promise(r => setTimeout(r, clamp(84000 - (Date.now() - t0), 1500, 12000)))]);
     if (Date.now() - t0 < 79000) {
-      try { await photoSwap(days, { dest, lang, pre: preP, calDays: calOf(await Promise.race([weatherP, sleep(500, null)])), budgetMs: clamp(85500 - (Date.now() - t0), 2000, 9000) }); }
+      try { await photoSwap(days, { dest, lang, pre: preP, calDays: calOf(await Promise.race([weatherP, sleep(500, null)])), budgetMs: clamp(85000 - (Date.now() - t0), 2000, 14000) }); }
       catch (e) { console.error('[ai.generate] photoSwap failed:', e.message); }
     }
   }
