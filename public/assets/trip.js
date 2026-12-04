@@ -224,7 +224,7 @@
         // The re-check found the old photo doesn't belong to the place: drop it (a 3D view of the spot shows instead).
         if (!p.image && s.image) { Object.assign(s, { image: null, imageSource: null, imagePage: null, imageBy: null }); changed = true; }
         if (s.imgV !== PHOTO_V) { s.imgV = PHOTO_V; changed = true; }
-        if (!s.image) s.imgTried = 2;
+        if (!s.image && s.imgTried !== 2) { s.imgTried = 2; changed = true; }
       });
       if (changed) { if (readOnly) renderMain(); else mutate(() => {}, { map: false }); }
     }

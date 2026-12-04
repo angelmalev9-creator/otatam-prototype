@@ -175,10 +175,12 @@ async function photoSwap(days, { dest, lang, pre = null, calDays = [], budgetMs 
   }));
   const flat = cands.flat();
   if (flat.length && left() > 800) await Promise.race([geo.enrichImages(flat, { budgetMs: Math.max(800, left() - 300), concurrency: 12 }), sleep(Math.max(800, left()))]);
+  const V = require('./_lib/photos').PHOTO_V;
   const swaps = [];
   todo.forEach((x, k) => {
     const pick = cands[k].find(c => c.image);
-    if (!pick) return;
+    // Every nearby candidate was checked and none has a photo: don't offer this swap again later.
+    if (!pick) { if (cands[k].length && cands[k].every(c => c.imgV === V)) x.s.noSwap = true; return; }
     const at = x.d.stops.indexOf(x.s);
     if (at < 0) return;
     pick.id = x.s.id; // the stop keeps its place in the day (and its notes, done mark and bookings on the client)
