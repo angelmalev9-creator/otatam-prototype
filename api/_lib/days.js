@@ -24,7 +24,7 @@ function calendarLines(cal) {
   return cal.map((c, i) => {
     if (!c.date) return null;
     const bits = [`Day ${i + 1}: ${c.weekday} ${c.date}`];
-    if (c.holiday) bits.push(`public holiday (${c.holiday})${C.bigClosure(c.date) ? ': most museums, markets and shops are closed' : ': many shops and some museums are closed'}`);
+    if (c.holiday) bits.push(`public holiday (${c.holiday})${C.bigClosure(c.date) ? ': most museums, ticketed monuments and archaeological sites, markets and shops are closed — plan churches, squares, viewpoints, parks and walks' : ': many shops and some museums are closed'}`);
     if (c.sunset != null) bits.push(`sunset ${C.clock(c.sunset)}`);
     return bits.join(' — ');
   }).filter(Boolean);
@@ -91,9 +91,10 @@ function closedOn(s, c) {
   if (!c || !c.date) return null;
   const h = C.hoursOn(s.hours, c.date, !!c.holiday);
   if (h && h.closed) return c.holiday ? 'holiday' : 'closed';
-  // On Christmas Day and New Year's Day museums, markets and shops are shut unless their hours name public
-  // holidays ("PH 10:00-14:00"); ordinary weekday hours do not count for those two days.
-  if (C.bigClosure(c.date) && (s.kind === 'museum' || s.kind === 'shopping' || s.role === 'shopping') && !(h && h.open && /\bPH\b/.test(s.hours || ''))) return 'holiday';
+  // On Christmas Day and New Year's Day museums, ticketed sights (the Colosseum, palaces, towers), markets and
+  // shops are shut unless their hours name public holidays ("PH 10:00-14:00"); ordinary weekday hours do not
+  // count for those two days. A sight that is open after all only moves to another day of the trip.
+  if (C.bigClosure(c.date) && (s.kind === 'museum' || s.kind === 'shopping' || s.role === 'shopping' || (s.role === 'visit' && s.book)) && !(h && h.open && /\bPH\b/.test(s.hours || ''))) return 'holiday';
   return null;
 }
 
