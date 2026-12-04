@@ -206,7 +206,9 @@
     });
     for (let round = 0; round < 3; round++) {
       // Also stops still without any picture: they get the nearest Wikipedia place's photo, labelled as such.
-      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && s.imgTried !== 2) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V))).slice(0, 24);
+      // A stop that got nothing is asked again after a few days (a source may have been slow or added since).
+      const stale = s => s.imgTried === 2 && Date.now() - (Number(s.imgTriedAt) || 0) > 3 * 864e5;
+      const need = allStops().map(x => x.s).filter(s => !photoAsked.has(s.id) && ((!s.image && (s.imgTried !== 2 || stale(s))) || (s.imgV !== PHOTO_V && s.imgTried !== PHOTO_V))).slice(0, 24);
       if (!need.length) return;
       need.forEach(s => photoAsked.add(s.id));
       let r;
@@ -217,14 +219,14 @@
       let changed = false;
       need.forEach(s => {
         const p = r.photos && r.photos[s.id];
-        if (!p) { if (!s.image) { s.imgTried = 2; changed = true; } return; }
+        if (!p) { if (!s.image) { s.imgTried = 2; s.imgTriedAt = Date.now(); changed = true; } return; }
         if (s.near) { delete s.near; delete s.nearTried; changed = true; } // pictures of other places nearby are no longer shown
         if (p.imgV !== PHOTO_V) return;
         if (p.image && p.image !== s.image) { Object.assign(s, { image: p.image, imageSource: p.imageSource, imagePage: p.imagePage, imageBy: p.imageBy }); changed = true; }
         // The re-check found the old photo doesn't belong to the place: drop it (a 3D view of the spot shows instead).
         if (!p.image && s.image) { Object.assign(s, { image: null, imageSource: null, imagePage: null, imageBy: null }); changed = true; }
         if (s.imgV !== PHOTO_V) { s.imgV = PHOTO_V; changed = true; }
-        if (!s.image && s.imgTried !== 2) { s.imgTried = 2; changed = true; }
+        if (!s.image && (s.imgTried !== 2 || stale(s))) { s.imgTried = 2; s.imgTriedAt = Date.now(); changed = true; }
       });
       if (changed) { if (readOnly) renderMain(); else mutate(() => {}, { map: false }); }
     }

@@ -588,6 +588,10 @@ async function commons(params) {
 const EATS = new Set(['food', 'cafe', 'nightlife']);
 async function photoFor(s) {
   const P = require('./photos'), V = P.PHOTO_V;
+  // Cafés, restaurants, bars and shops rarely have a photo of their own: their street photo is looked up
+  // alongside the other sources instead of after them (it is slow), and used only if nothing better turns up.
+  const street = () => require('./street').streetPhoto(Number(s.lat), Number(s.lon), { V }).catch(e => { console.error('[photo] street:', e.message); return null; });
+  const streetP = P.isBusiness(s) ? street() : null;
   let p = null;
   try { p = await P.bestPhoto(s); } catch {}
   if (p) return p;
@@ -604,7 +608,8 @@ async function photoFor(s) {
     } catch {}
   }
   // Still nothing: a street-level photo taken right in front of it (Mapillary, when switched on).
-  try { const st = await require('./street').streetPhoto(Number(s.lat), Number(s.lon), { V }); if (st) return st; } catch (e) { console.error('[photo] street:', e.message); }
+  const st = await (streetP || street());
+  if (st) return st;
   // An earlier guess (text search or nearest photo) that no longer passes is removed.
   return { image: null, imageSource: null, imagePage: null, imageBy: null, imgV: V };
 }

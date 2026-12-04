@@ -49,7 +49,7 @@ async function near(lat, lon, m) {
   const dLat = m / 111320, dLon = m / (111320 * Math.max(0.2, Math.cos(lat * RAD)));
   const bbox = [lon - dLon, lat - dLat, lon + dLon, lat + dLat].map(v => v.toFixed(6)).join(',');
   const d = await getJSON('https://graph.mapillary.com/images?' + new URLSearchParams({
-    access_token: token(), bbox, limit: '100',
+    access_token: token(), bbox, limit: '80',
     fields: 'id,computed_geometry,geometry,computed_compass_angle,compass_angle,captured_at,is_pano,creator'
   }), { timeout: 8000, retries: 1 });
   return (d && d.data) || [];
@@ -58,7 +58,7 @@ async function near(lat, lon, m) {
 async function streetPhoto(lat, lon, { V = require('./photos').PHOTO_V } = {}) {
   if (!enabled() || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   // Close by first; then from further down the street, but only looking straight at it.
-  let b = pick(await near(lat, lon, 60), lat, lon);
+  let b = pick(await near(lat, lon, 56), lat, lon);
   if (!b) b = pick(await near(lat, lon, 95), lat, lon, { maxDist: 90, maxDiff: 25, panos: false });
   if (!b) return null;
   const id = String(b.im.id);

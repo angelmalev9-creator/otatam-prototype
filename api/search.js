@@ -27,7 +27,7 @@ module.exports = async function handler(req, res) {
     const covers = [...new Set((Array.isArray(b.covers) ? b.covers : []).filter(u => typeof u === 'string' && /^https:\/\//.test(u)).map(u => u.slice(0, 500)))].slice(0, 24);
     const P = require('./_lib/photos'), V = P.PHOTO_V;
     const [, coverSt] = await Promise.all([
-      items.length ? geo.enrichImages(items, { budgetMs: 12000 }) : null,
+      items.length ? geo.enrichImages(items, { budgetMs: 20000 }) : null,
       covers.length ? P.urlStatus(covers, 'p18').catch(() => covers.map(() => null)) : []
     ]);
     const photos = {}, coverOk = {};
