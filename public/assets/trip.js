@@ -1494,7 +1494,7 @@
     for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + OT.km(line[i - 1][1], line[i - 1][0], line[i][1], line[i][0]));
     const total = cum[cum.length - 1] || 1e-6, t0 = performance.now(), run = tour && tour.run;
     const look = Math.min(.05, total * .2), lead = Math.min(.04, total * .15); // heading from 50 m ahead; camera aims 40 m ahead
-    const z0 = m.getZoom(), zBase = Math.max(15.7, Math.min(16.7, 16.9 - total * .25)), dz = Math.min(1.1, total * .35);
+    const z0 = m.getZoom(), zBase = Math.max(15.4, Math.min(16.2, 16.5 - total * .25)), dz = Math.min(.9, total * .3);
     let carB = bearing(line[0], along(line, cum, look).pos), camB = m.getBearing(), cam = m.getCenter().toArray(), last = t0;
     return new Promise(res => {
       const step = now => {
@@ -1520,7 +1520,7 @@
   }
   // Arriving: a slow quarter-orbit around the stop while its card is up.
   function orbit(m, center, ms) {
-    m.easeTo({ center, bearing: m.getBearing() + 30, zoom: Math.min(17.2, m.getZoom() + .35), pitch: 63, duration: ms, easing: x => x });
+    m.easeTo({ center, bearing: m.getBearing() + 30, zoom: Math.min(16.6, m.getZoom() + .3), pitch: 62, duration: ms, easing: x => x });
     return wait(ms);
   }
   // Pulls back over a day (or the whole trip): every stop in view, tilted and turned a little.
@@ -1578,7 +1578,7 @@
       const first = [Number(ok[0].lon), Number(ok[0].lat)];
       const head = legs[0] ? bearing(legs[0][0], legs[0][Math.min(legs[0].length - 1, 3)]) : m.getBearing();
       m.getSource('ot-car').setData({ type: 'Feature', properties: { b: head }, geometry: { type: 'Point', coordinates: first } });
-      if (cine) m.flyTo({ center: first, zoom: 16.4, pitch: 62, bearing: head, duration: 3000, curve: 1.6, easing: smoother, essential: true });
+      if (cine) m.flyTo({ center: first, zoom: 16.1, pitch: 62, bearing: head, duration: 3000, curve: 1.6, easing: smoother, essential: true });
       else m.jumpTo({ center: first, zoom: 15.6, pitch: 0, bearing: 0 });
       nowAt(di, d.stops.indexOf(ok[0])); highlight(ok[0].id, false);
       await wait(cine ? 3100 : 900);
