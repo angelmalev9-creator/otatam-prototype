@@ -74,6 +74,13 @@ function fitsAt(s, start, c) {
   const need = Math.min(Number(s.minutes) || 60, 60);
   return C.ranges(h.open).some(([a, b]) => start >= a - 15 && start + need <= b);
 }
+/** The part of the day a stop belongs to at position p of a list (never "lunch": that slot means a meal). */
+function slotAt(list, p) {
+  const prev = list[p - 1], next = list[p];
+  if (!prev) return next && next.slot && next.slot !== 'lunch' ? next.slot : 'morning';
+  if (prev.slot === 'lunch' || prev.role === 'lunch') return 'afternoon';
+  return prev.slot || 'afternoon';
+}
 /** How many sights of the day would arrive outside their opening hours. */
 function misfits(stops, c, cc) {
   const t = times(stops, c && c.sunset, cc);
@@ -122,14 +129,15 @@ function check(days, cal, { cc = '', minVisits = 2 } = {}) {
           if (dj === di || closedOn(s, cal[dj])) return;
           o.stops.forEach((v, k) => {
             if (v.role !== 'visit' || closedOn(v, c)) return;
-            const there = o.stops.slice(); there[k] = s;
-            const here = d.stops.slice(); here[i] = v;
+            const there = o.stops.slice(); there[k] = { ...s, slot: v.slot };
+            const here = d.stops.slice(); here[i] = { ...v, slot: s.slot };
             if (!fitsAt(s, times(there, cal[dj] && cal[dj].sunset, cc)[k].start, cal[dj]) || !fitsAt(v, times(here, c && c.sunset, cc)[i].start, c)) return;
             const dist = geo.km(s.lat, s.lon, v.lat, v.lon);
             if (!best || dist < best.dist) best = { dj, k, v, dist };
           });
         });
         if (best) {
+          [s.slot, best.v.slot] = [best.v.slot, s.slot]; // each takes the part of the day it moves into
           days[best.dj].stops[best.k] = s; d.stops[i] = best.v;
           moved.push({ name: s.name, from: di, to: best.dj, why });
         } else if (d.stops.filter(x => x.role === 'visit').length > minVisits) {
@@ -173,17 +181,16 @@ function fixSunsets(days, cal, cc = '') {
       if (times(trial, sun, cc)[p].arrive <= sun - 10 && misfits(trial, cal[di], cc) <= before) { at = p; break; }
     }
     if (at >= 0) {
+      s.slot = slotAt(d.stops, at) === 'morning' ? 'afternoon' : slotAt(d.stops, at);
       d.stops.splice(at, 0, s);
-      const prev = d.stops[at - 1];
-      s.slot = prev && prev.slot !== 'lunch' && prev.slot !== 'morning' ? prev.slot : 'afternoon';
       out.push({ name: s.name, day: di, to: 'before sunset' });
       // A coffee break now pushed past 18:30 moves in front of the sunset stop, if the sunset is still reached.
       const t = times(d.stops, sun, cc);
       const ci = d.stops.findIndex((x, k) => x.role === 'coffee' && k > at && t[k].start > 18 * 60 + 30);
       if (ci >= 0) {
         const cf = d.stops.splice(ci, 1)[0];
-        const trial = d.stops.slice(0, at).concat([cf], d.stops.slice(at));
-        if (times(trial, sun, cc)[at + 1].arrive <= sun - 10) { d.stops.splice(at, 0, cf); cf.slot = s.slot; }
+        const trial = d.stops.slice(0, at).concat([{ ...cf, slot: 'afternoon' }], d.stops.slice(at));
+        if (times(trial, sun, cc)[at + 1].arrive <= sun - 10) { cf.slot = 'afternoon'; d.stops.splice(at, 0, cf); }
         else out.push({ name: cf.name, day: di, to: 'removed (coffee after dark)' });
       }
     } else {
@@ -195,4 +202,56 @@ function fixSunsets(days, cal, cc = '') {
   return out;
 }
 
-module.exports = { calendar, calendarLines, times, windowOf, check, fixSunsets, closedOn, DINNER };
+/** Stops with known hours that would arrive when the place is shut, plus a sunset stop that misses the light. */
+const MOVABLE = ['visit', 'shopping', 'coffee'];
+function badness(stops, c, cc) {
+  const t = times(stops, c && c.sunset, cc);
+  let n = 0;
+  stops.forEach((s, k) => {
+    if (MOVABLE.includes(s.role) && !fitsAt(s, t[k].start, c)) n++;
+    if (s.role === 'sunset' && c && c.sunset != null && t[k].arrive > c.sunset - 10) n++;
+  });
+  return n;
+}
+
+/**
+ * A sight, shop or coffee stop with known hours that would arrive after closing (or before opening) moves to
+ * the nearest point of its day when it is open, without making anything else miss its hours or the sunset.
+ * A shop or café that fits nowhere that day is left out; a sight stays where it was.
+ */
+function fitTimes(days, cal, cc = '') {
+  const out = [];
+  days.forEach((d, di) => {
+    const c = cal[di];
+    if (!c || !c.date) return;
+    for (let pass = 0; pass < 4; pass++) {
+      const t = times(d.stops, c.sunset, cc);
+      const k = d.stops.findIndex((s, i) => MOVABLE.includes(s.role) && s.hours && !fitsAt(s, t[i].start, c));
+      if (k < 0) break;
+      const before = badness(d.stops, c, cc);
+      const s = d.stops.splice(k, 1)[0];
+      let best = -1, score = Infinity;
+      for (let p = 0; p <= d.stops.length; p++) {
+        const trial = d.stops.slice(0, p).concat([{ ...s, slot: slotAt(d.stops, p) }], d.stops.slice(p));
+        if (!fitsAt(s, times(trial, c.sunset, cc)[p].start, c)) continue;
+        const bad = badness(trial, c, cc);
+        if (bad >= before) continue;
+        const sc = bad * 100 + Math.abs(p - k);
+        if (sc < score) { score = sc; best = p; }
+      }
+      if (best >= 0) {
+        s.slot = slotAt(d.stops, best);
+        d.stops.splice(best, 0, s);
+        out.push({ name: s.name, day: di, to: 'open time' });
+      } else if (s.role !== 'visit') {
+        out.push({ name: s.name, day: di, to: 'removed (shut all day for this plan)' });
+      } else {
+        d.stops.splice(k, 0, s);
+        break;
+      }
+    }
+  });
+  return out;
+}
+
+module.exports = { calendar, calendarLines, times, windowOf, check, fixSunsets, fitTimes, closedOn, DINNER };

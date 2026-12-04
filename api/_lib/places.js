@@ -3,7 +3,7 @@
 // places through one Nominatim lookup. Used to complete a day when the planner's own suggestion for a
 // meal or a shop could not be verified.
 const { getJSON, busy } = require('./http');
-const { km } = require('./geo');
+const { km, overpass } = require('./geo');
 
 const CHAINS = /\b(mc ?donald'?s|burger king|kfc|subway|starbucks|domino'?s|pizza hut|telepizza|vapiano|five guys|costa coffee|dunkin|tim hortons|wendy'?s|taco bell|popeyes|nando'?s|hard rock|papa john'?s|little caesars|carl'?s jr|wok to walk|happy|spar|lidl|aldi|carrefour|tesco|billa|kaufland|7-eleven)\b/i;
 const CATS = {
@@ -192,4 +192,22 @@ async function details(stops) {
   }
 }
 
-module.exports = { nearby, forNeeds, prefetch, details, hoursOn, CHAINS };
+/**
+ * Opening hours from OpenStreetMap for stops found through Wikipedia: they carry a Wikidata id rather than an
+ * OSM id, and museums and monuments mapped in OSM usually name that Wikidata id. One request around the stops.
+ */
+async function hoursByWikidata(stops) {
+  const want = stops.filter(s => s && !s.hours && /^Q\d+$/.test(s.wikidata || '') && Number.isFinite(s.lat) && Number.isFinite(s.lon));
+  if (!want.length) return 0;
+  const lats = want.map(s => s.lat), lons = want.map(s => s.lon);
+  const bb = [Math.min(...lats) - 0.02, Math.min(...lons) - 0.02, Math.max(...lats) + 0.02, Math.max(...lons) + 0.02].map(x => x.toFixed(4)).join(',');
+  const ids = [...new Set(want.map(s => s.wikidata))].slice(0, 60);
+  const d = await overpass(`[out:json][timeout:12];nwr["wikidata"~"^(${ids.join('|')})$"]["opening_hours"](${bb});out tags;`, { timeout: 9000 });
+  const by = new Map();
+  for (const e of (d && d.elements) || []) { const t = e.tags || {}; if (t.wikidata && t.opening_hours && !by.has(t.wikidata)) by.set(t.wikidata, String(t.opening_hours).slice(0, 160)); }
+  let n = 0;
+  for (const s of want) { const h = by.get(s.wikidata); if (h) { s.hours = h; n++; } }
+  return n;
+}
+
+module.exports = { nearby, forNeeds, prefetch, details, hoursByWikidata, hoursOn, CHAINS };

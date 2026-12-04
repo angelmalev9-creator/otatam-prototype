@@ -110,6 +110,9 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre, sta
 // same kind that is open then.
 async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, waitMs = 8000 }) {
   const cc = String(dest.countryCode || '').toUpperCase();
+  // Sights found through Wikipedia have no hours yet: look them up on OpenStreetMap by their Wikidata id.
+  try { await Promise.race([require('./_lib/places').hoursByWikidata(days.flatMap(d => d.stops)), sleep(Math.min(6000, waitMs))]); }
+  catch (e) { console.error('[repair] hours:', e.message); }
   const r = cal.check(days, calDays, { cc, minVisits });
   let replaced = 0;
   // On a public holiday shops stay shut, so a closed shop is not swapped for another shop.
@@ -132,14 +135,15 @@ async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, wa
     }
   }
   const sunsets = cal.fixSunsets(days, calDays, cc);
-  const out = { removed: r.removed.length, replaced, moved: r.moved.length, dropped: r.dropped.length, sunsets: sunsets.length };
+  const timed = cal.fitTimes(days, calDays, cc);
+  const out = { removed: r.removed.length, replaced, moved: r.moved.length + timed.length, dropped: r.dropped.length, sunsets: sunsets.length };
   if (out.removed || out.moved || out.dropped || out.sunsets) console.log('[repair]', JSON.stringify({ ...out, why: r.removed.map(x => `${x.role}:${x.why}`).concat(r.moved.map(m => `visit:${m.why}`), r.dropped.map(m => `drop:${m.why}`)) }));
   return out;
 }
 function repairNote(fix, lang) {
   const bg = lang === 'bg', parts = [];
   if (fix.replaced) parts.push(bg ? `смених ${fix.replaced} ${fix.replaced === 1 ? 'място, затворено' : 'места, затворени'} по това време` : `replaced ${fix.replaced} ${fix.replaced === 1 ? 'place that is' : 'places that are'} closed at that time`);
-  if (fix.moved) parts.push(bg ? `преместих ${fix.moved} ${fix.moved === 1 ? 'забележителност' : 'забележителности'} в ден, когато е отворено` : `moved ${fix.moved} ${fix.moved === 1 ? 'sight' : 'sights'} to a day when ${fix.moved === 1 ? 'it is' : 'they are'} open`);
+  if (fix.moved) parts.push(bg ? `преместих ${fix.moved} ${fix.moved === 1 ? 'спирка' : 'спирки'} в ден или час, когато е отворено` : `moved ${fix.moved} ${fix.moved === 1 ? 'stop' : 'stops'} to a day or time when ${fix.moved === 1 ? 'it is' : 'they are'} open`);
   if (fix.sunsets) parts.push(bg ? 'нагласих спирките за залез спрямо истинския залез' : 'timed the sunset stops to the real sunset');
   if (fix.removed > fix.replaced && !fix.replaced) parts.push(bg ? 'махнах места, които са затворени тогава' : 'removed places that are closed then');
   return parts.length ? (bg ? ' Проверих и работното време: ' : ' I also checked opening hours: ') + parts.join(bg ? '; ' : '; ') + '.' : '';
