@@ -1545,7 +1545,9 @@
   }
   async function startTour() {
     if (tour || !GL || !map || !glReady || !T.days.some(d => d.stops.filter(okLL).length)) return;
-    const m = map, run = Math.random(), cine = !calm();
+    // The tour is a film the traveller asked to watch, so it moves even when the system asks for less motion;
+    // it only starts by itself when it doesn't (maybeAutoTour).
+    const m = map, run = Math.random(), cine = true;
     closeCard(true);
     tourLayers(m);
     tour = { m, run, skip: false, raf: 0, prevFilter: mapFilter, prevAuto: mapAuto, hud: tourHUD(m.getContainer()), dims: {}, was3d: !!OT.mapPrefs().d3 };
