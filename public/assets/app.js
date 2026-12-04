@@ -375,15 +375,67 @@
   };
   const ART = inner => `<svg viewBox="0 0 72 44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
   const PARTY_ART = {
-    solo: ART(`<path class="trail" d="M8 43H64"/>${bust(30)}<g class="pin"><path d="M52 21c-4-4.4-6-7.5-6-10.1a6 6 0 0 1 12 0c0 2.6-2 5.7-6 10.1z" fill="var(--lime)"/><circle cx="52" cy="10.9" r="2"/></g>`),
-    couple: ART(`${bust(26, 1, 'l')}${bust(46, 1, 'r')}<path class="heart" d="M36 14l-4.6-4.4a2.9 2.9 0 1 1 4.6-3.5a2.9 2.9 0 1 1 4.6 3.5z" fill="var(--lime)"/>`),
-    friends: ART(`<circle class="spark" cx="23" cy="9" r="1.8" fill="var(--lime)" stroke="none"/><circle class="spark" cx="36" cy="4" r="1.8" fill="var(--lime)" stroke="none" style="animation-delay:.2s"/><circle class="spark" cx="49" cy="9" r="1.8" fill="var(--lime)" stroke="none" style="animation-delay:.4s"/>${bust(15, .82, '', 0)}${bust(36, 1, '', .15)}${bust(57, .82, '', .3)}`),
-    family: ART(`<g class="balloon"><path d="M63 31L65 15"/><ellipse cx="65" cy="9.5" rx="4.6" ry="5.6" fill="var(--lime)"/></g>${bust(17)}${bust(37, .95)}${bust(57, .66, 'kid')}`)
+    solo: ART(`<path class="trail" d="M8 43H64"/>${bust(30)}<g class="pin"><path d="M52 21c-4-4.4-6-7.5-6-10.1a6 6 0 0 1 12 0c0 2.6-2 5.7-6 10.1z" fill="#dff98f"/><circle cx="52" cy="10.9" r="2"/></g>`),
+    couple: ART(`${bust(26, 1, 'l')}${bust(46, 1, 'r')}<path class="heart" d="M36 14l-4.6-4.4a2.9 2.9 0 1 1 4.6-3.5a2.9 2.9 0 1 1 4.6 3.5z" fill="#dff98f"/>`),
+    friends: ART(`<circle class="spark" cx="23" cy="9" r="1.8" fill="#dff98f" stroke="none"/><circle class="spark" cx="36" cy="4" r="1.8" fill="#dff98f" stroke="none" style="animation-delay:.2s"/><circle class="spark" cx="49" cy="9" r="1.8" fill="#dff98f" stroke="none" style="animation-delay:.4s"/>${bust(15, .82, '', 0)}${bust(36, 1, '', .15)}${bust(57, .82, '', .3)}`),
+    family: ART(`<g class="balloon"><path d="M63 31L65 15"/><ellipse cx="65" cy="9.5" rx="4.6" ry="5.6" fill="#dff98f"/></g>${bust(17)}${bust(37, .95)}${bust(57, .66, 'kid')}`)
   };
   const AVATAR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8.6" r="3.8"/><path d="M5 20v-1a7 6 0 0 1 14 0v1"/></svg>`;
   const flightArt = still => `<svg viewBox="0 0 300 62"><path id="fa-arc" class="fa-line" d="M14 54Q150-6 286 54"/><circle class="fa-ring" cx="286" cy="54" r="6"/><circle class="fa-dot" cx="14" cy="54" r="5"/><circle class="fa-dot to" cx="286" cy="54" r="5"/>
     <g${still ? ' transform="translate(150 24)"' : ''}><path class="fa-plane" d="M10 0L-2 -2.4L-5 -9L-8 -9L-6.2 -2.2L-10 -2.2L-11.8 -5L-13.6 -5L-12.4 0L-13.6 5L-11.8 5L-10 2.2L-6.2 2.2L-8 9L-5 9L-2 2.4Z"/>${still ? '' : '<animateMotion dur="3.2s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyPoints="0;1" keyTimes="0;1" keySplines=".45 0 .4 1"><mpath href="#fa-arc"/></animateMotion>'}</g></svg>
     <div class="fa-labels"><span data-from></span><span data-to></span></div>`;
+  // "What's your kind of trip?": a postcard of the destination that fills in as interests are picked.
+  // Every interest owns one group (.el-<key>); CSS fades it in when the wrapper has .on-<key>.
+  // Nightlife turns the sky to night, Romantic to sunset, Beaches to bright sun; the walker's speed follows the pace.
+  function tripScene() {
+    const wins = (xs, y0, y1, step = 10) => xs.map(x => { let r = ''; for (let y = y0; y <= y1; y += step) r += `<rect x="${x}" y="${y}" width="4" height="5" rx=".8"/>`; return r; }).join('');
+    const col = [0, 1, 2, 3, 4, 5].map(i => `<rect x="${184 + i * 14}" y="138" width="8" height="26"/>`).join('');
+    const awn = [0, 1, 2, 3, 4, 5].map(i => `<path d="M${407 + i * 10} 124h10v12a5 5 0 0 1-10 0z" fill="${i % 2 ? '#fff' : '#cf6995'}"/>`).join('');
+    const bulbs = [0, 1, 2, 3, 4, 5, 6, 7].map(i => { const x = 62 + i * 18, y = 112 + Math.sin(Math.PI * (i + .5) / 8) * 12; return `<circle class="bulb" cx="${x}" cy="${y.toFixed(1)}" r="2.6" style="animation-delay:${(i % 3) * .4}s"/>`; }).join('');
+    const stars = [[40, 30], [96, 18], [150, 44], [205, 22], [262, 40], [318, 16], [380, 34], [430, 20], [478, 52], [590, 24], [20, 70], [120, 74], [500, 82]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${i % 3 ? 1.3 : 1.9}" style="animation-delay:${(i * .37) % 2}s"/>`).join('');
+    return `<svg class="scene-svg" viewBox="0 0 600 210" preserveAspectRatio="xMidYMax slice" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="skDay" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#cdeadf"/><stop offset="1" stop-color="#f4f8f1"/></linearGradient>
+        <linearGradient id="skSun" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b6e0f2"/><stop offset="1" stop-color="#f2fafb"/></linearGradient>
+        <linearGradient id="skSet" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e8a0a6"/><stop offset=".55" stop-color="#f6c79d"/><stop offset="1" stop-color="#fcefdc"/></linearGradient>
+        <linearGradient id="skNight" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#172a45"/><stop offset=".6" stop-color="#34507a"/><stop offset="1" stop-color="#7286a6"/></linearGradient>
+        <radialGradient id="sunGlow"><stop offset="0" stop-color="#ffe49a" stop-opacity=".9"/><stop offset="1" stop-color="#ffe49a" stop-opacity="0"/></radialGradient>
+        <clipPath id="seaClip"><path d="M380 192Q470 182 600 184V210H380Z"/></clipPath>
+      </defs>
+      <rect class="sky sky-day" width="600" height="210" fill="url(#skDay)"/>
+      <rect class="sky sky-sun" width="600" height="210" fill="url(#skSun)"/>
+      <rect class="sky sky-set" width="600" height="210" fill="url(#skSet)"/>
+      <rect class="sky sky-night" width="600" height="210" fill="url(#skNight)"/>
+      <g class="stars" fill="#fff">${stars}</g>
+      <g class="sun"><circle cx="510" cy="48" r="40" fill="url(#sunGlow)"/><circle cx="510" cy="48" r="17" fill="#ffd56b"/></g>
+      <path class="moon" d="M516 30a18 18 0 1 0 11 31a15 15 0 1 1-11-31z" fill="#f7efcc"/>
+      <g class="clouds" fill="#fff"><g class="cloud c1"><path d="M70 56h46a11 11 0 0 0 0-22a16 16 0 0 0-30-4a12 12 0 0 0-16 26z"/></g><g class="cloud c2"><path d="M360 40h36a9 9 0 0 0 0-18a13 13 0 0 0-24-3a10 10 0 0 0-12 21z"/></g></g>
+
+      <g class="el el-adventure"><g class="bob"><path d="M232 22c-15 0-24 11-24 23c0 13 14 22 20 30h8c6-8 20-17 20-30c0-12-9-23-24-23z" fill="#e3875a"/><path d="M232 22c-6 0-9 11-9 23c0 13 5 22 5 30h8c0-8 5-17 5-30c0-12-3-23-9-23z" fill="#ffd56b"/><path d="M228 75l1 7M236 75l-1 7" stroke="#7a5a3a" stroke-width="1.2"/><rect x="227" y="82" width="10" height="7" rx="1.5" fill="#8a6a4a"/></g></g>
+      <g class="el el-hidden"><g class="gem"><path d="M322 30h16l6 7-14 16-14-16z" fill="#3eaebd"/><path d="M322 30l8 23 8-23M316 37h28" stroke="#fff" stroke-width="1" fill="none" opacity=".8"/></g><path class="tw" d="M352 24l1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5z" fill="#ffd56b"/><path class="tw" style="animation-delay:.7s" d="M310 50l1 3 3 1-3 1-1 3-1-3-3-1 3-1z" fill="#ffd56b"/></g>
+      <g class="el el-romance"><path class="hrt" d="M156 96l-6-6a4 4 0 1 1 6-5a4 4 0 1 1 6 5z" fill="#cf6995"/><path class="hrt" style="animation-delay:1s" d="M174 104l-4.5-4.5a3 3 0 1 1 4.5-3.8a3 3 0 1 1 4.5 3.8z" fill="#e88aa8"/><path class="hrt" style="animation-delay:2s" d="M140 108l-4-4a2.8 2.8 0 1 1 4-3.4a2.8 2.8 0 1 1 4 3.4z" fill="#f2b6cf"/></g>
+      <g class="el el-family"><path d="M470 62Q446 122 448 190" stroke="#8aa298" stroke-width="1" fill="none"/><g class="kite"><path d="M470 30L482 46L470 64L458 46Z" fill="#cf6995"/><path d="M470 30V64M458 46H482" stroke="#fff" stroke-width="1"/><path class="tail" d="M470 64q-6 6 0 12t0 12" stroke="#cf6995" fill="none" stroke-width="1.6"/></g></g>
+
+      <g class="el el-nature"><path class="mtn-a" d="M0 172L58 118L104 150L168 92L232 150L296 108L352 148L428 86L498 140L556 104L600 128V172Z"/><path d="M154 105L168 92L182 105L175 102L168 107L161 102ZM413 100L428 86L443 100L436 97L428 102L420 97Z" fill="#fff" opacity=".9"/><path class="mtn-b" d="M0 172L74 142L146 160L226 132L318 164L398 136L476 160L556 140L600 154V172Z"/><path class="pine" d="M478 172L488 136L498 172ZM494 172L506 126L518 172ZM512 172L520 146L528 172ZM28 172L38 140L48 172ZM44 172L54 130L64 172Z"/></g>
+      <g class="el el-culture"><g class="bld"><path d="M176 132L220 110L264 132Z"/><rect x="178" y="132" width="84" height="6"/>${col}<rect x="176" y="164" width="88" height="8"/></g><circle cx="220" cy="124" r="3.2" fill="#dfa23a"/></g>
+      <g class="el el-history"><g class="bld"><rect x="274" y="104" width="34" height="68"/><rect x="274" y="97" width="8" height="7"/><rect x="287" y="97" width="8" height="7"/><rect x="300" y="97" width="8" height="7"/></g><path d="M286 172v-13a5 5 0 0 1 10 0v13" fill="#8a6a4a"/><g class="win">${wins([288], 116, 116)}</g><path d="M291 97V70" stroke="#235f4b" stroke-width="1.6"/><path class="flag" d="M291 70h20l-5 6 5 6h-20z" fill="#de6f6f"/></g>
+      <g class="el el-architecture"><g class="bld"><rect x="318" y="112" width="22" height="60"/><rect x="342" y="80" width="26" height="92"/><rect x="370" y="122" width="28" height="50"/></g><path d="M355 80V60" stroke="#235f4b" stroke-width="1.6"/><g class="win">${wins([323, 331], 118, 158)}${wins([347, 353, 359], 86, 160)}${wins([375, 383, 391], 128, 158)}</g></g>
+      <g class="el el-shopping"><rect class="shop" x="410" y="134" width="54" height="38"/><g class="awn">${awn}</g><rect x="416" y="146" width="18" height="14" rx="1.5" fill="#dceff3" class="win2"/><rect x="440" y="148" width="16" height="24" rx="1.5" fill="#8a6a4a"/></g>
+      <g class="el el-nightlife"><path d="M58 108Q124 132 196 108" stroke="#7a8aa0" stroke-width="1" fill="none"/>${bulbs}</g>
+
+      <path class="gnd-a" d="M0 170Q150 160 300 168T600 166V210H0Z"/>
+      <path class="gnd-b" d="M0 184Q160 176 320 184T600 182V210H0Z"/>
+
+      <g class="el el-food"><path d="M97 186V146" stroke="#7a5a3a" stroke-width="1.8"/><path d="M70 148Q97 120 124 148Z" fill="#e3875a"/><path d="M88 148Q92 129 97 125Q102 129 106 148Z" fill="#fff" opacity=".9"/><rect x="80" y="170" width="34" height="3" rx="1.5" fill="#235f4b"/><path d="M84 173v13M110 173v13" stroke="#235f4b" stroke-width="1.6"/><path d="M87 170v-7h8v7z" fill="#fff" stroke="#235f4b" stroke-width="1.2"/><ellipse cx="105" cy="169" rx="6" ry="1.8" fill="#fff" stroke="#235f4b" stroke-width="1"/><g class="steam" stroke="#9fb3aa" stroke-width="1.3" fill="none" stroke-linecap="round"><path d="M89 160q-3-4 0-8"/><path d="M93 160q3-4 0-8" style="animation-delay:.6s"/></g></g>
+      <g class="el el-art"><path d="M146 190L155 142M164 190L155 142M155 190V166" stroke="#8a6a4a" stroke-width="1.8"/><rect x="140" y="142" width="30" height="24" rx="2" fill="#fff" stroke="#235f4b" stroke-width="1.4"/><circle cx="149" cy="151" r="4" fill="#5b84d3"/><circle cx="160" cy="155" r="5" fill="#dfa23a"/><circle cx="151" cy="160" r="3" fill="#cf6995"/><path class="brush" d="M144 162q9-7 22-3" stroke="#3b9a77" stroke-width="2.4" fill="none" stroke-linecap="round"/></g>
+      <g class="el el-wellness"><ellipse cx="250" cy="192" rx="26" ry="5.5" fill="#bfe3ea"/><ellipse class="ripple" cx="250" cy="192" rx="12" ry="2.6" stroke="#7fc4d3" fill="none"/><ellipse class="ripple" style="animation-delay:1.2s" cx="250" cy="192" rx="12" ry="2.6" stroke="#7fc4d3" fill="none"/><path d="M250 190c-7-1-12-6-12-12c7 0 11 5 12 12zM250 190c7-1 12-6 12-12c-7 0-11 5-12 12z" fill="#f6c9db"/><path d="M250 190c-4-4-4-11 0-16c4 5 4 12 0 16z" fill="#ec9fbe"/></g>
+      <g class="el el-photo"><path d="M392 172L382 192M392 172V192M392 172L402 192" stroke="#235f4b" stroke-width="1.5"/><rect x="380" y="158" width="24" height="15" rx="3" fill="#235f4b"/><rect x="386" y="155" width="8" height="4" rx="1" fill="#235f4b"/><circle cx="392" cy="165.5" r="4.2" fill="#dff98f"/><circle cx="392" cy="165.5" r="2" fill="#235f4b"/><path class="spark" d="M410 150l2 5 5 2-5 2-2 5-2-5-5-2 5-2z" fill="#ffd56b"/></g>
+      <g class="el el-beaches"><path d="M380 192Q470 182 600 184V210H380Z" fill="#9fd3e6"/><g clip-path="url(#seaClip)"><path class="wave" d="M360 197q10-4 20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0t20 0" stroke="#fff" fill="none" stroke-width="1.8" opacity=".8"/></g><path d="M520 192V162" stroke="#7a5a3a" stroke-width="1.8"/><path d="M497 164Q520 140 543 164Z" fill="#5b84d3"/><path d="M512 164Q516 147 520 144Q524 147 528 164Z" fill="#fff"/></g>
+
+      <g class="walker"><g class="walk-x"><g transform="translate(0 201)"><g class="walk-bob"><circle cx="0" cy="-23" r="3.6" fill="#235f4b"/><path d="M0-19v10" stroke="#235f4b" stroke-width="2.4" stroke-linecap="round"/><rect x="-5.5" y="-18" width="4" height="7" rx="1.5" fill="#dff98f" stroke="#235f4b" stroke-width="1"/><path class="leg" d="M0-9l-3 9" stroke="#235f4b" stroke-width="2.2" stroke-linecap="round"/><path class="leg l2" d="M0-9l3 9" stroke="#235f4b" stroke-width="2.2" stroke-linecap="round"/></g></g></g></g>
+      <rect class="flash-all" width="600" height="210" fill="#fff"/>
+    </svg>`;
+  }
   const PARTY = [['solo', 'Solo', 'Just me', 1, 'user'], ['couple', 'Couple', 'Two of us', 2, 'users'], ['friends', 'Friends', 'A small group', 4, 'users'], ['family', 'Family', 'With kids', 4, 'home']];
 
   async function wizard(params) {
@@ -582,6 +634,7 @@
 
     function stepVibe(body) {
       body.innerHTML = `<h1>${esc(t('What’s your kind of trip?'))}</h1><p class="sub">${esc(t('Pick as many as you like. This decides which places make the cut.'))}</p>
+        <div class="trip-scene">${tripScene()}<div class="scene-tag"><b></b><span></span></div><p class="scene-hint">${esc(t('Pick what you love — your trip takes shape here.'))}</p></div>
         <div class="chips">${INTERESTS.map(([k, label, icon]) => `<button class="chip" aria-pressed="${W.interests.includes(k)}" data-int="${k}">${I(icon)}${esc(t(label))}</button>`).join('')}</div>
         <div class="row" style="gap:24px;align-items:flex-start">
           <div class="field"><span>${esc(t('Pace'))}</span><div class="seg">${[['relaxed', 'Relaxed'], ['balanced', 'Balanced'], ['fast', 'Packed']].map(([k, l]) => `<button aria-pressed="${W.pace === k}" data-pace="${k}">${esc(t(l))}</button>`).join('')}</div></div>
@@ -589,9 +642,23 @@
           <label class="field"><span>${esc(t('Total budget, € (optional)'))}</span><input class="input" type="number" min="0" step="50" id="wBudget" value="${esc(W.budget)}" style="width:180px"></label>
         </div>
         <label class="field"><span>${esc(t('Anything else we should know? (optional)'))}</span><textarea class="textarea" id="wNotes" maxlength="600" placeholder="${esc(t('e.g. We love seafood and sunsets, hate long queues, one of us can’t walk far.'))}">${esc(W.notes)}</textarea></label>`;
-      $$('[data-int]', body).forEach(b => b.onclick = () => { const k = b.dataset.int; W.interests = W.interests.includes(k) ? W.interests.filter(x => x !== k) : [...W.interests, k]; b.setAttribute('aria-pressed', String(W.interests.includes(k))); });
-      $$('[data-pace]', body).forEach(b => b.onclick = () => { W.pace = b.dataset.pace; $$('[data-pace]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
-      $$('[data-style]', body).forEach(b => b.onclick = () => { W.style = b.dataset.style; $$('[data-style]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); });
+      const scene = $('.trip-scene', body);
+      const paint = () => {
+        const on = new Set(W.interests);
+        const sky = on.has('nightlife') ? 'night' : on.has('romance') ? 'sunset' : on.has('beaches') ? 'sunny' : 'day';
+        scene.className = ['trip-scene', 'sky-' + sky, 'pace-' + W.pace, on.size ? '' : 'empty', ...[...on].map(k => 'on-' + k)].filter(Boolean).join(' ');
+        $('.scene-tag b', scene).textContent = W.place ? A.destName(W.place) : '';
+        $('.scene-tag span', scene).textContent = `${OT.pl(W.days, 'day')} · ${({ save: '€', value: '€€', comfort: '€€€' })[W.style] || '€€'}`;
+      };
+      $$('[data-int]', body).forEach(b => b.onclick = () => {
+        const k = b.dataset.int; W.interests = W.interests.includes(k) ? W.interests.filter(x => x !== k) : [...W.interests, k];
+        b.setAttribute('aria-pressed', String(W.interests.includes(k)));
+        if (W.interests.includes(k)) { b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop'); }
+        paint();
+      });
+      $$('[data-pace]', body).forEach(b => b.onclick = () => { W.pace = b.dataset.pace; $$('[data-pace]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); paint(); });
+      $$('[data-style]', body).forEach(b => b.onclick = () => { W.style = b.dataset.style; $$('[data-style]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b))); paint(); });
+      paint();
       $('#wBudget', body).oninput = e => { W.budget = e.target.value; };
       $('#wNotes', body).oninput = e => { W.notes = e.target.value; };
     }

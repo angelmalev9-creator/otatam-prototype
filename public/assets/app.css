@@ -849,3 +849,93 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
   .party:hover{transform:none}
   .party[aria-pressed="true"] .art-couple .heart{transform:scale(1)}
 }
+
+/* "What's your kind of trip?": a destination postcard that fills in as interests are picked. Soft fade on the
+   edges into the page; each interest springs in; the sky follows Nightlife / Romantic / Beaches. */
+.trip-scene{position:relative;aspect-ratio:3/1;max-height:240px;margin:0 0 16px}
+.scene-svg{position:absolute;inset:0;width:100%;height:100%;display:block;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0,#000 18%,#000 60%,transparent 100%),linear-gradient(to right,transparent,#000 8%,#000 92%,transparent);-webkit-mask-composite:source-in;
+  mask-image:linear-gradient(to bottom,transparent 0,#000 18%,#000 60%,transparent 100%),linear-gradient(to right,transparent,#000 8%,#000 92%,transparent);mask-composite:intersect}
+.scene-svg .sky{opacity:0;transition:opacity .9s ease}
+.trip-scene.sky-day .sky-day,.trip-scene.sky-sunny .sky-sun,.trip-scene.sky-sunset .sky-set,.trip-scene.sky-night .sky-night{opacity:1}
+.scene-svg .sun,.scene-svg .clouds{transition:opacity .8s,transform .9s cubic-bezier(.3,1.2,.5,1)}
+.scene-svg .moon,.scene-svg .stars{opacity:0;transition:opacity .9s}
+.trip-scene.sky-night .moon,.trip-scene.sky-night .stars{opacity:1}
+.trip-scene.sky-night .sun,.trip-scene.sky-night .clouds{opacity:0}
+.trip-scene.sky-sunset .sun{transform:translateY(70px)}
+.trip-scene.sky-sunset .clouds{opacity:.55}
+.scene-svg .sun{transform-box:view-box}
+.scene-svg .stars circle{animation:twinkle 2.4s ease-in-out infinite}
+.scene-svg .cloud{animation:drift 26s linear infinite alternate}
+.scene-svg .cloud.c2{animation-duration:34s;animation-direction:alternate-reverse}
+.scene-svg .mtn-a{fill:#cfe3d6}.scene-svg .mtn-b{fill:#b6d4c0}.scene-svg .pine{fill:#2c7059}
+.scene-svg .gnd-a{fill:#dfece3}.scene-svg .gnd-b{fill:#edf4ee}
+.scene-svg .bld{fill:#fff;stroke:#235f4b;stroke-width:1.4}.scene-svg .shop{fill:#fff;stroke:#235f4b;stroke-width:1.4}
+.scene-svg .win{fill:#d5e6dc}
+.scene-svg .mtn-a,.scene-svg .mtn-b,.scene-svg .pine,.scene-svg .gnd-a,.scene-svg .gnd-b,.scene-svg .bld,.scene-svg .shop,.scene-svg .win,.scene-svg .bulb{transition:fill .9s ease}
+.trip-scene.sky-night .mtn-a{fill:#556b8c}.trip-scene.sky-night .mtn-b{fill:#46597a}.trip-scene.sky-night .pine{fill:#2a3f5c}
+.trip-scene.sky-night .gnd-a{fill:#7d8fa9}.trip-scene.sky-night .gnd-b{fill:#a9b6c8}
+.trip-scene.sky-night .bld,.trip-scene.sky-night .shop{fill:#c7d1df}
+.trip-scene.sky-night .win{fill:#ffd66b}
+.trip-scene.sky-sunset .mtn-a{fill:#e6c3b4}.trip-scene.sky-sunset .mtn-b{fill:#d7b0a4}
+.scene-svg .bulb{fill:#fff6cf}
+.trip-scene.sky-night .bulb{fill:#ffd66b;animation:bulb 1.6s ease-in-out infinite}
+
+.scene-svg .el{opacity:0;transform:translateY(16px) scale(.9);transform-box:fill-box;transform-origin:50% 100%;transition:opacity .45s ease,transform .7s cubic-bezier(.3,1.55,.5,1)}
+.trip-scene.on-culture .el-culture,.trip-scene.on-history .el-history,.trip-scene.on-food .el-food,.trip-scene.on-nature .el-nature,.trip-scene.on-architecture .el-architecture,.trip-scene.on-art .el-art,.trip-scene.on-photo .el-photo,.trip-scene.on-nightlife .el-nightlife,.trip-scene.on-shopping .el-shopping,.trip-scene.on-beaches .el-beaches,.trip-scene.on-hidden .el-hidden,.trip-scene.on-family .el-family,.trip-scene.on-romance .el-romance,.trip-scene.on-wellness .el-wellness,.trip-scene.on-adventure .el-adventure{opacity:1;transform:none}
+
+.scene-svg .bob{animation:bob 4s ease-in-out infinite;transform-box:fill-box}
+.scene-svg .gem{animation:bob 3s ease-in-out infinite;transform-box:fill-box}
+.scene-svg .tw{transform-box:fill-box;transform-origin:center;animation:tw 1.8s ease-in-out infinite}
+.scene-svg .hrt{transform-box:fill-box;transform-origin:center;animation:float-up 3s ease-in infinite}
+.scene-svg .kite{transform-box:fill-box;transform-origin:50% 100%;animation:sway 3s ease-in-out infinite}
+.scene-svg .tail{transform-box:fill-box;transform-origin:50% 0;animation:sway 1.2s ease-in-out infinite}
+.scene-svg .flag{transform-box:fill-box;transform-origin:0 50%;animation:flag 1.4s ease-in-out infinite}
+.scene-svg .steam path{animation:steam 2.2s ease-out infinite}
+.scene-svg .brush{stroke-dasharray:30;animation:brush 3s ease-in-out infinite}
+.scene-svg .ripple{transform-box:fill-box;transform-origin:center;animation:ripple 2.4s ease-out infinite}
+.scene-svg .spark{transform-box:fill-box;transform-origin:center;animation:tw 2.4s ease-in-out infinite}
+.scene-svg .wave{animation:wave 2.4s linear infinite}
+.scene-svg .flash-all{opacity:0;pointer-events:none}
+.trip-scene.on-photo .flash-all{animation:flash 5s ease-out 1.2s infinite}
+
+.scene-svg .walk-x{animation:walk var(--walk,14s) linear infinite}
+.trip-scene.pace-relaxed{--walk:24s}.trip-scene.pace-balanced{--walk:14s}.trip-scene.pace-fast{--walk:7s}
+.scene-svg .walk-bob{animation:walk-bob .5s ease-in-out infinite}
+.scene-svg .leg{transform-box:fill-box;transform-origin:50% 0;animation:leg .5s ease-in-out infinite alternate}
+.scene-svg .leg.l2{animation-direction:alternate-reverse}
+.trip-scene.pace-fast .walk-bob,.trip-scene.pace-fast .leg{animation-duration:.3s}
+.trip-scene.pace-relaxed .walk-bob,.trip-scene.pace-relaxed .leg{animation-duration:.7s}
+
+.scene-tag{position:absolute;left:50%;bottom:2px;transform:translateX(-50%);white-space:nowrap;display:flex;align-items:baseline;gap:8px;padding:7px 13px;border-radius:999px;background:rgba(255,255,255,.78);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);box-shadow:0 4px 14px rgba(23,63,51,.08);font-size:13px;color:var(--ink-2)}
+.scene-tag b{font-size:15px;color:var(--ink);font-weight:700}
+.scene-tag b:empty{display:none}
+.scene-hint{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);margin:0;padding:8px 14px;border-radius:999px;background:rgba(255,255,255,.7);font-size:13.5px;font-weight:600;color:var(--ink-2);white-space:nowrap;opacity:0;transition:opacity .4s}
+.trip-scene.empty .scene-hint{opacity:1}
+.chip.pop{animation:chip-pop .4s cubic-bezier(.3,1.6,.5,1)}
+.chip.pop svg{animation:chip-wiggle .5s ease-in-out}
+
+@keyframes twinkle{0%,100%{opacity:1}50%{opacity:.25}}
+@keyframes drift{from{transform:translateX(-30px)}to{transform:translateX(40px)}}
+@keyframes bulb{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-7px)}}
+@keyframes tw{0%,100%{transform:scale(.4);opacity:.3}50%{transform:scale(1.1);opacity:1}}
+@keyframes float-up{0%{transform:translateY(10px) scale(.6);opacity:0}20%{opacity:1}100%{transform:translateY(-34px) scale(1.05);opacity:0}}
+@keyframes sway{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(6deg)}}
+@keyframes flag{0%,100%{transform:skewY(-6deg) scaleX(1)}50%{transform:skewY(5deg) scaleX(.9)}}
+@keyframes steam{0%{transform:translateY(4px);opacity:0}30%{opacity:1}100%{transform:translateY(-8px);opacity:0}}
+@keyframes brush{0%{stroke-dashoffset:30}50%,70%{stroke-dashoffset:0}100%{stroke-dashoffset:-30}}
+@keyframes ripple{from{transform:scale(.5);opacity:.9}to{transform:scale(2);opacity:0}}
+@keyframes wave{to{transform:translateX(40px)}}
+@keyframes flash{0%,92%,100%{opacity:0}94%{opacity:.55}}
+@keyframes walk{from{transform:translateX(-30px)}to{transform:translateX(630px)}}
+@keyframes walk-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-1.5px)}}
+@keyframes leg{from{transform:rotate(-22deg)}to{transform:rotate(22deg)}}
+@keyframes chip-pop{40%{transform:scale(1.08)}}
+@keyframes chip-wiggle{25%{transform:rotate(-14deg)}60%{transform:rotate(10deg)}}
+@media (max-width:640px){.trip-scene{aspect-ratio:auto;height:170px;margin:0 -16px 12px}}
+@media (prefers-reduced-motion:reduce){
+  .scene-svg *,.chip.pop,.chip.pop svg{animation:none!important}
+  .scene-svg .el{transition:opacity .3s}
+  .scene-svg .walker{display:none}
+}

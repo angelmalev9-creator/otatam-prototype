@@ -952,4 +952,5 @@ window.OT.BG = {
   "A one-off payment that gives a single trip everything in Pro, for people who travel once or twice a year and don’t want a subscription. It opens together with Pro.": "Еднократно плащане, което дава на едно пътуване всичко от Pro — за хора, които пътуват веднъж-два пъти в годината и не искат абонамент. Стартира заедно с Pro.",
   "More days": "Още дни",
   "Pro launch list": "Списък за старта на Pro",
+  "Pick what you love — your trip takes shape here.": "Изберете какво обичате — пътуването ви се оформя тук.",
 };
