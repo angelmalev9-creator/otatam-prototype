@@ -30,6 +30,29 @@
   const dayDate = i => (T.startDate ? OT.addDays(T.startDate, i) : null);
   const dayWx = i => { const d = dayDate(i); return d && T.weather && (T.weather.daily || []).find(x => x.date === d); };
   const allStops = () => T.days.flatMap((d, di) => d.stops.map((s, si) => ({ s, di, si })));
+  // Guests see the first days of a plan; the rest opens with a free account (only when accounts exist).
+  const GUEST_DAYS = 2;
+  const lockedDay = di => !readOnly && !OT.user && !!(A.cfg && A.cfg.accounts) && di >= GUEST_DAYS;
+  const anyLocked = () => T.days.some((d, di) => lockedDay(di));
+  // Pro on this trip: Pro itself, or a free account's first-trip Pro. Walls only appear when they can be opened.
+  const walls = () => !!(A.cfg && A.cfg.accounts);
+  const tripPro = () => !walls() || A.tripPro(T);
+  const tierNow = () => OT.user ? (OT.isPro() ? 'pro' : 'free') : 'guest';
+  const tripEditLimit = () => { if (A.tripPro(T)) return null; const l = ((A.cfg && A.cfg.limits) || {})[tierNow()]; return l && l.tripEdits != null ? l.tripEdits : null; };
+  const canClaim = () => !!(OT.user && OT.user.trialAvailable && A.isUuid(TID));
+  const proWall = (reason, feature) => A.upgrade(reason, feature, { onTrial: canClaim() ? claimTrial : null });
+  async function claimTrial() {
+    if (!canClaim()) throw new Error(t('Save this trip to your account first.'));
+    const r = await OT.api('/api/trips?id=' + TID + '&action=trial', { method: 'POST', body: {} });
+    OT.user.trialTrip = r.trialTrip; OT.user.trialAvailable = false;
+    if (!T.id) T.id = r.trialTrip;
+    OT.toast(t('Pro is on for this trip. Enjoy!'));
+    render();
+  }
+  async function unlockDays() {
+    const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to see the whole plan. Your first trip includes Pro.') });
+    if (u) A.afterAuth();
+  }
   const gmaps = (lat, lon) => `https://www.google.com/maps/search/?api=1&query=${lat},${lon}`;
   const gdir = (s, mode = 'walking') => `https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lon}&travelmode=${mode}`;
   const ios = /iPad|iPhone|iPod|Macintosh/.test(navigator.userAgent) && 'ontouchend' in document;
@@ -252,7 +275,7 @@
     const m = root && $('#tmain', root);
     if (!m) return;
     if (tab === 'plan' || tab === 'map') { m.innerHTML = planHTML(); watchDays(); }
-    else if (tab === 'today') m.innerHTML = todayHTML();
+    else if (tab === 'today') m.innerHTML = tripPro() ? todayHTML() : todayLockedHTML();
     // Stops without a photo of their own: a 3D view of their exact spot, drawn as each card comes into view.
     if (tab === 'plan' || tab === 'map' || tab === 'today') OT.hydrateShots && OT.hydrateShots(m);
     else if (tab === 'budget') m.innerHTML = budgetHTML();
@@ -413,9 +436,36 @@
         ${weatherStrip()}
         ${T.tips && T.tips.length ? `<details class="tips"><summary>${esc(t('Local tips for {city}', { city: A.destName(T.destination) }))}</summary><ul>${T.tips.map(x => `<li>${esc(x)}</li>`).join('')}</ul></details>` : ''}
       </div>
-      ${T.days.map(dayHTML).join('')}
-      ${readOnly ? '' : `<button class="add-link" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}
+      ${T.days.map((d, di) => lockedDay(di) ? '' : dayHTML(d, di)).join('')}
+      ${anyLocked() ? lockedDaysHTML() : ''}
+      ${readOnly || anyLocked() ? '' : `<button class="add-link" data-act="add-day">${I('plus')}${esc(t('Add a day'))}</button>`}
       <p class="trust-line foot">${esc(t('Every stop is a real place checked on Wikipedia or OpenStreetMap. Hours and prices change — check before you go.'))}</p>`;
+  }
+
+  function lockedDaysHTML() {
+    const idx = T.days.map((d, di) => di).filter(lockedDay);
+    const from = idx[0] + 1, to = idx[idx.length - 1] + 1;
+    return `<section class="day locked-days" aria-label="${esc(t('More days'))}">
+      <div class="locked-peek" aria-hidden="true">${idx.map(di => `<div class="locked-day"><b style="color:${A.dayColor(di)}">${esc(t('Day {n}', { n: di + 1 }))}</b> ${esc(cleanDayTitle(T.days[di].title))}<ul>${T.days[di].stops.slice(0, 4).map(s => `<li>${esc(s.name)}</li>`).join('')}</ul></div>`).join('')}</div>
+      <div class="locked-cta">
+        ${I('lock')}
+        <h3 class="h3">${esc(from === to ? t('Day {n} is ready', { n: from }) : t('Days {a}–{b} are ready', { a: from, b: to }))}</h3>
+        <p class="muted">${esc(t('Create a free account to see the whole plan, keep it safe and open it on your phone. Your first trip includes Pro.'))}</p>
+        <button class="btn btn-go" data-act="unlock-days">${esc(t('Show the whole plan — free'))}</button>
+      </div>
+    </section>`;
+  }
+  function todayLockedHTML() {
+    const guest = !OT.user;
+    return `<div class="pro-tease">
+      <div class="pro-tease-peek" aria-hidden="true" inert>${todayHTML()}</div>
+      <div class="pro-tease-card">
+        <span class="lock">${I('star')} Pro</span>
+        <h2 class="h3">${esc(t('Today mode'))}</h2>
+        <p class="muted">${esc(t('On the days you travel: your next stop with directions, the weather, today’s reservations and what’s left for the day — in one screen.'))}</p>
+        <button class="btn btn-go" data-act="${guest ? 'unlock-days' : canClaim() ? 'claim-trial' : 'pro'}" data-f="today">${esc(guest ? t('Create a free account — first trip includes Pro') : canClaim() ? t('Use my free Pro on this trip') : t('See OTATAM Pro'))}</button>
+      </div>
+    </div>`;
   }
 
   /* ---------------- TODAY ---------------- */
@@ -915,7 +965,7 @@
     }
     if (!GL && !window.L) { setTimeout(drawMap, 300); return; }
     const f = $('.map-filter', root);
-    f.innerHTML = (GL ? `<button class="tour-btn" data-tour-start aria-pressed="${!!tour}">${tour ? '■ ' + esc(t('Stop')) : '▶ ' + esc(t('Tour'))}</button>` : '') + `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
+    f.innerHTML = (GL ? `<button class="tour-btn" data-tour-start aria-pressed="${!!tour}">${tour ? '■ ' + esc(t('Stop')) : '▶ ' + esc(t('Tour'))}</button>` : '') + `<button aria-pressed="${mapFilter === 'all'}" data-filter="all">${esc(t('All days'))}</button>` + T.days.map((d, i) => lockedDay(i) ? '' : `<button aria-pressed="${mapFilter === String(i)}" data-filter="${i}" style="--c:${A.dayColor(i)}"><i></i>${esc(t('Day {n}', { n: i + 1 }))}</button>`).join('');
     $$('[data-filter]', f).forEach(b => b.onclick = () => { if (tour) stopTour(true); mapFilter = b.dataset.filter; mapAuto = false; drawMap(); });
     const tb = $('[data-tour-start]', f); if (tb) tb.onclick = () => { if (tour) stopTour(); else startTour(); };
     if (GL) { drawGL(el); return; }
@@ -930,7 +980,7 @@
     const one = mapFilter !== 'all';
     leafRoutes();
     T.days.forEach((d, di) => {
-      if (one && mapFilter !== String(di)) return;
+      if ((one && mapFilter !== String(di)) || lockedDay(di)) return;
       const c = A.dayColor(di);
       d.stops.forEach((s, si) => {
         const size = one ? 30 : 24;
@@ -965,7 +1015,7 @@
   function routeData(one) {
     const segs = [], trails = [], ask = [];
     T.days.forEach((d, di) => {
-      if (one && mapFilter !== String(di)) return;
+      if ((one && mapFilter !== String(di)) || lockedDay(di)) return;
       const c = A.dayColor(di), ok = d.stops.filter(okLL);
       if (ok.length < 2) return;
       const pts = ok.map(s => [Number(s.lon), Number(s.lat)]);
@@ -1206,7 +1256,7 @@
       document.fonts.load(`600 12px ${FONT}`).then(f => { if (f && f.length) { pinFont = true; refreshPins(); } }).catch(() => {});
     }
     T.days.forEach((d, di) => {
-      if (one && mapFilter !== String(di)) return;
+      if ((one && mapFilter !== String(di)) || lockedDay(di)) return;
       const c = A.dayColor(di);
       d.stops.forEach((s, si) => { if (okLL(s)) pts.push({ type: 'Feature', properties: { c, n: si + 1, name: s.name || '', id: s.id, di, si, pin: pinFor(m, s, si + 1, c, one) }, geometry: { type: 'Point', coordinates: [Number(s.lon), Number(s.lat)] } }); });
     });
@@ -1547,10 +1597,17 @@
       });
       OT.toast(t('Added {n} to day {d}', { n: OT.pl(r.added.length, 'place'), d: di + 1 }), { action: t('Undo'), onAction: () => mutate(tr => { if (tr.days[di]) tr.days[di].stops = before; }) });
     } catch (e) {
-      if (e.code === 'QUOTA') {
+      if (e.code === 'TRIP_QUOTA') {
+        const lim = e.data?.limit || tripEditLimit() || 3;
+        T.aiUsed = lim;
+        const msg = t('This trip has used its {n} free AI changes. You can still move, add and remove stops yourself.', { n: lim });
+        log.appendChild(msgEl({ role: 'ai', text: msg }));
+        if (OT.user) proWall(t('This trip has used its {n} free AI changes.', { n: lim }), 'ai');
+        else if (walls()) { const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to keep changing this trip. Your first trip includes Pro.') }); if (u) A.afterAuth(); }
+      } else if (e.code === 'QUOTA') {
         const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
         const msg = OT.user ? t('You’ve used all plan edits included this period.') : noAccounts ? t('You’ve made today’s free edits on this device. You can ask again tomorrow.') : t('You’ve used today’s free edits. Create a free account for 25 edits every month.');
-        if (OT.user) A.upgrade(msg); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); } else OT.toast(msg, { bad: true });
+        if (OT.user) proWall(msg, 'quota'); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); } else OT.toast(msg, { bad: true });
       } else OT.toast(e.message || t('Something went wrong. Please try again.'), { bad: true });
     } finally {
       if (button && button.isConnected) { button.disabled = false; button.innerHTML = label; }
@@ -1580,7 +1637,7 @@
       if (e.code === 'QUOTA') {
         const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
         const msg = OT.user ? t('You’ve used all plan edits included this period.') : noAccounts ? t('You’ve made today’s free edits on this device. You can ask again tomorrow.') : t('You’ve used today’s free edits. Create a free account for 25 edits every month.');
-        if (OT.user) A.upgrade(msg); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); } else OT.toast(msg, { bad: true });
+        if (OT.user) proWall(msg, 'quota'); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); } else OT.toast(msg, { bad: true });
       } else OT.toast(e.message || t('Something went wrong. Please try again.'), { bad: true });
     } finally {
       if (button && button.isConnected) { button.disabled = false; button.innerHTML = label; }
@@ -1610,7 +1667,7 @@
   function stopBounds() {
     let w = 180, so = 90, e = -180, n = -90, any = false;
     T.days.forEach((d, di) => {
-      if (mapFilter !== 'all' && mapFilter !== String(di)) return;
+      if ((mapFilter !== 'all' && mapFilter !== String(di)) || lockedDay(di)) return;
       d.stops.forEach(x => { if (!okLL(x)) return; const lo = Number(x.lon), la = Number(x.lat); any = true; w = Math.min(w, lo); e = Math.max(e, lo); so = Math.min(so, la); n = Math.max(n, la); });
     });
     return any ? [[w, so], [e, n]] : null;
@@ -1633,7 +1690,7 @@
       return;
     }
     const pts = [];
-    T.days.forEach((d, di) => { if (mapFilter === 'all' || mapFilter === String(di)) d.stops.forEach(s => pts.push([s.lat, s.lon])); });
+    T.days.forEach((d, di) => { if ((mapFilter === 'all' || mapFilter === String(di)) && !lockedDay(di)) d.stops.forEach(s => pts.push([s.lat, s.lon])); });
     if (pts.length) map.fitBounds(pts, { padding: [50, 50], maxZoom: 16 });
     else map.setView([T.destination.lat, T.destination.lon], 12);
   }
@@ -1724,6 +1781,9 @@
       ]); break;
       case 'ai': aiOpen ? closeAI() : openAI(); break;
       case 'save-account': saveToAccount(); break;
+      case 'unlock-days': unlockDays(); break;
+      case 'claim-trial': try { el.disabled = true; await claimTrial(); } catch (err) { el.disabled = false; OT.toast(err.message, { bad: true }); } break;
+      case 'pro': proWall('', el.dataset.f || null); break;
       case 'copy-shared': copyShared(); break;
       case 'gps': { const f = findStop(el.dataset.id); if (f) startGps(f.s, $('[data-gps]', root)); break; }
       case 'done': { const f = findStop(el.dataset.id); if (f) mutate(() => { f.s.done = true; }, { map: false }); break; }
@@ -2046,7 +2106,7 @@
 
   /* ---------------- Pro features ---------------- */
   async function optimize(di) {
-    if (!(await A.proFeature())) return A.upgrade(t('Route optimisation is part of OTATAM Pro.'));
+    if (!tripPro()) return proWall(t('Route optimisation is part of OTATAM Pro.'), 'optimise');
     const d = T.days[di];
     if (d.stops.length < 3) { OT.toast(t('This day needs at least 3 stops to optimise.')); return; }
     const dist = arr => arr.slice(1).reduce((a, s, i) => a + OT.km(arr[i].lat, arr[i].lon, s.lat, s.lon), 0);
@@ -2103,7 +2163,7 @@
     return out + '</gpx>';
   }
   async function exportMenu() {
-    const pro = await A.proFeature();
+    const pro = tripPro();
     const lock = pro ? '' : ` <span class="lock">${I('lock')} Pro</span>`;
     const m = OT.modal(`<h2>${esc(t('Export your trip'))}</h2><div class="stack" style="gap:8px">
       <button class="btn btn-line" data-x="ics" style="justify-content:flex-start">${I('calendar')}${esc(t('Add to calendar (.ics)'))}${lock}</button>
@@ -2112,7 +2172,7 @@
       <p class="small muted" style="margin:6px 0 0">${esc(t('Free on every plan: open any day in Google Maps with the map button next to the day title.'))}</p></div>`);
     m.el.querySelectorAll('[data-x]').forEach(b => b.onclick = () => {
       m.close();
-      if (!pro) return A.upgrade(t('Exports are part of OTATAM Pro.'));
+      if (!pro) return proWall(t('Exports are part of OTATAM Pro.'), 'export');
       const x = b.dataset.x;
       OT.track('export', { type: x });
       if (x === 'ics') download(fileName('ics'), 'text/calendar;charset=utf-8', ics());
@@ -2174,8 +2234,7 @@
       p.setAttribute('aria-label', t('Ask OTATAM'));
       document.body.appendChild(p);
     }
-    const u = OT.usage;
-    p.innerHTML = `<header>${I('spark')}<h2>${esc(t('Ask OTATAM'))}</h2>${u && u.limits ? `<span class="tiny muted">${esc(t('{a} of {b} edits left', { a: Math.max(0, u.limits.edit - u.edit), b: u.limits.edit }))}</span>` : ''}<button class="icon-btn" data-close-ai aria-label="${esc(t('Close'))}">${I('x')}</button></header>
+    p.innerHTML = `<header>${I('spark')}<h2>${esc(t('Ask OTATAM'))}</h2><span class="tiny muted ai-left">${aiLeftText()}</span><button class="icon-btn" data-close-ai aria-label="${esc(t('Close'))}">${I('x')}</button></header>
       <div class="ai-log" aria-live="polite">${chat.length ? '' : `<div class="msg ai">${esc(t('Tell me what to change — I’ll rework the plan and only add places I can verify on the map.'))}</div><div class="ai-quick">${quickPrompts().map(q => `<button data-q>${esc(q)}</button>`).join('')}</div>`}</div>
       <form class="ai-form"><textarea rows="1" maxlength="800" placeholder="${esc(t('What should change?'))}" aria-label="${esc(t('Your request'))}"></textarea><button class="btn btn-go" aria-label="${esc(t('Send'))}">${I('send')}</button></form>`;
     const log = $('.ai-log', p);
@@ -2189,6 +2248,16 @@
     form.onsubmit = e => { e.preventDefault(); const v = ta.value.trim(); if (v) { ta.value = ''; sendAI(v); } };
     if (prefill && !focusOnly) sendAI(prefill);
     else { if (prefill) ta.value = prefill; setTimeout(() => ta.focus(), 50); }
+  }
+  // Free plans: a few AI changes per trip (the server counts them; this shows what it last said).
+  function aiLeftText() {
+    const lim = tripEditLimit();
+    if (lim != null) {
+      const left = Math.max(0, lim - (Number(T.aiUsed) || 0));
+      return esc(t('{a} of {b} free AI changes left on this trip', { a: left, b: lim }));
+    }
+    const u = OT.usage;
+    return u && u.limits ? esc(t('{a} of {b} edits left', { a: Math.max(0, u.limits.edit - u.edit), b: u.limits.edit })) : '';
   }
   function closeAI() { aiOpen = false; const p = $('.ai-panel'); if (p) p.remove(); }
   function msgEl(c) {
@@ -2211,11 +2280,12 @@
     const wait = document.createElement('div'); wait.className = 'msg ai'; wait.innerHTML = '<span class="typing"><i></i><i></i><i></i></span>';
     log.appendChild(wait); log.scrollTop = log.scrollHeight;
     const btn = $('.ai-form .btn', p); btn.disabled = true;
-    const compact = { destination: T.destination, travellers: T.travellers, pace: T.pace, interests: T.interests, days: T.days.map(d => ({ title: d.title, area: d.area, stops: d.stops.map(s => ({ id: s.id, name: s.name, kind: s.kind, slot: s.slot, minutes: s.minutes })) })) };
+    const compact = { id: T.id, destination: T.destination, travellers: T.travellers, pace: T.pace, interests: T.interests, days: T.days.map(d => ({ title: d.title, area: d.area, stops: d.stops.map(s => ({ id: s.id, name: s.name, kind: s.kind, slot: s.slot, minutes: s.minutes })) })) };
     try {
       const r = await OT.api('/api/ai?action=edit', { method: 'POST', body: { trip: compact, instruction: text, lang: OT.lang }, timeout: 95000 });
       wait.remove();
       if (OT.usage && r.usage) OT.usage.edit = r.usage.used;
+      if (r.usage && r.usage.tripLimit != null) T.aiUsed = r.usage.tripUsed;
       let reply = r.reply || (r.changed ? t('Done.') : t('I couldn’t change anything for that request.'));
       if (r.changed && r.days) {
         const full = new Map(T.days.flatMap(d => d.stops).map(s => [s.id, s]));
@@ -2225,6 +2295,11 @@
         if (r.dropped && r.dropped.length) reply += '\n\n' + t('I left out {x} because I couldn’t verify the exact location.', { x: r.dropped.join(', ') });
         chat.push({ role: 'ai', text: reply, undo: true });
         log.appendChild(msgEl({ role: 'ai', text: reply, undo: true }));
+        const lim = tripEditLimit();
+        if (lim != null && (Number(T.aiUsed) || 0) >= lim) {
+          const last = { role: 'ai', text: t('That was the last free AI change on this trip. You can still move, add and remove stops yourself.') };
+          chat.push(last); log.appendChild(msgEl(last));
+        }
       } else { chat.push({ role: 'ai', text: reply }); log.appendChild(msgEl({ role: 'ai', text: reply })); }
     } catch (e) {
       wait.remove();
@@ -2232,9 +2307,10 @@
         const noAccounts = !OT.user && A.cfg && !A.cfg.accounts;
         const msg = OT.user ? t('You’ve used all plan edits included this period.') : noAccounts ? t('You’ve made today’s free edits on this device. You can ask again tomorrow.') : t('You’ve used today’s free edits. Create a free account for 25 edits every month.');
         log.appendChild(msgEl({ role: 'ai', text: msg }));
-        if (OT.user) A.upgrade(msg); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); }
+        if (OT.user) proWall(msg, 'quota'); else if (!noAccounts) { const u = await OT.authModal({ mode: 'signup', reason: msg }); if (u) A.afterAuth(); }
       } else log.appendChild(msgEl({ role: 'ai', text: e.message }));
     }
     btn.disabled = false; log.scrollTop = log.scrollHeight;
+    const left = $('.ai-left', p); if (left) left.innerHTML = aiLeftText();
   }
 })();

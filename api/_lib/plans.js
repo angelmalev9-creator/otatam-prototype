@@ -3,10 +3,11 @@ const db = require('./db');
 const { isPro } = require('./auth');
 const { ipKey, memoryLimit } = require('./http');
 
+// tripEdits: AI changes ("Ask OTATAM") per trip; null = no per-trip limit (Pro, and a free account's first trip).
 const LIMITS = {
-  guest: { plan: 2, edit: 6, maxDays: 5, period: 'day' },
-  free: { plan: 5, edit: 25, maxDays: 7, period: 'month' },
-  pro: { plan: 80, edit: 400, maxDays: 14, period: 'month' }
+  guest: { plan: 2, edit: 6, maxDays: 4, tripEdits: 3, period: 'day' },
+  free: { plan: 5, edit: 25, maxDays: 4, tripEdits: 3, period: 'month' },
+  pro: { plan: 80, edit: 400, maxDays: 14, tripEdits: null, period: 'month' }
 };
 
 // Used only while there is no database (no accounts yet), so a failed attempt never uses up the day.
@@ -23,10 +24,15 @@ function periodKey(kind) {
   return kind === 'day' ? d.slice(0, 10) : d.slice(0, 7);
 }
 
-function limitsFor(user) {
+// A free account's first trip includes Pro: it can be as long as a Pro trip and has no per-trip AI limit.
+function trialAvailable(user) { return !!user && !isPro(user) && !user.trial_trip; }
+function tripIsPro(user, tripId) { return !!user && (isPro(user) || (!!user.trial_trip && !!tripId && user.trial_trip === String(tripId))); }
+
+function limitsFor(user, { trial = false } = {}) {
   const t = tier(user);
   const l = { ...LIMITS[t], tier: t };
   if (user && user.bonus_ai && t !== 'pro') l.plan += Math.min(20, user.bonus_ai);
+  if (trial) Object.assign(l, { maxDays: LIMITS.pro.maxDays, tripEdits: null, trial: true });
   return l;
 }
 
@@ -58,11 +64,22 @@ async function check(user, req, kind) {
 
 async function commit(c, kind) {
   if (c && c.mem) { memAdd(c.mem); return; }
-  if (!db.hasDb() || !c) return;
+  if (!db.hasDb() || !c || !c.key) return;
   try {
     await db.q(`insert into usage(user_key,period,kind,count) values($1,$2,$3,1)
       on conflict(user_key,period,kind) do update set count=usage.count+1`, [c.key, c.period, kind]);
   } catch {}
 }
 
-module.exports = { LIMITS, tier, limitsFor, usage, check, commit };
+// AI changes on one trip. Returns {ok, used, limit}; commit() it like any other check.
+async function checkTrip(user, req, tripId, limit) {
+  if (limit == null) return { ok: true, used: 0, limit: null };
+  tripId = tripId || 'none';
+  const key = 't:' + (user ? user.id : ipKey(req)) + ':' + String(tripId).slice(0, 48);
+  if (!db.hasDb()) { const used = memUsed(key); return { ok: used < limit, used, limit, mem: key }; }
+  let used = 0;
+  try { const r = await db.one(`select count from usage where user_key=$1 and period='trip' and kind='edit'`, [key]); used = r ? r.count : 0; } catch {}
+  return { ok: used < limit, used, limit, key, period: 'trip' };
+}
+
+module.exports = { LIMITS, tier, limitsFor, trialAvailable, tripIsPro, usage, check, checkTrip, commit };

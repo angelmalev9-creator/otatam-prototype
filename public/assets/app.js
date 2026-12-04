@@ -140,11 +140,62 @@
   /* ---------------- Shared UI helpers ---------------- */
   A.loading = (msg = '') => `<div class="loading-block"><div class="stack" style="justify-items:center"><div class="spin"></div><span>${esc(msg)}</span></div></div>`;
 
-  A.proFeature = async () => { const cfg = await OT.config(); return OT.isPro() || !cfg.billing; };
+  // Pro features on a trip: with Pro, or on the trip that used a free account's first-trip Pro.
+  A.tripPro = T => !!OT.user && (OT.isPro() || (!!OT.user.trialTrip && !!T && T.id === OT.user.trialTrip));
+  A.proFeature = async () => OT.isPro();
 
-  A.upgrade = async function (reason) {
+  // While payments are not switched on, every Pro wall opens this: what Pro adds, what it will cost, and a
+  // "tell me when it opens" list (an event per account) instead of a checkout that does not exist yet.
+  async function proSoon(reason, feature, opts = {}) {
     const cfg = await OT.config();
-    if (!cfg.billing) { OT.toast(reason || t('This needs a bigger plan.')); return; }
+    const p = cfg.pricing || {};
+    OT.track('paywall_view', { feature: feature || null, reason: String(reason || '').slice(0, 80) });
+    const listed = !!OT.LS.get('otatam_pro_list', false);
+    const guest = !OT.user && !!cfg.accounts;
+    const trial = !!(OT.user && OT.user.trialAvailable);
+    const onTrial = trial && typeof opts.onTrial === 'function' ? opts.onTrial : null;
+    const main = guest ? `<button class="btn btn-go btn-lg" data-signup style="flex:1">${esc(t('Create a free account'))}</button>`
+      : onTrial ? `<button class="btn btn-go btn-lg" data-trial style="flex:1">${I('star')}${esc(t('Use my free Pro on this trip'))}</button>`
+      : `<button class="btn btn-go btn-lg" data-list style="flex:1"${listed ? ' disabled' : ''}>${esc(listed ? t('You’re on the list') : t('Tell me when Pro opens'))}</button>`;
+    const m = OT.modal(`
+      <h2>${esc(guest || onTrial ? t('Try OTATAM Pro free on one trip') : t('OTATAM Pro is coming soon'))}</h2>
+      ${reason ? `<p class="muted" style="margin:0 0 14px">${esc(reason)}</p>` : ''}
+      <ul class="ticks" style="margin:6px 0 14px">${PRO_POINTS.map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}</ul>
+      ${guest ? `<div class="notice ok" style="margin:0 0 14px">${I('star')}<span>${esc(t('Free accounts get Pro on their first trip. No card needed.'))}</span></div>`
+        : onTrial ? `<div class="notice ok" style="margin:0 0 14px">${I('star')}<span>${esc(t('Your account includes Pro on one trip, free. Use it here and everything above opens for this trip.'))}</span></div>`
+        : trial ? `<div class="notice ok" style="margin:0 0 14px">${I('star')}<span>${esc(t('Your first trip plan includes Pro. Plan it now and try everything.'))}</span></div>` : ''}
+      <p class="small muted" style="margin:0 0 14px">${esc(t('When Pro opens: {year} a year, {month} a month, or {pass} for a single trip.', { year: OT.money(p.year, 'EUR', 0), month: OT.money(p.month, 'EUR', 2), pass: OT.money(p.tripPass || 4.99, 'EUR', 2) }))}</p>
+      <div class="actions">${main}</div>
+      ${onTrial ? `<p style="margin:10px 0 0;text-align:center"><button class="link-btn small" data-list${listed ? ' disabled' : ''}>${esc(listed ? t('You’re on the list') : t('Tell me when Pro opens'))}</button></p>` : `<p class="tiny muted" style="margin:10px 0 0">${esc(t('Early users get a discount when Pro opens. No payment now.'))}</p>`}
+    `, { label: 'OTATAM Pro' });
+    const $m = x => m.el.querySelector(x);
+    if ($m('[data-signup]')) $m('[data-signup]').onclick = async () => {
+      m.close();
+      const u = await OT.authModal({ mode: 'signup', reason: t('Free accounts get Pro on their first trip. No card needed.') });
+      if (u) await A.afterAuth();
+    };
+    if ($m('[data-trial]')) $m('[data-trial]').onclick = async e => {
+      e.currentTarget.disabled = true;
+      try { await onTrial(); m.close(); } catch (err) { e.currentTarget.disabled = false; OT.toast(err.message, { bad: true }); }
+    };
+    if ($m('[data-list]')) $m('[data-list]').onclick = async () => {
+      if (!OT.user) {
+        m.close();
+        const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account and we’ll tell you when Pro opens.') });
+        if (!u) return;
+        await A.afterAuth();
+      }
+      OT.track('pro_interest', { feature: feature || null });
+      OT.LS.set('otatam_pro_list', true);
+      if (m.el.isConnected) m.close();
+      OT.toast(t('You’re on the list. We’ll let you know when Pro opens, with an early-user discount.'));
+    };
+  }
+  const PRO_POINTS = ['Trips up to 14 days', 'No limit on AI changes per trip', 'Today mode for the days you travel', 'Route optimisation and calendar, GPX and PDF export'];
+
+  A.upgrade = async function (reason, feature, opts) {
+    const cfg = await OT.config();
+    if (!cfg.billing) return proSoon(reason, feature, opts);
     OT.track('upgrade_prompt', { reason: String(reason || '').slice(0, 80) });
     const p = cfg.pricing;
     let interval = 'year';
@@ -152,7 +203,7 @@
       <h2>${esc(t('Travel more with OTATAM Pro'))}</h2>
       ${reason ? `<p class="muted" style="margin:0 0 14px">${esc(reason)}</p>` : ''}
       <ul class="ticks" style="margin:6px 0 18px">
-        ${['80 trip plans and 400 plan edits every month', 'Trips up to 14 days', 'Route optimisation and calendar, GPX and PDF export'].map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
+        ${PRO_POINTS.map(x => `<li>${I('check')}<span>${esc(t(x))}</span></li>`).join('')}
       </ul>
       <div class="seg" role="group" aria-label="${esc(t('Billing period'))}" style="margin-bottom:12px">
         <button aria-pressed="true" data-int="year">${esc(t('Yearly'))} · ${esc(OT.money(p.year, 'EUR', 0))}</button>
@@ -192,9 +243,10 @@
   }
   A.renderHeader = renderHeader;
 
-  async function afterAuth() {
+  async function afterAuth(opts = {}) {
     renderHeader();
     const map = await Store.importLocal().catch(() => ({}));
+    if (opts.stay) return map;
     const h = location.hash;
     const m = h.match(/^#\/trip\/([^/?]+)/);
     if (m && map[m[1]]) { location.hash = '#/trip/' + map[m[1]]; return; }
@@ -218,6 +270,7 @@
     const meter = OT.user && u && u.limits ? `<div class="meter"><span class="small muted">${esc(t('Trip plans this month'))}: <b>${u.plan} / ${u.limits.plan}</b></span><div class="meter-bar ${u.plan >= u.limits.plan ? 'full' : ''}"><i style="width:${Math.min(100, (u.plan / u.limits.plan) * 100)}%"></i></div></div>` : '';
     v.innerHTML = `<div class="page">
       <div class="dash-head"><h1>${esc(OT.user ? (OT.user.name ? t('Hi {name}, where next?', { name: OT.user.name.split(' ')[0] }) : t('Your trips')) : t('Your trips'))}</h1><span class="spacer"></span>${meter}<a class="btn btn-go" href="#/new">${I('plus')}${esc(t('Plan a new trip'))}</a></div>
+      ${OT.user && OT.user.trialAvailable && !OT.isPro() ? `<div class="banner banner-pro"><p>${I('star')} ${esc(t('Your account includes Pro on one trip, free: up to 14 days, no limit on AI changes, Today mode and exports. Your next plan uses it, or open a saved trip and turn it on there.'))}</p><a class="btn btn-ink btn-sm" href="#/new">${esc(t('Plan a trip'))}</a></div>` : ''}
       ${!OT.user && trips.length && cfg.accounts ? `<div class="banner"><p>${esc(t('These trips are saved in this browser only. Create a free account to keep them safe and open them on your phone.'))}</p><button class="btn btn-ink btn-sm" data-signup>${esc(t('Create free account'))}</button></div>` : ''}
       ${upcoming ? `<a class="upcoming" href="#/trip/${esc(upcoming.id)}">${OT.photo(upcoming.cover, 'neighbourhood', { cls: 'cover', sizes: '640px', icon: 'route', attrs: upcoming.cover ? '' : `data-dest-photo="${esc(upcoming.destination || '')}"` })}<div class="body"><span class="count">${daysTo === 0 ? esc(t('Today')) : esc(t('In {n}', { n: OT.pl(daysTo, 'day') }))}</span><h2>${esc(upcoming.title)}</h2><p>${esc(OT.date(upcoming.startDate, { weekday: 'long', day: 'numeric', month: 'long' }))} · ${esc(OT.pl(upcoming.days, 'day'))}</p></div></a>` : ''}
       ${trips.length ? `<div class="trip-grid${rest.length ? '' : ' only-new'}">
@@ -319,11 +372,19 @@
 
   async function wizard(params) {
     const cfg = await OT.config();
-    const lim = (cfg.limits || {})[OT.user ? (OT.isPro() ? 'pro' : 'free') : 'guest'] || { maxDays: 7 };
-    // Longer trips can be unlocked only when there is a way to unlock them: an account for guests, Pro for
-    // signed-in travellers. Without one, the day limit is simply the limit, never a button that leads nowhere.
-    const canUnlock = OT.user ? !OT.isPro() && !!cfg.billing : !!cfg.accounts;
-    const maxDays = canUnlock ? 14 : Math.min(14, lim.maxDays || 14);
+    const proMax = ((cfg.limits || {}).pro || {}).maxDays || 14;
+    let lim, trialOk, userMax, canUnlock, maxDays;
+    const setLimits = () => {
+      lim = (cfg.limits || {})[OT.user ? (OT.isPro() ? 'pro' : 'free') : 'guest'] || { maxDays: 4 };
+      // A free account's first trip includes Pro, so it can be as long as a Pro trip.
+      trialOk = !!(OT.user && OT.user.trialAvailable);
+      userMax = trialOk ? proMax : (lim.maxDays || 4);
+      // Longer trips lead somewhere: guests to a free account (whose first trip includes Pro), signed-in
+      // travellers to Pro (its "coming soon" list while payments are off). Without accounts the limit is the limit.
+      canUnlock = OT.user ? !OT.isPro() : !!cfg.accounts;
+      maxDays = canUnlock ? proMax : Math.min(proMax, userMax);
+    };
+    setLimits();
     const W = {
       step: 0,
       place: null,
@@ -437,7 +498,8 @@
         const more = $('[data-d="1"]', body);
         if (more) more.disabled = W.days >= maxDays;
         if (!canUnlock && W.days >= maxDays) h.innerHTML = `${I('info')} ${esc(OT.user ? t('Up to {n} days per trip on your plan.', { n: maxDays }) : t('Up to {n} days per trip for now. Longer trips come with free accounts, which are being switched on.', { n: maxDays }))}`;
-        else if (W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays }) : t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }))}`;
+        else if (trialOk && W.days > lim.maxDays) h.innerHTML = `<span class="lock">${I('star')} Pro</span> ${esc(t('Your first trip includes Pro: up to {n} days.', { n: proMax }))}`;
+        else if (W.days > userMax) h.innerHTML = `<span class="lock">${I('lock')} ${OT.user ? 'Pro' : esc(t('Free account'))}</span> ${esc(OT.user ? t('Trips longer than {n} days are part of OTATAM Pro.', { n: userMax }) : t('Create a free account to plan trips longer than {n} days. Your first trip includes Pro.', { n: userMax }))}`;
         else h.textContent = '';
       };
       $$('[data-d]', body).forEach(b => b.onclick = () => { W.days = Math.max(1, Math.min(maxDays, W.days + Number(b.dataset.d))); upd(); });
@@ -472,9 +534,9 @@
 
     async function generate() {
       if (W.days > maxDays) W.days = maxDays;
-      if (W.days > lim.maxDays) {
-        if (!OT.user) { const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to plan trips longer than {n} days.', { n: lim.maxDays }) }); if (u) { afterAuth(); } return; }
-        A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: lim.maxDays })); return;
+      if (W.days > userMax) {
+        if (!OT.user) { const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to plan {n} days. Your first trip includes Pro, up to {m} days.', { n: W.days, m: proMax }) }); if (u) { await afterAuth({ stay: true }); setLimits(); if (W.days <= userMax) generate(); else render(); } return; }
+        A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: userMax }), 'days'); return;
       }
       const v = view();
       const interestsTxt = W.interests.slice(0, 3).map(k => t((INTERESTS.find(i => i[0] === k) || [k, k])[1]).toLowerCase()).join(', ');
@@ -506,16 +568,25 @@
         clearInterval(timer); k = lis.length; tick();
         const trip = d.trip;
         if (OT.usage && d.usage) OT.usage.plan = d.usage.used;
+        if (d.trialTrip && OT.user) { OT.user.trialTrip = d.trialTrip; OT.user.trialAvailable = false; }
         const id = await Store.create(trip);
         location.hash = '#/trip/' + id + '?new=1';
       } catch (e) {
         clearInterval(timer);
         if (e.code === 'QUOTA') {
           if (!OT.user && A.cfg && !A.cfg.accounts) { e = Object.assign(new Error(t('You’ve made today’s free plans on this device. You can plan again tomorrow.')), { code: 'LIMIT_TODAY' }); }
-          else if (!OT.user) { view().innerHTML = ''; const u = await OT.authModal({ mode: 'signup', reason: t('You’ve used today’s free plans. Create a free account for 5 trip plans every month.') }); if (u) { await afterAuth(); generate(); } else render(); return; }
+          else if (!OT.user) { view().innerHTML = ''; const u = await OT.authModal({ mode: 'signup', reason: t('You’ve used today’s free plans. Create a free account for 5 trip plans every month.') }); if (u) { await afterAuth({ stay: true }); setLimits(); generate(); } else render(); return; }
           if (e.code !== 'LIMIT_TODAY') { render(); A.upgrade(t('You’ve used all {n} trip plans included this month.', { n: e.data?.limit || '' }).replace('  ', ' ')); return; }
         }
-        if (e.code === 'DAYS_LIMIT') { render(); A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: e.data?.maxDays || lim.maxDays })); return; }
+        if (e.code === 'DAYS_LIMIT') {
+          if (!OT.user && A.cfg && A.cfg.accounts) {
+            render();
+            const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account to plan {n} days. Your first trip includes Pro, up to {m} days.', { n: W.days, m: e.data?.proDays || proMax }) });
+            if (u) { await afterAuth({ stay: true }); setLimits(); generate(); } else render();
+            return;
+          }
+          render(); A.upgrade(t('Trips longer than {n} days are part of OTATAM Pro.', { n: e.data?.maxDays || lim.maxDays }), 'days'); return;
+        }
         // Fewer full days than asked: offer exactly what the place can fill, in one tap.
         const fit = e.code === 'THIN' && e.data && e.data.fitDays > 0 && e.data.fitDays < W.days ? e.data.fitDays : 0;
         const head = e.code === 'THIN' ? t('Not enough for full days') : e.code === 'DEST_MISMATCH' ? t('Check the destination') : t('That didn’t work');
@@ -558,8 +629,8 @@
       <div class="acct">
         <section class="panel"><h2>${esc(t('Plan'))} ${u.plan === 'pro' ? '<span class="tag tag-pro">PRO</span>' : ''}</h2>
           <p style="margin:0 0 14px">${proLine}</p>
-          ${us && us.limits ? `<div class="stack"><div class="meter"><span class="small">${esc(t('Trip plans this month'))}: <b>${us.plan} / ${us.limits.plan}</b></span>${bar(us.plan, us.limits.plan)}</div><div class="meter"><span class="small">${esc(t('Plan edits this month'))}: <b>${us.edit} / ${us.limits.edit}</b></span>${bar(us.edit, us.limits.edit)}</div><span class="small muted">${esc(t('Longest trip: {n}', { n: OT.pl(us.limits.maxDays, 'day') }))}</span></div>` : ''}
-          <div class="actions">${u.plan === 'pro' && b.status ? `<button class="btn btn-ink" data-portal>${esc(t('Manage subscription'))}</button>` : cfg.billing ? `<button class="btn btn-go" data-upgrade>${esc(t('Upgrade to Pro'))}</button>` : ''}</div>
+          ${us && us.limits ? `<div class="stack"><div class="meter"><span class="small">${esc(t('Trip plans this month'))}: <b>${us.plan} / ${us.limits.plan}</b></span>${bar(us.plan, us.limits.plan)}</div><div class="meter"><span class="small">${esc(t('Plan edits this month'))}: <b>${us.edit} / ${us.limits.edit}</b></span>${bar(us.edit, us.limits.edit)}</div><span class="small muted">${esc(t('Longest trip: {n}', { n: OT.pl(us.limits.maxDays, 'day') }))}</span>${OT.isPro() ? '' : OT.user.trialAvailable ? `<span class="small">${I('star')} ${esc(t('Free Pro on one trip: available. Your next plan uses it, or turn it on in a saved trip.'))}</span>` : OT.user.trialTrip ? `<span class="small muted">${esc(t('Free Pro on one trip: in use.'))}</span>` : ''}</div>` : ''}
+          <div class="actions">${u.plan === 'pro' && b.status ? `<button class="btn btn-ink" data-portal>${esc(t('Manage subscription'))}</button>` : cfg.billing ? `<button class="btn btn-go" data-upgrade>${esc(t('Upgrade to Pro'))}</button>` : !OT.isPro() ? `<button class="btn btn-line" data-upgrade>${esc(t('See OTATAM Pro'))}</button>` : ''}</div>
         </section>
         <section class="panel"><h2>${esc(t('Invite friends, travel free'))}</h2>
           <p class="muted" style="margin:0 0 14px">${esc(t('Friends who join with your link get 3 extra trip plans. When they save their first trip, you get 30 days of Pro — up to 6 months.'))}</p>
@@ -615,10 +686,10 @@
     try {
       const d = await OT.api('/api/public?action=stats&days=30');
       const ev = Object.fromEntries(d.events.map(e => [e.name, e]));
-      const funnel = ['landing_view', 'planner_start', 'trip_generated', 'signup', 'trip_saved', 'trip_shared', 'shared_view', 'upgrade_prompt', 'checkout_started', 'checkout_success'];
+      const funnel = ['landing_view', 'planner_start', 'trip_generated', 'signup', 'trial_started', 'trip_saved', 'trip_shared', 'shared_view', 'paywall_view', 'pro_interest', 'upgrade_prompt', 'checkout_started', 'checkout_success'];
       v.innerHTML = `<div class="page"><div class="dash-head"><h1>${esc(t('Growth, last 30 days'))}</h1></div>
         <div class="budget-top" style="margin-bottom:20px"><div class="stat"><b>${d.users.total}</b><span>${esc(t('Accounts'))} (+${d.users.recent})</span></div><div class="stat"><b>${d.users.paying}</b><span>${esc(t('Pro subscribers'))} (${d.users.trialing} ${esc(t('in trial'))})</span></div><div class="stat"><b>${d.trips.total}</b><span>${esc(t('Saved trips'))} (${d.trips.shared} ${esc(t('shared'))})</span></div></div>
-        <table class="stats"><thead><tr><th>${esc(t('Step'))}</th><th>${esc(t('Events'))}</th><th>${esc(t('People'))}</th></tr></thead><tbody>${funnel.map(n => `<tr><td>${esc(n)}</td><td>${ev[n]?.n || 0}</td><td>${ev[n]?.people || 0}</td></tr>`).join('')}</tbody></table></div>`;
+        <table class="stats"><thead><tr><th>${esc(t('Step'))}</th><th>${esc(t('Events'))}</th><th>${esc(t('People'))}</th></tr></thead><tbody>${funnel.map(n => `<tr><td>${esc(n)}</td><td>${ev[n]?.n || 0}</td><td>${ev[n]?.people || 0}</td></tr>`).join('')}</tbody></table>${(d.proList || []).length ? `<h2 class="h3" style="margin-top:28px">${esc(t('Pro launch list'))} (${d.proList.length})</h2><table class="stats"><tbody>${d.proList.map(r => `<tr><td>${esc(r.email)}</td><td>${esc(r.name || '')}</td><td>${esc(OT.date(String(r.at).slice(0, 10), { day: 'numeric', month: 'short' }))}</td></tr>`).join('')}</tbody></table>` : ''}</div>`;
     } catch (e) { v.innerHTML = `<div class="page"><p class="lead">${esc(e.status === 403 ? t('This page is for OTATAM admins.') : e.message)}</p></div>`; }
   }
 

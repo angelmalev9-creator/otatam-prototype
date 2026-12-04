@@ -3,6 +3,7 @@ const { send, fail, body, q, sameOrigin } = require('./_lib/http');
 const auth = require('./_lib/auth');
 const db = require('./_lib/db');
 const { track } = require('./_lib/events');
+const plans = require('./_lib/plans');
 
 const MAX_BYTES = 900000;
 const uuid = s => /^[0-9a-f-]{36}$/i.test(String(s || ''));
@@ -114,6 +115,23 @@ module.exports = async function handler(req, res) {
       await db.q(`update trips set share_id=$1 where id=$2 and user_id=$3`, [sid, id, user.id]);
       if (action === 'share') track('trip_shared', { user });
       return send(res, 200, { shareId: sid });
+    }
+
+    // A free account's first-trip Pro, used on a trip that already exists (one made before signing up,
+    // or before first-trip Pro existed). Once per account; the trip keeps it.
+    if (req.method === 'POST' && action === 'trial') {
+      if (!plans.trialAvailable(user)) return fail(res, 409, 'TRIAL_USED', 'First-trip Pro is already in use on another trip.', { trialTrip: user.trial_trip || null });
+      const r = await db.one(`select data from trips where id=$1 and user_id=$2`, [id, user.id]);
+      if (!r) return fail(res, 404, 'NOT_FOUND', 'Trip not found');
+      let tid = r.data && typeof r.data.id === 'string' ? r.data.id.slice(0, 40) : '';
+      if (!tid) {
+        tid = 't_' + crypto.randomBytes(4).toString('hex');
+        await db.q(`update trips set data = jsonb_set(data, '{id}', to_jsonb($1::text)) where id=$2 and user_id=$3`, [tid, id, user.id]);
+      }
+      const u = await db.one(`update users set trial_trip=$1, trial_at=now() where id=$2 and trial_trip is null returning trial_trip`, [tid, user.id]);
+      if (!u) return fail(res, 409, 'TRIAL_USED', 'First-trip Pro is already in use on another trip.');
+      track('trial_started', { user, props: { dest: String(r.data?.destination?.name || '').slice(0, 80), existing: true } });
+      return send(res, 200, { trialTrip: u.trial_trip });
     }
 
     if (req.method === 'PUT') {

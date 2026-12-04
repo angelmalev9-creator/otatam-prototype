@@ -19,7 +19,7 @@
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=57">
+<link rel="icon" type="image/png" href="/favicon.png?v=58">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -28,19 +28,19 @@
 <link rel="preload" as="image" imagesrcset="https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Positano_Sunset.JPG/960px-Positano_Sunset.JPG 960w, https://thumb.wikimedia.org/wikipedia/commons/thumb/9/9b/Positano_Sunset.JPG/1280px-Positano_Sunset.JPG 1280w" imagesizes="(max-width: 980px) 100vw, 560px" referrerpolicy="no-referrer">
 <script>document.documentElement.classList.add('js')</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
-<link rel="stylesheet" href="/assets/otatam.css?v=57">
-<link rel="stylesheet" href="/assets/app.css?v=57">
-<link rel="stylesheet" href="/assets/site.css?v=57">
-<script src="/assets/i18n.js?v=57"></script>
-<script src="/assets/core.js?v=57"></script>
-<script src="/assets/destinations.js?v=57"></script>
-<script defer src="/assets/landing.js?v=57"></script>
+<link rel="stylesheet" href="/assets/otatam.css?v=58">
+<link rel="stylesheet" href="/assets/app.css?v=58">
+<link rel="stylesheet" href="/assets/site.css?v=58">
+<script src="/assets/i18n.js?v=58"></script>
+<script src="/assets/core.js?v=58"></script>
+<script src="/assets/destinations.js?v=58"></script>
+<script defer src="/assets/landing.js?v=58"></script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"SoftwareApplication","name":"OTATAM","applicationCategory":"TravelApplication","operatingSystem":"Web","url":"https://otatam-prod.vercel.app/","description":"Trip planner that builds day-by-day itineraries from real, verified places, with maps, weather for your dates, budget tracking and sharing.","inLanguage":["en","bg"],"offers":[{"@type":"Offer","name":"Free","price":"0","priceCurrency":"EUR"},{"@type":"Offer","name":"Pro monthly","price":"5.99","priceCurrency":"EUR"},{"@type":"Offer","name":"Pro yearly","price":"39","priceCurrency":"EUR"}]}
 </script>
 <script type="application/ld+json">
 {"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
-{"@type":"Question","name":"Is OTATAM free?","acceptedAnswer":{"@type":"Answer","text":"Yes. You can plan trips without an account. A free account gives you 5 trip plans and 25 plan edits every month, trips up to 7 days, saved trips on every device and sharing. Pro adds more plans and edits, longer trips, route optimisation and exports."}},
+{"@type":"Question","name":"Is OTATAM free?","acceptedAnswer":{"@type":"Answer","text":"Yes. You can plan trips without an account. A free account gives you 5 trip plans a month, trips up to 4 days, 3 AI changes per trip, saved trips on every device and sharing, and your first trip includes Pro. Pro adds trips up to 14 days, no limit on AI changes per trip, Today mode, route optimisation and exports."}},
 {"@type":"Question","name":"Where do the places come from?","acceptedAnswer":{"@type":"Answer","text":"OTATAM proposes places that fit your trip, then checks each one against Wikipedia and OpenStreetMap coordinates. Places that cannot be verified are removed before you see the plan."}},
 {"@type":"Question","name":"Does OTATAM book flights and hotels?","acceptedAnswer":{"@type":"Answer","text":"No. OTATAM opens your exact search — route, dates and travellers — on Google Flights, Booking.com, Airbnb or Google Hotels, so you see live prices and book directly with the provider."}}
 ]}
@@ -176,13 +176,14 @@
       <thead><tr><th></th><th data-t>Free</th><th class="pro">Pro</th></tr></thead>
       <tbody>
         <tr><td data-t>Trip plans</td><td data-label="Free" data-t>5 per month</td><td class="pro" data-t>80 per month</td></tr>
-        <tr><td data-t>Plan edits (“make day 2 rain-proof”)</td><td data-label="Free" data-t>25 per month</td><td class="pro" data-t>400 per month</td></tr>
-        <tr><td data-t>Trip length</td><td data-label="Free" data-t>Up to 7 days</td><td class="pro" data-t>Up to 14 days</td></tr>
+        <tr><td data-t>AI changes (“make day 2 rain-proof”)</td><td data-label="Free" data-t>3 per trip</td><td class="pro" data-t>No limit per trip</td></tr>
+        <tr><td data-t>Trip length</td><td data-label="Free" data-t>Up to 4 days</td><td class="pro" data-t>Up to 14 days</td></tr>
+        <tr><td data-t>Today mode for the days you travel</td><td data-label="Free">—</td><td class="pro" data-t>Included</td></tr>
         <tr><td data-t>Route optimisation, calendar, GPX and PDF export</td><td data-label="Free">—</td><td class="pro" data-t>Included</td></tr>
         <tr><td data-t>Price</td><td data-label="Free">€0</td><td class="pro"><span data-t>€5.99 per month or €39 per year</span></td></tr>
       </tbody>
     </table>
-    <p style="margin-top:18px;text-align:center"><a class="link" href="/pricing" data-t>See all plan details</a></p>
+    <p style="margin-top:18px;text-align:center"><span data-t>With a free account, your first trip includes Pro.</span> <a class="link" href="/pricing" data-t>See all plan details</a></p>
   </div>
 </section>
 
@@ -190,7 +191,7 @@
   <div class="wrap">
     <div class="section-head center"><h2 class="h2" data-t>Questions</h2></div>
     <div class="faq">
-      <details><summary data-t>Is OTATAM free?</summary><p data-t>Yes. You can plan trips without an account. A free account gives you 5 trip plans and 25 plan edits every month, trips up to 7 days, saved trips on every device and sharing. Pro adds more plans and edits, longer trips, route optimisation and exports.</p></details>
+      <details><summary data-t>Is OTATAM free?</summary><p data-t>Yes. You can plan trips without an account. A free account gives you 5 trip plans a month, trips up to 4 days, 3 AI changes per trip, saved trips on every device and sharing, and your first trip includes Pro. Pro adds trips up to 14 days, no limit on AI changes per trip, Today mode, route optimisation and exports.</p></details>
       <details><summary data-t>Where do the places come from?</summary><p data-t>OTATAM proposes places that fit your trip, then checks each one against Wikipedia and OpenStreetMap coordinates. Places that can’t be verified are removed before you see the plan. Each stop links to its source.</p></details>
       <details><summary data-t>Does OTATAM book flights and hotels?</summary><p data-t>No. OTATAM opens your exact search — route, dates and travellers — on Google Flights, Booking.com, Airbnb or Google Hotels, so you see live prices and book directly with the provider. You can then add your reservations to the trip.</p></details>
       <details data-billing><summary data-t>How do I cancel Pro?</summary><p data-t>Any time, in Account → Manage subscription. You keep Pro until the end of the period you paid for. If you cancel during the free trial, you pay nothing.</p></details>

@@ -5,6 +5,7 @@ const { currentUser } = require('./_lib/auth');
 const plans = require('./_lib/plans');
 const geo = require('./_lib/geo');
 const ai = require('./_lib/ai');
+const db = require('./_lib/db');
 const cal = require('./_lib/days');
 const CAL = require('../public/assets/calendar.js');
 const { track } = require('./_lib/events');
@@ -219,9 +220,11 @@ function centroid(stops) {
 async function generate(req, res, user) {
   const b = body(req);
   const lang = b.lang === 'bg' ? 'bg' : 'en';
-  const lim = plans.limitsFor(user);
+  // A free account's first plan includes Pro (longer trips, no per-trip AI limit on that trip).
+  const trial = plans.trialAvailable(user);
+  const lim = plans.limitsFor(user, { trial });
   const wantDays = clamp(Math.round(Number(b.days) || 3), 1, 21);
-  if (wantDays > lim.maxDays) return fail(res, 402, 'DAYS_LIMIT', `Trips longer than ${lim.maxDays} days need ${lim.tier === 'guest' ? 'a free account' : 'OTATAM Pro'}.`, { maxDays: lim.maxDays, tier: lim.tier });
+  if (wantDays > lim.maxDays) return fail(res, 402, 'DAYS_LIMIT', `Trips longer than ${lim.maxDays} days need ${lim.tier === 'guest' ? 'a free account' : 'OTATAM Pro'}.`, { maxDays: lim.maxDays, tier: lim.tier, proDays: plans.LIMITS.pro.maxDays });
   const quota = await plans.check(user, req, 'plan');
   if (!quota.ok) return fail(res, 429, 'QUOTA', 'Plan limit reached for this period.', { tier: quota.tier, limit: quota.limit });
 
@@ -396,7 +399,14 @@ async function generate(req, res, user) {
     createdAt: now, updatedAt: now
   };
   track('trip_generated', { user, props: { dest: dest.name, days: wantDays, by: generatedBy, ms: Date.now() - t0, stops: days.reduce((n, d) => n + d.stops.length, 0) } });
-  return send(res, 200, { trip, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
+  let trialTrip = null;
+  if (trial) {
+    try {
+      const r = await db.one(`update users set trial_trip=$1, trial_at=now() where id=$2 and trial_trip is null returning trial_trip`, [trip.id, user.id]);
+      if (r) { trialTrip = r.trial_trip; trip.pass = 'trial'; track('trial_started', { user, props: { dest: dest.name, days: wantDays } }); }
+    } catch (e) { console.error('[ai.generate] trial:', e.message); }
+  }
+  return send(res, 200, { trip, trialTrip, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
 }
 
 async function edit(req, res, user) {
@@ -408,6 +418,11 @@ async function edit(req, res, user) {
   if (trip.days.length > 21) return fail(res, 400, 'BAD_INPUT', 'Trip is too long.');
   const quota = await plans.check(user, req, 'edit');
   if (!quota.ok) return fail(res, 429, 'QUOTA', 'Edit limit reached for this period.', { tier: quota.tier, limit: quota.limit });
+  // Free plans include a few AI changes per trip; Pro (and a free account's first trip) has no per-trip limit.
+  const tripKey = typeof trip.id === 'string' ? trip.id.slice(0, 40) : '';
+  const tripLimit = plans.tripIsPro(user, tripKey) ? null : plans.LIMITS[plans.tier(user)].tripEdits;
+  const tq = await plans.checkTrip(user, req, tripKey, tripLimit);
+  if (!tq.ok) return fail(res, 429, 'TRIP_QUOTA', `This trip has used its ${tripLimit} free AI changes.`, { tier: quota.tier, limit: tripLimit, used: tq.used });
 
   const byId = new Map();
   trip.days.forEach(d => (d.stops || []).forEach(s => byId.set(String(s.id), s)));
@@ -469,8 +484,9 @@ async function edit(req, res, user) {
   } catch (e) { console.error('[ai.edit] repair failed:', e.message); }
 
   await plans.commit(quota, 'edit');
+  await plans.commit(tq, 'edit'); // only a change that reaches the trip counts towards its free changes
   track('ai_edit', { user, props: { dest: dest.name, dropped: dropped.length } });
-  return send(res, 200, { reply: (String(out.reply || '').slice(0, 600) + repairNote(fix, lang)).trim(), changed: true, days, dropped, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
+  return send(res, 200, { reply: (String(out.reply || '').slice(0, 600) + repairNote(fix, lang)).trim(), changed: true, days, dropped, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier, tripUsed: tq.limit == null ? null : tq.used + 1, tripLimit: tq.limit } });
 }
 
 /* ---------------- Swap one stop ---------------- */

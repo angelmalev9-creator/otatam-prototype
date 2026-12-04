@@ -1,5 +1,5 @@
 // Postgres: Neon over HTTP, or any standard Postgres (Supabase) over TCP. Schema is created/upgraded automatically on first use.
-const SCHEMA_VERSION = '4';
+const SCHEMA_VERSION = '5';
 
 const TABLES = ['users', 'sessions', 'trips', 'usage', 'events', 'resets', 'referrals', 'meta'];
 
@@ -73,6 +73,9 @@ const SCHEMA = [
     created_at timestamptz default now()
   )`,
   `create table if not exists meta(k text primary key, v text)`,
+  // The trip (its plan id) that used a free account's first-trip Pro.
+  `alter table users add column if not exists trial_trip text`,
+  `alter table users add column if not exists trial_at timestamptz`,
   // Supabase publishes every table in the public schema through its REST API. With row level
   // security on and no policies, that API sees nothing; the server connects as the table owner,
   // which RLS does not restrict.

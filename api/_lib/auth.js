@@ -75,6 +75,8 @@ function publicUser(u) {
     refCode: u.ref_code,
     createdAt: u.created_at,
     proUntil: u.pro_until,
+    trialTrip: u.trial_trip || null,
+    trialAvailable: !isPro(u) && !u.trial_trip,
     billing: u.stripe_customer_id ? {
       status: u.sub_status || null,
       interval: u.sub_interval || null,

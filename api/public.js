@@ -26,7 +26,7 @@ module.exports = async function handler(req, res) {
         billing: stripe.enabled() && db.hasDb(),
         billingMode: stripe.enabled() ? stripe.mode() : null,
         email: !!(process.env.RESEND_API_KEY && process.env.EMAIL_FROM),
-        pricing: { currency: 'EUR', month: stripe.PRICES.month.cents / 100, year: stripe.PRICES.year.cents / 100, trialDays: stripe.TRIAL_DAYS },
+        pricing: { currency: 'EUR', month: stripe.PRICES.month.cents / 100, year: stripe.PRICES.year.cents / 100, tripPass: Number(process.env.PRO_TRIP_PASS_CENTS || 499) / 100, trialDays: stripe.TRIAL_DAYS },
         limits: plans.LIMITS,
         // Live fares need a provider key; without one the app compares on the providers' own sites.
         travelLive: { flights: !!(process.env.TRAVELPAYOUTS_TOKEN || process.env.SERPAPI_KEY), stays: !!process.env.SERPAPI_KEY }
@@ -59,7 +59,9 @@ module.exports = async function handler(req, res) {
       const events = await db.q(`select name, count(*)::int as n, count(distinct coalesce(user_id::text, anon))::int as people from events where created_at > now() - ($1 || ' days')::interval group by name order by n desc`, [String(days)]);
       const users = await db.one(`select count(*)::int as total, count(*) filter (where created_at > now() - ($1 || ' days')::interval)::int as recent, count(*) filter (where sub_status in ('active','trialing'))::int as paying, count(*) filter (where sub_status='trialing')::int as trialing from users`, [String(days)]);
       const trips = await db.one(`select count(*)::int as total, count(*) filter (where share_id is not null)::int as shared from trips`);
-      return send(res, 200, { days, events, users, trips });
+      // Accounts that asked to hear when Pro opens (the launch list), newest first.
+      const proList = await db.q(`select u.email, u.name, max(e.created_at) as at from events e join users u on u.id = e.user_id where e.name='pro_interest' group by u.email, u.name order by at desc limit 500`);
+      return send(res, 200, { days, events, users, trips, proList });
     }
 
     return fail(res, 404, 'UNKNOWN', 'Unknown action');
