@@ -124,6 +124,7 @@
     const v = $('#view');
     v.innerHTML = A.loading(t('Opening your trip…'));
     readOnly = false; TID = id; travel = {}; tab = params.get('tab') || 'plan'; mapFilter = 'all'; mapAuto = true; chat = []; undo = null;
+    autoTour = { key: id, fresh: params.get('new') === '1', tried: false };
     try {
       const r = await A.Store.get(id);
       T = normalize(r.trip); SHARE = r.shareId || null; offline = !!r.offline;
@@ -143,6 +144,7 @@
     const v = $('#view');
     v.innerHTML = A.loading();
     readOnly = true; TID = null; tab = 'plan'; mapFilter = 'all';
+    autoTour = { key: 'shared:' + shareId, fresh: false, tried: false };
     try {
       const d = await OT.api('/api/public?action=shared&id=' + encodeURIComponent(shareId));
       if (!d || !d.trip) throw new Error('not shared');
@@ -263,7 +265,7 @@
     if (innerWidth <= 980) { scrollTo(0, 0); setMapTop(); }
     root.classList.toggle('show-map', k === 'map');
     if (k !== 'map') renderMain();
-    if (map) setTimeout(() => { mapResize(); fitMap(); }, 60);
+    if (map) setTimeout(() => { mapResize(); fitMap(); if (k === 'map') maybeAutoTour(); }, 60);
     if (k !== 'today') stopGps();
   }
 
@@ -1110,7 +1112,7 @@
       const m = map = OT.vmap(el, { center: [Number(T.destination.lon) || 0, Number(T.destination.lat) || 0], zoom: 12 });
       m.addControl(new maplibregl.NavigationControl({ showCompass: true, visualizePitch: true }), 'bottom-left');
       m.addControl(mapButtons(), 'bottom-left');
-      m.on('load', () => { if (map !== m) return; glLayers(m); glReady = true; glUpdate(false); });
+      m.on('load', () => { if (map !== m) return; glLayers(m); glReady = true; glUpdate(false); m.once('idle', maybeAutoTour); });
       return;
     }
     if (glReady) glUpdate(true);
@@ -1394,8 +1396,21 @@
   // stop (each leg it has driven stays painted in its own colour), pauses at each place with its photo and name,
   // then "Day 2" and so on. Dragging or zooming the map, or "Stop", ends it.
   const LEG_COLORS = ['#16a34a', '#0891b2', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#ca8a04', '#0d9488', '#dc2626', '#65a30d', '#4f46e5', '#c026d3'];
-  let tour = null;
+  let tour = null, autoTour = null;
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  // The tour plays by itself the first time a trip's map is on screen on this device (and always right after
+  // a new plan is made). Touching the map stops it; the ▶ Tour button plays it again.
+  function maybeAutoTour() {
+    if (!autoTour || autoTour.tried || tour || calm() || !GL || !map || !glReady) return;
+    const el = root && $('#tmap', root);
+    if (!el || el.offsetWidth < 200 || el.offsetHeight < 200) return;
+    const seen = OT.LS.get('otatam_tour_seen', []) || [];
+    if (!autoTour.fresh && seen.includes(autoTour.key)) return;
+    autoTour.tried = true;
+    OT.LS.set('otatam_tour_seen', [...seen.filter(k => k !== autoTour.key).slice(-150), autoTour.key]);
+    const m = map;
+    setTimeout(() => { if (!tour && map === m && glReady && el.isConnected && el.offsetWidth >= 200) startTour(); }, 1600);
+  }
   function carImage(m) {
     if (m.hasImage('ot-car')) return;
     const S = 2, W = 30, H = 50, c = document.createElement('canvas'); c.width = W * S; c.height = H * S;
@@ -1465,95 +1480,141 @@
     el.innerHTML = `<span class="tour-ph k-${kind}">${img ? `<img src="${esc(OT.thumb(img, 160))}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">` : ''}${I(kind)}</span><span><b>${si + 1}. ${esc(s.name)}</b><small>${when != null ? '≈' + clockOf(when) + ' · ' : ''}${esc(t(A.KIND[kind] || 'Sight'))}</small></span>`;
     void el.offsetWidth; el.classList.add('in');
   }
+  // Cinematic camera: everything eases and lags a little behind the car, like a camera on a crane.
+  const smoother = k => k * k * k * (k * (k * 6 - 15) + 10);
+  const angDiff = (a, b) => ((b - a) % 360 + 540) % 360 - 180;
+  const damp = (dt, tau) => 1 - Math.exp(-dt / tau);
+  function along(line, cum, dist) {
+    let j = 1; while (j < cum.length - 1 && cum[j] < dist) j++;
+    const q = Math.max(0, Math.min(1, (dist - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1))), a = line[j - 1], b = line[j];
+    return { pos: [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q], j };
+  }
   function drive(m, line, color, ms, done) {
     const cum = [0];
     for (let i = 1; i < line.length; i++) cum.push(cum[i - 1] + OT.km(line[i - 1][1], line[i - 1][0], line[i][1], line[i][0]));
     const total = cum[cum.length - 1] || 1e-6, t0 = performance.now(), run = tour && tour.run;
-    let lastB = bearing(line[0], line[line.length - 1]), camB = m.getBearing();
-    // In 3D the camera rides behind the car like a game's chase camera, turning smoothly with the road.
-    const chase = !!OT.mapPrefs().d3 && !calm();
+    const look = Math.min(.05, total * .2), lead = Math.min(.04, total * .15); // heading from 50 m ahead; camera aims 40 m ahead
+    const z0 = m.getZoom(), zBase = Math.max(15.7, Math.min(16.7, 16.9 - total * .25)), dz = Math.min(1.1, total * .35);
+    let carB = bearing(line[0], along(line, cum, look).pos), camB = m.getBearing(), cam = m.getCenter().toArray(), last = t0;
     return new Promise(res => {
       const step = now => {
         if (!tour || tour.run !== run || map !== m) return res(false);
         if (tour.skip) return res(true);
-        const k = Math.min(1, (now - t0) / ms), e = k < .5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2, dist = e * total;
-        let j = 1; while (j < cum.length - 1 && cum[j] < dist) j++;
-        const q = (dist - cum[j - 1]) / ((cum[j] - cum[j - 1]) || 1), a = line[j - 1], b = line[j];
-        const pos = [a[0] + (b[0] - a[0]) * q, a[1] + (b[1] - a[1]) * q];
-        if (cum[j] - cum[j - 1] > 1e-6) lastB = bearing(a, b);
+        const dt = Math.min(64, Math.max(1, now - last)); last = now;
+        const k = Math.min(1, (now - t0) / ms), dist = smoother(k) * total;
+        const { pos, j } = along(line, cum, dist), ahead = along(line, cum, Math.min(total, dist + look)).pos;
+        // The car turns smoothly instead of snapping at every corner of the street geometry.
+        if (OT.km(pos[1], pos[0], ahead[1], ahead[0]) > .002) carB += angDiff(carB, bearing(pos, ahead)) * damp(dt, 140);
         m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: [...done, { type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: [...line.slice(0, j), pos] } }] });
-        m.getSource('ot-car').setData({ type: 'Feature', properties: { b: lastB }, geometry: { type: 'Point', coordinates: pos } });
-        if (chase) camB += (((lastB - camB) % 360 + 540) % 360 - 180) * .06;
-        m.jumpTo(chase ? { center: pos, bearing: camB } : { center: pos });
+        m.getSource('ot-car').setData({ type: 'Feature', properties: { b: carB }, geometry: { type: 'Point', coordinates: pos } });
+        const tgt = along(line, cum, Math.min(total, dist + lead)).pos, a = damp(dt, 280);
+        cam = [cam[0] + (tgt[0] - cam[0]) * a, cam[1] + (tgt[1] - cam[1]) * a];
+        camB += angDiff(camB, carB) * damp(dt, 750);
+        // Rises a little over long legs (more city in view), settles back down for the arrival.
+        const zoom = zBase - Math.sin(Math.PI * k) * dz;
+        m.jumpTo({ center: cam, bearing: camB, zoom: z0 + (zoom - z0) * Math.min(1, k * 4), pitch: 60 + Math.sin(Math.PI * k) * 5 });
         if (k < 1) tour.raf = requestAnimationFrame(step); else res(true);
       };
       tour.raf = requestAnimationFrame(step);
     });
   }
+  // Arriving: a slow quarter-orbit around the stop while its card is up.
+  function orbit(m, center, ms) {
+    m.easeTo({ center, bearing: m.getBearing() + 30, zoom: Math.min(17.2, m.getZoom() + .35), pitch: 63, duration: ms, easing: x => x });
+    return wait(ms);
+  }
+  // Pulls back over a day (or the whole trip): every stop in view, tilted and turned a little.
+  function pullBack(m, stops, ms, turn = 25) {
+    const pts = stops.filter(okLL).map(s => [Number(s.lon), Number(s.lat)]);
+    if (!pts.length) return wait(0);
+    const b = pts.reduce((acc, p) => [[Math.min(acc[0][0], p[0]), Math.min(acc[0][1], p[1])], [Math.max(acc[1][0], p[0]), Math.max(acc[1][1], p[1])]], [[pts[0][0], pts[0][1]], [pts[0][0], pts[0][1]]]);
+    const el = m.getContainer(), p = Math.round(Math.min(90, el.clientWidth / 6, el.clientHeight / 5)), br = m.getBearing() + turn;
+    const cam = m.cameraForBounds(b, { padding: { top: p + 40, bottom: p + 40, left: p, right: p }, maxZoom: 16, bearing: br });
+    if (cam) m.easeTo({ center: cam.center, zoom: Math.min(15.8, cam.zoom - .5), bearing: br, pitch: 52, duration: ms, easing: smoother });
+    return wait(ms);
+  }
+  // Sky and haze on the horizon while the camera is low (3D view).
+  function tourSky(m) {
+    if (!m.setSky) return;
+    const night = m.otTheme === 'night';
+    try {
+      m.setSky(night
+        ? { 'sky-color': '#0f1c2e', 'horizon-color': '#2c4166', 'fog-color': '#1b2a40', 'sky-horizon-blend': .5, 'horizon-fog-blend': .6, 'fog-ground-blend': .6, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 12, 0] }
+        : { 'sky-color': '#8fc3e8', 'horizon-color': '#f4e9d6', 'fog-color': '#eef2ef', 'sky-horizon-blend': .55, 'horizon-fog-blend': .7, 'fog-ground-blend': .5, 'atmosphere-blend': ['interpolate', ['linear'], ['zoom'], 0, 1, 12, 0] });
+    } catch {}
+  }
   async function startTour() {
     if (tour || !GL || !map || !glReady || !T.days.some(d => d.stops.filter(okLL).length)) return;
-    const m = map, run = Math.random();
+    const m = map, run = Math.random(), cine = !calm();
     closeCard(true);
     tourLayers(m);
-    tour = { m, run, skip: false, raf: 0, prevFilter: mapFilter, prevAuto: mapAuto, hud: tourHUD(m.getContainer()), dims: {} };
+    tour = { m, run, skip: false, raf: 0, prevFilter: mapFilter, prevAuto: mapAuto, hud: tourHUD(m.getContainer()), dims: {}, was3d: !!OT.mapPrefs().d3 };
     mapAuto = false;
+    const tb = root && $('[data-tour-start]', root); if (tb) { tb.textContent = '■ ' + t('Stop'); tb.setAttribute('aria-pressed', 'true'); }
+    // Cinematic: 3D buildings and terrain on, a sky on the horizon, letterbox bars.
+    if (cine) { if (!tour.was3d) OT.map3d(m, true); tourSky(m); requestAnimationFrame(() => tour && tour.hud.classList.add('cine')); }
     // The usual routes step back so the car's coloured trail stands out.
     ['route-line', 'route-ride', 'route-glow', 'route-casing', 'route-link'].forEach(id => { if (m.getLayer(id)) { tour.dims[id] = m.getPaintProperty(id, 'line-opacity'); m.setPaintProperty(id, 'line-opacity', .28); } });
     const quit = e => { if (e && e.originalEvent) stopTour(true); };
     tour.quit = quit; m.on('dragstart', quit); m.on('wheel', quit); m.on('touchstart', quit);
-    const tilt = calm() ? 0 : OT.mapPrefs().d3 ? 66 : 48;
+    const alive = () => tour && tour.run === run;
     for (let di = 0; di < T.days.length; di++) {
-      if (!tour || tour.run !== run) return;
+      if (!alive()) return;
+      if (lockedDay(di)) break; // guests see the first days only
       tour.skip = false;
       const d = T.days[di], { ok, legs } = await dayLegs(d);
-      if (!tour || tour.run !== run) return;
+      if (!alive()) return;
       if (!ok.length) continue;
       mapFilter = String(di); drawMap(); tourLayers(m);
       m.getSource('ot-tour').setData(none()); m.getSource('ot-car').setData(none());
       const date = dayDate(di);
       banner(t('Day {n}', { n: di + 1 }), [cleanDayTitle(d.title), d.area, date ? OT.date(date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''].filter(Boolean).filter((x, i, a) => a.indexOf(x) === i).slice(0, 2).join(' · '));
-      await wait(1900);
-      if (!tour || tour.run !== run) return;
+      // The day from high up first, then a long swoop down to where it starts.
+      if (cine) await pullBack(m, ok, 1600, 0); else await wait(1900);
+      if (!alive()) return;
       banner(t('Day {n}', { n: di + 1 }), cleanDayTitle(d.title) || d.area, true);
       const first = [Number(ok[0].lon), Number(ok[0].lat)];
-      const head = legs[0] ? bearing(legs[0][0], legs[0][Math.min(1, legs[0].length - 1)]) : 0;
-      m.easeTo({ center: first, zoom: Math.max(14.6, Math.min(16.4, m.getZoom() + 1)), pitch: tilt, bearing: OT.mapPrefs().d3 && !calm() ? head : 0, duration: calm() ? 0 : 1300 });
-      m.getSource('ot-car').setData({ type: 'Feature', properties: { b: legs[0] ? bearing(legs[0][0], legs[0][Math.min(1, legs[0].length - 1)]) : 0 }, geometry: { type: 'Point', coordinates: first } });
+      const head = legs[0] ? bearing(legs[0][0], legs[0][Math.min(legs[0].length - 1, 3)]) : m.getBearing();
+      m.getSource('ot-car').setData({ type: 'Feature', properties: { b: head }, geometry: { type: 'Point', coordinates: first } });
+      if (cine) m.flyTo({ center: first, zoom: 16.4, pitch: 62, bearing: head, duration: 3000, curve: 1.6, easing: smoother, essential: true });
+      else m.jumpTo({ center: first, zoom: 15.6, pitch: 0, bearing: 0 });
       nowAt(di, d.stops.indexOf(ok[0])); highlight(ok[0].id, false);
-      await wait(calm() ? 900 : 1500);
+      await wait(cine ? 3100 : 900);
       const done = [];
       for (let i = 0; i < legs.length; i++) {
-        if (!tour || tour.run !== run) return;
+        if (!alive()) return;
         if (tour.skip) break;
         const color = LEG_COLORS[(di * 3 + i) % LEG_COLORS.length], km = OT.km(ok[i].lat, ok[i].lon, ok[i + 1].lat, ok[i + 1].lon);
-        if (calm()) { done.push({ type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: legs[i] } }); m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: done }); m.getSource('ot-car').setData({ type: 'Feature', properties: { b: 0 }, geometry: { type: 'Point', coordinates: legs[i][legs[i].length - 1] } }); m.jumpTo({ center: legs[i][legs[i].length - 1] }); }
+        if (!cine) { done.push({ type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: legs[i] } }); m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: done }); m.getSource('ot-car').setData({ type: 'Feature', properties: { b: 0 }, geometry: { type: 'Point', coordinates: legs[i][legs[i].length - 1] } }); m.jumpTo({ center: legs[i][legs[i].length - 1] }); }
         else {
-          if (!(await drive(m, legs[i], color, Math.max(1500, Math.min(4800, km * 1100 + 900)), done))) return;
+          if (!(await drive(m, legs[i], color, Math.max(2400, Math.min(7500, km * 1700 + 1500)), done))) return;
           done.push({ type: 'Feature', properties: { c: color }, geometry: { type: 'LineString', coordinates: legs[i] } });
         }
-        if (!tour || tour.run !== run || tour.skip) break;
+        if (!alive() || tour.skip) break;
         nowAt(di, d.stops.indexOf(ok[i + 1])); highlight(ok[i + 1].id, false);
-        await wait(calm() ? 1100 : 1200);
+        if (cine) await orbit(m, [Number(ok[i + 1].lon), Number(ok[i + 1].lat)], 2200); else await wait(1100);
       }
-      if (!tour || tour.run !== run) return;
+      if (!alive()) return;
       // The whole day from above, every leg in its colour.
       m.getSource('ot-tour').setData({ type: 'FeatureCollection', features: legs.map((g, i) => ({ type: 'Feature', properties: { c: LEG_COLORS[(di * 3 + i) % LEG_COLORS.length] }, geometry: { type: 'LineString', coordinates: g } })) });
       m.getSource('ot-car').setData(none());
       tour.hud.querySelector('.tour-now').hidden = true;
-      fitMap(true);
-      await wait(tour && tour.skip ? 300 : 1800);
+      if (cine && !tour.skip) await pullBack(m, ok, 2600); else { fitMap(true); await wait(tour && tour.skip ? 300 : 1200); }
     }
-    if (!tour || tour.run !== run) return;
+    if (!alive()) return;
+    mapFilter = 'all'; drawMap(); tourLayers(m);
     banner(t('That’s the whole trip'), A.destName(T.destination));
-    await wait(2200);
-    stopTour();
+    if (cine) await pullBack(m, T.days.flatMap((d, di) => lockedDay(di) ? [] : d.stops), 3200, 40); else await wait(2200);
+    stopTour(true);
   }
   function stopTour(keepView) {
     if (!tour) return;
     const tr = tour; tour = null;
     cancelAnimationFrame(tr.raf);
     const m = tr.m;
-    if (tr.hud) tr.hud.remove();
+    try { m.stop(); } catch {}
+    if (tr.hud) { tr.hud.classList.remove('cine'); setTimeout(() => tr.hud.remove(), 450); }
+    if (!tr.was3d && map === m && glReady) OT.map3d(m, false);
     if (map === m && glReady) {
       m.off('dragstart', tr.quit); m.off('wheel', tr.quit); m.off('touchstart', tr.quit);
       Object.entries(tr.dims).forEach(([id, v]) => { if (m.getLayer(id)) m.setPaintProperty(id, 'line-opacity', v === undefined ? null : v); });

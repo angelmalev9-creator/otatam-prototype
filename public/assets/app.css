@@ -1106,3 +1106,13 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 .banner-photo .spin{display:inline-block;width:14px;height:14px;border-width:2px;margin-right:8px;vertical-align:-2px}
 .ph-wrap.fit:before{content:"";position:absolute;inset:-30px;background:var(--bg) center/cover no-repeat;filter:blur(24px) saturate(1.2) brightness(.92);transform:scale(1.1);z-index:0}
 .ph-wrap.fit>img:not(.ph-shot){object-fit:contain;z-index:1}
+/* Cinematic tour: letterbox bars slide in, a soft vignette, banners and the stop card sit inside the frame. */
+.tour-hud:before,.tour-hud:after{content:"";position:absolute;left:0;right:0;height:0;background:#06100c;transition:height .9s cubic-bezier(.2,.8,.2,1);z-index:0}
+.tour-hud:before{top:0}.tour-hud:after{bottom:0}
+.tour-hud.cine:before,.tour-hud.cine:after{height:clamp(26px,7%,64px)}
+.tour-hud.cine{background:radial-gradient(120% 90% at 50% 50%,transparent 55%,rgba(4,14,10,.38) 100%);transition:background .9s}
+.tour-hud>*{z-index:1}
+.tour-hud.cine .tour-banner.small{top:calc(clamp(26px,7%,64px) + 14px)}
+.tour-hud.cine .tour-now{bottom:calc(clamp(26px,7%,64px) + 14px)}
+.tour-hud.cine .tour-ctrl{bottom:calc(clamp(26px,7%,64px) + 14px)}
+@media (max-width:560px){.tour-hud.cine .tour-ctrl{bottom:calc(clamp(26px,7%,64px) + 92px)}}
