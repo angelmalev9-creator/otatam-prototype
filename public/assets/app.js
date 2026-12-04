@@ -13,7 +13,7 @@
   A.SLOT = { morning: 'Morning', lunch: 'Lunch', afternoon: 'Afternoon', evening: 'Evening' };
   // Photo safety. PHOTO_V is the server's photo-matching method; a stop photo picked by an older guessing method
   // (text search, nearby photo, category) stays hidden until the server has re-checked it.
-  A.PHOTO_V = 7;
+  A.PHOTO_V = 8;
   // A stop's photo, when it may be shown: chain photos never (they show another branch); photos from a guessing
   // method or a website stay hidden until re-checked under the current rules.
   A.shownImage = s => (s && s.image && s.imageSource !== 'brand' && (s.imgV === A.PHOTO_V || !['search', 'nearby', 'cat', 'site'].includes(s.imageSource)) ? s.image : null);
@@ -47,7 +47,7 @@
     try { return decodeURIComponent(m ? m[1] : s).toLowerCase(); } catch { return (m ? m[1] : s).toLowerCase(); }
   };
   // How strongly a photo belongs to its stop: a shared photo stays with the stop it belongs to most.
-  const RANK = { p18: 6, lead: 6, cat: 5, osm: 5, site: 4, search: 3, nearby: 2 };
+  const RANK = { p18: 6, lead: 6, cat: 5, osm: 5, site: 4, search: 3, nearby: 2, street: 1 };
   // Photos across a whole trip: only photos of the place itself, and none on more than one stop (a shared one
   // stays with the stronger source, then the earlier stop). A stop left without one shows a 3D view of its
   // exact spot instead (OT.hydrateShots). Map(stop id → { url, own: true }).

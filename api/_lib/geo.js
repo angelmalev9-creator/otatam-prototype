@@ -599,10 +599,12 @@ async function photoFor(s) {
       const toks = [...new Set([s.wiki, s.name, String(s.q || '').split(',')[0]].filter(Boolean).flatMap(tokens))].filter(k => k.length >= 5);
       const near = toks.length ? await P.files({ generator: 'geosearch', ggsnamespace: '6', ggsradius: '120', ggscoord: `${s.lat}|${s.lon}`, ggslimit: '8' }) : [];
       // Only a photo whose title names the place, and never an unsafe one: the nearest random photo can show anything.
-      const best = near.find(h => { const t = norm(h.title); return h.w >= 400 && !BAD_IMAGE.test(h.title) && !P.unsafe(h, 'nearby') && toks.some(k => t.includes(k)); });
+      const best = near.find(h => { const t = norm(h.title); return h.w >= 800 && h.w / h.h <= 2.3 && h.w / h.h >= 0.6 && !BAD_IMAGE.test(h.title) && !P.unsafe(h, 'nearby') && toks.some(k => t.includes(k)); });
       if (best) return { image: best.url, imageSource: 'nearby', imagePage: 'https://commons.wikimedia.org/wiki/' + encodeURIComponent(best.title.replace(/ /g, '_')), imageBy: [best.by, best.license].filter(Boolean).join(' · ').slice(0, 120) || null, imgV: V };
     } catch {}
   }
+  // Still nothing: a street-level photo taken right in front of it (Mapillary, when switched on).
+  try { const st = await require('./street').streetPhoto(Number(s.lat), Number(s.lon), { V }); if (st) return st; } catch (e) { console.error('[photo] street:', e.message); }
   // An earlier guess (text search or nearest photo) that no longer passes is removed.
   return { image: null, imageSource: null, imagePage: null, imageBy: null, imgV: V };
 }

@@ -1104,3 +1104,5 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 .banner-photo .bp-ic .ic{width:20px;height:20px}
 .banner-photo p{flex:1;min-width:200px;margin:0}
 .banner-photo .spin{display:inline-block;width:14px;height:14px;border-width:2px;margin-right:8px;vertical-align:-2px}
+.ph-wrap.fit:before{content:"";position:absolute;inset:-30px;background:var(--bg) center/cover no-repeat;filter:blur(24px) saturate(1.2) brightness(.92);transform:scale(1.1);z-index:0}
+.ph-wrap.fit>img:not(.ph-shot){object-fit:contain;z-index:1}

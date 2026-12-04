@@ -38,6 +38,18 @@ module.exports = async function handler(req, res) {
     return send(res, 200, { photos, coverOk, v: V });
   }
   if (req.method !== 'GET') return fail(res, 405, 'METHOD', 'GET only');
+  // A street-level photo (Mapillary): its signed address expires, so this sends the browser to a fresh one.
+  if (q(req, 'type') === 'street') {
+    const id = String(q(req, 'id') || '');
+    if (!/^\d{5,25}$/.test(id)) return fail(res, 400, 'BAD_INPUT', 'Bad id');
+    let url = null;
+    try { url = await require('./_lib/street').streetUrl(id, Number(q(req, 'w')) || 1024); } catch {}
+    if (!url) return fail(res, 404, 'NOT_FOUND', 'No photo');
+    res.statusCode = 302;
+    res.setHeader('Location', url);
+    res.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=10800');
+    return res.end();
+  }
   if (!memoryLimit(ipKey(req) + ':search', 120, 60000)) return fail(res, 429, 'RATE', 'Too many requests');
   const type = q(req, 'type');
   try {

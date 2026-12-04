@@ -229,6 +229,20 @@
       if (changed) { if (readOnly) renderMain(); else mutate(() => {}, { map: false }); }
     }
   }
+  // A photo much wider or taller than its frame (a panorama, a tall strip) would be cropped into a blurry slice:
+  // it is shown whole instead, on a soft blurred copy of itself.
+  document.addEventListener('load', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || img.classList.contains('ph-shot') || !root || !root.contains(img)) return;
+    const wrap = img.parentElement;
+    if (!wrap || !wrap.classList.contains('ph-wrap') || !wrap.closest('.stop-pic')) return;
+    const w = wrap.clientWidth, h = wrap.clientHeight;
+    if (!img.naturalWidth || !img.naturalHeight || !w || !h) return;
+    const r = img.naturalWidth / img.naturalHeight, b = w / h;
+    const fit = r > b * 1.9 || r < b * 0.55;
+    wrap.classList.toggle('fit', fit);
+    if (fit) wrap.style.setProperty('--bg', `url("${String(img.currentSrc || img.src).replace(/"/g, '%22')}")`);
+  }, true);
   document.addEventListener('error', e => {
     const img = e.target;
     if (!(img instanceof HTMLImageElement) || !T || !root || !root.contains(img)) return;
@@ -332,7 +346,7 @@
       <div class="rail"><i class="num">${n}</i></div>
       <article class="stop-card k-${kind}" data-hl="${esc(s.id)}">
         <div class="stop-pic">
-          ${OT.photo((A.stopPic(s, T) || {}).url, kind, { cls: 'stop-media', note: (A.stopPic(s, T) || {}).note, attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 92vw, 300px', geo: [s.lat, s.lon] })}
+          ${OT.photo((A.stopPic(s, T) || {}).url, kind, { cls: 'stop-media', note: (A.stopPic(s, T) || {}).note, attrs: `data-act="details" data-d="${di}" data-s="${si}" aria-hidden="true"`, sizes: '(max-width:640px) 100vw, 600px', geo: [s.lat, s.lon] })}
           <span class="pic-time">${at != null ? `≈${clockOf(at)}` : esc(t(A.SLOT[s.slot] || 'Anytime'))}</span>
           ${ROLE[s.role] ? `<span class="pic-role r-${esc(s.role)}">${I(ROLE[s.role][1])}${esc(t(ROLE[s.role][0]))}</span>` : ''}
         </div>
@@ -412,7 +426,7 @@
         <div class="day-badge">${di + 1}</div>
         <div class="day-info">
           ${readOnly ? `<h3 class="day-title">${esc(cleanDayTitle(d.title))}</h3>` : `<button class="day-title" data-act="day-title" data-d="${di}">${esc(cleanDayTitle(d.title))}</button>`}
-          <div class="day-sub">${sub}${wx ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}°</span>` : ''}${sun != null ? `<span class="wx" title="${esc(t('Sunset'))}">${I('sunset')}${clockOf(sun)}</span>` : ''}</div>
+          <div class="day-sub">${sub}${wx && Number.isFinite(Number(wx.max)) ? `<span class="wx">${I(OT.wx(wx.code).icon)}${Math.round(wx.max)}°</span>` : ''}${sun != null ? `<span class="wx" title="${esc(t('Sunset'))}">${I('sunset')}${clockOf(sun)}</span>` : ''}</div>
         </div>
         ${readOnly ? '' : `<button class="icon-btn" data-act="day-menu" data-d="${di}" title="${esc(t('More options for this day'))}" aria-label="${esc(t('More options for this day'))}">${I('dots')}</button>`}
       </div>
