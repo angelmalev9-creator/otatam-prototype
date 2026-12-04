@@ -368,6 +368,22 @@
 
   /* ---------------- Wizard ---------------- */
   const INTERESTS = [['culture', 'Culture', 'museum'], ['history', 'History', 'sight'], ['food', 'Food', 'food'], ['nature', 'Nature', 'nature'], ['architecture', 'Architecture', 'neighbourhood'], ['art', 'Art', 'experience'], ['photo', 'Photo spots', 'viewpoint'], ['nightlife', 'Nightlife', 'nightlife'], ['shopping', 'Shopping', 'shopping'], ['beaches', 'Beaches', 'beach'], ['hidden', 'Hidden gems', 'star'], ['family', 'Kid-friendly', 'users'], ['romance', 'Romantic', 'cafe'], ['wellness', 'Wellness', 'park'], ['adventure', 'Adventure', 'route']];
+  // Small drawings for "Who's coming?": people as head-and-shoulders, animated by CSS on hover and when picked.
+  const bust = (x, sc = 1, cls = '', delay = 0) => {
+    const base = 40, r = 5.2 * sc, w = 9 * sc, hy = base - 19 * sc;
+    return `<g class="fig ${cls}"${delay ? ` style="animation-delay:${delay}s"` : ''}><circle cx="${x}" cy="${hy.toFixed(1)}" r="${r.toFixed(1)}"/><path d="M${(x - w).toFixed(1)} ${base}v-${(2 * sc).toFixed(1)}a${w.toFixed(1)} ${(8 * sc).toFixed(1)} 0 0 1 ${(2 * w).toFixed(1)} 0v${(2 * sc).toFixed(1)}"/></g>`;
+  };
+  const ART = inner => `<svg viewBox="0 0 72 44" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+  const PARTY_ART = {
+    solo: ART(`<path class="trail" d="M8 43H64"/>${bust(30)}<g class="pin"><path d="M52 21c-4-4.4-6-7.5-6-10.1a6 6 0 0 1 12 0c0 2.6-2 5.7-6 10.1z" fill="var(--lime)"/><circle cx="52" cy="10.9" r="2"/></g>`),
+    couple: ART(`${bust(26, 1, 'l')}${bust(46, 1, 'r')}<path class="heart" d="M36 14l-4.6-4.4a2.9 2.9 0 1 1 4.6-3.5a2.9 2.9 0 1 1 4.6 3.5z" fill="var(--lime)"/>`),
+    friends: ART(`<circle class="spark" cx="23" cy="9" r="1.8" fill="var(--lime)" stroke="none"/><circle class="spark" cx="36" cy="4" r="1.8" fill="var(--lime)" stroke="none" style="animation-delay:.2s"/><circle class="spark" cx="49" cy="9" r="1.8" fill="var(--lime)" stroke="none" style="animation-delay:.4s"/>${bust(15, .82, '', 0)}${bust(36, 1, '', .15)}${bust(57, .82, '', .3)}`),
+    family: ART(`<g class="balloon"><path d="M63 31L65 15"/><ellipse cx="65" cy="9.5" rx="4.6" ry="5.6" fill="var(--lime)"/></g>${bust(17)}${bust(37, .95)}${bust(57, .66, 'kid')}`)
+  };
+  const AVATAR = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="12" cy="8.6" r="3.8"/><path d="M5 20v-1a7 6 0 0 1 14 0v1"/></svg>`;
+  const flightArt = still => `<svg viewBox="0 0 300 62"><path id="fa-arc" class="fa-line" d="M14 54Q150-6 286 54"/><circle class="fa-ring" cx="286" cy="54" r="6"/><circle class="fa-dot" cx="14" cy="54" r="5"/><circle class="fa-dot to" cx="286" cy="54" r="5"/>
+    <g${still ? ' transform="translate(150 24)"' : ''}><path class="fa-plane" d="M10 0L-2 -2.4L-5 -9L-8 -9L-6.2 -2.2L-10 -2.2L-11.8 -5L-13.6 -5L-12.4 0L-13.6 5L-11.8 5L-10 2.2L-6.2 2.2L-8 9L-5 9L-2 2.4Z"/>${still ? '' : '<animateMotion dur="3.2s" repeatCount="indefinite" rotate="auto" calcMode="spline" keyPoints="0;1" keyTimes="0;1" keySplines=".45 0 .4 1"><mpath href="#fa-arc"/></animateMotion>'}</g></svg>
+    <div class="fa-labels"><span data-from></span><span data-to></span></div>`;
   const PARTY = [['solo', 'Solo', 'Just me', 1, 'user'], ['couple', 'Couple', 'Two of us', 2, 'users'], ['friends', 'Friends', 'A small group', 4, 'users'], ['family', 'Family', 'With kids', 4, 'home']];
 
   async function wizard(params) {
@@ -508,12 +524,60 @@
 
     function stepWho(body) {
       body.innerHTML = `<h1>${esc(t('Who’s coming?'))}</h1><p class="sub">${esc(t('We pace the days and pick places to suit the group.'))}</p>
-        <div class="choice-grid">${PARTY.map(([k, label, sub, , icon]) => `<button class="choice" aria-pressed="${W.party === k}" data-party="${k}">${I(icon)}<b>${esc(t(label))}</b><small>${esc(t(sub))}</small></button>`).join('')}</div>
-        <div class="field"><span>${esc(t('Number of travellers'))}</span><div class="stepper"><button type="button" data-n="-1" aria-label="−">−</button><output>${esc(OT.pl(W.travellers, 'traveller'))}</output><button type="button" data-n="1" aria-label="+">+</button></div></div>
-        <label class="field"><span>${esc(t('Travelling from (optional)'))}</span><input class="input" id="wFrom" value="${esc(W.departure)}" placeholder="${esc(t('e.g. Sofia'))}" style="max-width:360px"><small class="hint">${esc(t('Used to open flight searches for your exact route and dates.'))}</small></label>`;
-      $$('[data-party]', body).forEach(b => b.onclick = () => { W.party = b.dataset.party; W.travellers = PARTY.find(p => p[0] === W.party)[3]; stepWho(body); });
-      $$('[data-n]', body).forEach(b => b.onclick = () => { W.travellers = Math.max(1, Math.min(20, W.travellers + Number(b.dataset.n))); $('output', body).textContent = OT.pl(W.travellers, 'traveller'); });
-      $('#wFrom', body).oninput = e => { W.departure = e.target.value; };
+        <div class="choice-grid">${PARTY.map(([k, label, sub], i) => `<button class="choice party" style="--i:${i}" aria-pressed="${W.party === k}" data-party="${k}"><span class="party-art art-${k}" aria-hidden="true">${PARTY_ART[k]}</span><b>${esc(t(label))}</b><small>${esc(t(sub))}</small></button>`).join('')}</div>
+        <div class="field"><span>${esc(t('Number of travellers'))}</span><div class="who-count"><div class="stepper"><button type="button" data-n="-1" aria-label="−">−</button><output>${esc(OT.pl(W.travellers, 'traveller'))}</output><button type="button" data-n="1" aria-label="+">+</button></div><div class="crowd" aria-hidden="true"><span class="more" hidden></span></div></div></div>
+        <label class="field"><span>${esc(t('Travelling from (optional)'))}</span><input class="input" id="wFrom" value="${esc(W.departure)}" placeholder="${esc(t('e.g. Sofia'))}" style="max-width:360px"><small class="hint">${esc(t('Used to open flight searches for your exact route and dates.'))}</small></label>
+        <div class="flight-arc" aria-hidden="true" hidden></div>`;
+      const out = $('output', body), crowdEl = $('.crowd', body), more = $('.more', crowdEl), arc = $('.flight-arc', body);
+      const [minus, plus] = $$('[data-n]', body);
+      // The group as little people: one per traveller (up to 10, then "+N"), popping in and out as the count changes.
+      const crowd = first => {
+        const show = Math.min(W.travellers, 10);
+        const live = [...crowdEl.querySelectorAll('.av:not(.out)')];
+        for (let i = live.length; i < show; i++) {
+          const a = document.createElement('span');
+          a.className = 'av';
+          a.style.setProperty('--c', `var(--d${(i % 14) + 1})`);
+          a.style.setProperty('--d', first ? 120 + i * 55 + 'ms' : '0ms');
+          a.innerHTML = AVATAR;
+          crowdEl.insertBefore(a, more);
+        }
+        live.slice(show).forEach(a => { a.classList.add('out'); setTimeout(() => a.remove(), 320); });
+        more.hidden = W.travellers <= 10;
+        more.textContent = '+' + (W.travellers - 10);
+      };
+      const count = dir => {
+        out.textContent = OT.pl(W.travellers, 'traveller');
+        if (dir) { out.classList.remove('tick-up', 'tick-down'); void out.offsetWidth; out.classList.add(dir > 0 ? 'tick-up' : 'tick-down'); }
+        minus.disabled = W.travellers <= 1; plus.disabled = W.travellers >= 20;
+        crowd(false);
+      };
+      // From → to: a little flight along an arc once a departure city is typed.
+      const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const flight = () => {
+        const from = W.departure.trim(), to = W.place ? A.destName(W.place) : '';
+        if (from.length < 2 || !to) { arc.hidden = true; arc.innerHTML = ''; return; }
+        if (arc.hidden) { arc.hidden = false; arc.innerHTML = flightArt(reduce); }
+        arc.querySelector('[data-from]').textContent = from;
+        arc.querySelector('[data-to]').textContent = to;
+      };
+      $$('[data-party]', body).forEach(b => b.onclick = () => {
+        if (W.party === b.dataset.party) return;
+        const before = W.travellers;
+        W.party = b.dataset.party; W.travellers = PARTY.find(p => p[0] === W.party)[3];
+        $$('[data-party]', body).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+        b.classList.remove('pop'); void b.offsetWidth; b.classList.add('pop');
+        count(Math.sign(W.travellers - before));
+      });
+      $$('[data-n]', body).forEach(b => b.onclick = () => {
+        const n = Number(b.dataset.n), next = Math.max(1, Math.min(20, W.travellers + n));
+        if (next === W.travellers) return;
+        W.travellers = next; count(n);
+      });
+      $('#wFrom', body).oninput = e => { W.departure = e.target.value; flight(); };
+      minus.disabled = W.travellers <= 1; plus.disabled = W.travellers >= 20;
+      crowd(true);
+      flight();
     }
 
     function stepVibe(body) {

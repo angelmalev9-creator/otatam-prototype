@@ -783,3 +783,69 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 .pro-tease-card .btn,.locked-cta .btn{white-space:normal;text-align:center;max-width:100%;height:auto;min-height:44px}
 .pro-tease-card p{margin:0}
 .banner-pro{background:var(--brand-soft);border-color:transparent}.banner-pro p svg{width:16px;height:16px;vertical-align:-3px;color:var(--brand)}
+
+/* "Who's coming?": small motion graphics. People move on hover and when picked; the group grows as you count. */
+.party{position:relative;overflow:hidden;animation:party-in .5s cubic-bezier(.2,.8,.2,1) backwards;animation-delay:calc(var(--i,0) * 70ms);transition:box-shadow .15s,border-color .15s,transform .2s}
+.party:hover{transform:translateY(-2px);box-shadow:0 10px 24px rgba(29,58,49,.08)}
+.party.pop{animation:party-pop .45s cubic-bezier(.3,1.6,.5,1)}
+.choice .party-art{display:block;width:86px;height:52px;margin:-8px 0 -2px -8px;color:var(--brand)}
+.choice .party-art svg{width:86px;height:52px;overflow:visible}
+.party-art .fig,.party-art .pin,.party-art .heart,.party-art .balloon,.party-art .spark{transform-box:fill-box;transform-origin:50% 100%}
+.party-art .trail{stroke-dasharray:3 6;opacity:.5}
+.party-art .heart{transform:scale(0);transition:transform .35s cubic-bezier(.3,1.7,.5,1)}
+.party-art .spark{opacity:0}
+.party:is(:hover,[aria-pressed="true"]) .art-solo .fig{animation:fig-walk .7s ease-in-out infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-solo .trail{animation:trail .7s linear infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-solo .pin{animation:pin-drop 1.4s cubic-bezier(.3,1.5,.5,1) infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-couple .heart{transform:scale(1)}
+.party[aria-pressed="true"] .art-couple .heart{animation:beat 1.5s ease-in-out .35s infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-couple .fig.l{animation:lean-r 1.5s ease-in-out infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-couple .fig.r{animation:lean-l 1.5s ease-in-out infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-friends .fig{animation:hop .9s ease-in-out infinite}
+.party[aria-pressed="true"] .art-friends .spark{animation:spark 1.8s ease-out infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-family .kid{animation:hop .8s ease-in-out infinite}
+.party:is(:hover,[aria-pressed="true"]) .art-family .balloon{animation:sway 2.2s ease-in-out infinite}
+@keyframes party-in{from{opacity:0;transform:translateY(10px)}}
+@keyframes party-pop{40%{transform:scale(1.035)}}
+@keyframes fig-walk{50%{transform:translateY(-2.5px) rotate(-2deg)}}
+@keyframes trail{to{stroke-dashoffset:9}}
+@keyframes pin-drop{0%{transform:translateY(-6px);opacity:0}25%{transform:none;opacity:1}75%{transform:none;opacity:1}100%{transform:translateY(-2px);opacity:0}}
+@keyframes beat{0%,100%{transform:scale(1)}15%{transform:scale(1.25)}30%{transform:scale(1)}45%{transform:scale(1.15)}60%{transform:scale(1)}}
+@keyframes lean-r{50%{transform:rotate(5deg)}}
+@keyframes lean-l{50%{transform:rotate(-5deg)}}
+@keyframes hop{0%,55%,100%{transform:translateY(0)}25%{transform:translateY(-4px)}}
+@keyframes spark{0%{opacity:0;transform:translateY(6px) scale(.4)}30%{opacity:1}100%{opacity:0;transform:translateY(-6px) scale(1)}}
+@keyframes sway{0%,100%{transform:rotate(-7deg)}50%{transform:rotate(7deg)}}
+
+.who-count{display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+.stepper output{display:inline-block}
+.stepper output.tick-up{animation:tick-up .3s ease-out}
+.stepper output.tick-down{animation:tick-down .3s ease-out}
+@keyframes tick-up{from{transform:translateY(9px);opacity:.15}}
+@keyframes tick-down{from{transform:translateY(-9px);opacity:.15}}
+.crowd{display:flex;align-items:center;min-height:40px;padding-left:10px}
+.crowd .av{width:36px;height:36px;border-radius:50%;background:var(--c);border:2.5px solid var(--surface);margin-left:-10px;display:grid;place-items:center;color:#fff;box-shadow:0 2px 6px rgba(29,58,49,.12);animation:av-in .45s cubic-bezier(.3,1.6,.5,1) backwards;animation-delay:var(--d,0ms)}
+.crowd .av svg{width:19px;height:19px}
+.crowd .av.out{animation:av-out .28s ease-in forwards}
+.crowd .more{margin-left:8px;font-weight:650;color:var(--ink-2);font-size:14px}
+@keyframes av-in{from{transform:scale(0) translateY(10px);opacity:0}}
+@keyframes av-out{to{transform:scale(0) translateY(6px);opacity:0}}
+
+.flight-arc{max-width:380px;margin-top:-4px;animation:fa-in .5s ease-out backwards}
+.flight-arc svg{display:block;width:100%;height:auto;overflow:visible}
+.fa-line{fill:none;stroke:var(--brand);stroke-width:2;stroke-dasharray:2 7;stroke-linecap:round;opacity:.6;animation:fa-dash 1s linear infinite}
+.fa-dot{fill:var(--surface);stroke:var(--brand);stroke-width:2.5}
+.fa-dot.to{fill:var(--lime)}
+.fa-ring{fill:none;stroke:var(--brand);stroke-width:1.5;transform-box:fill-box;transform-origin:center;animation:fa-ring 1.8s ease-out infinite}
+.fa-plane{fill:var(--brand)}
+.fa-labels{display:flex;justify-content:space-between;gap:12px;font-size:13px;font-weight:650;color:var(--ink-2);margin-top:2px}
+.fa-labels span{max-width:45%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@keyframes fa-dash{to{stroke-dashoffset:-9}}
+@keyframes fa-ring{from{transform:scale(.6);opacity:.8}to{transform:scale(2.4);opacity:0}}
+@keyframes fa-in{from{opacity:0;transform:translateY(6px)}}
+
+@media (prefers-reduced-motion:reduce){
+  .party,.party.pop,.party *,.crowd .av,.stepper output,.fa-line,.fa-ring,.flight-arc{animation:none!important}
+  .party:hover{transform:none}
+  .party[aria-pressed="true"] .art-couple .heart{transform:scale(1)}
+}
