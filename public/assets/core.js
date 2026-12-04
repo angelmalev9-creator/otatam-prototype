@@ -439,5 +439,11 @@
     if (bar) { const on = () => bar.classList.toggle('scrolled', scrollY > 8); on(); addEventListener('scroll', on, { passive: true }); }
   };
 
-  document.addEventListener('DOMContentLoaded', () => { OT.applyI18n(); OT.bindHeader(); });
+  // Text about paid plans (trial, card charges) only shows once payments are switched on.
+  OT.hidePaidText = async function () {
+    const cfg = await OT.config().catch(() => null);
+    if (cfg && !cfg.billing) document.querySelectorAll('[data-billing]').forEach(el => { el.hidden = true; });
+  };
+
+  document.addEventListener('DOMContentLoaded', () => { OT.applyI18n(); OT.bindHeader(); if (document.querySelector('[data-billing]')) OT.hidePaidText(); });
 })();

@@ -146,6 +146,7 @@ const RULES = `Hard rules:
 - Never state prices, ticket costs or opening hours. "book" = true only when the place usually needs advance tickets or reservations.
 - "why" (max 22 words) says why this stop suits THIS traveller. "tip" (max 22 words) is one concrete, practical insider tip (best time, what to see, the dish to order, what to buy, how to avoid queues) — never a price or opening hour.
 - "role" says what the stop is in the day: visit (sightseeing), breakfast, lunch, coffee (coffee, pastry or dessert break), shopping (market, souvenir, craft or local food shop), sunset (a place to watch the sunset or the evening light), dinner, evening (live music, a bar, a show or a night walk). "romantic" = true for places that are especially lovely for a couple.
+- Respect the calendar given with the request. Never put a museum, market, shop or attraction on a day it is shut: its weekly closing day (many museums close on Mondays) or a public holiday. Never use the same restaurant, café or bar twice. Time the sunset stop for that day's sunset: in winter that is mid-afternoon, so plan fewer stops before it rather than arrive after dark. Attractions that only run in the evening (fountain or light shows, night views) go in the evening.
 - Day trips outside the city are fine for longer stays if they are classic and reachable.
 - All human-readable text (title, summary, tips, day titles, area, why, tip, reply) must be in the requested language. Keep "name" in its common English or official local form in Latin script (e.g. "Charles Bridge", not a translation).`;
 
@@ -173,6 +174,7 @@ ${party ? '- ' + party + '\n' : ''}Return only JSON that matches the schema.`;
   const user = [
     `Destination: ${p.dest.searchName && p.dest.searchName !== p.dest.name ? `${p.dest.searchName} (${p.dest.name})` : p.dest.name}${p.dest.admin ? ', ' + p.dest.admin : ''}${p.dest.country ? ', ' + p.dest.country : ''} (${p.dest.lat.toFixed(4)}, ${p.dest.lon.toFixed(4)}). Plan only around these coordinates, even if the name is also the name of a country or a better-known city elsewhere.`,
     `Days: ${p.days}${p.startDate ? `, starting ${p.startDate}` : ''}`,
+    p.calendar && p.calendar.length ? `Calendar:\n${p.calendar.map(l => '- ' + l).join('\n')}` : '',
     `Who: ${p.travellers} traveller(s)${p.party ? ` — ${p.party}` : ''}`,
     `Pace: ${p.pace}`,
     `Budget style: ${{ save: 'save money — favour free sights and casual food', value: 'best value', comfort: 'comfort — happy to spend on great experiences' }[p.style] || 'best value'}`,
@@ -185,8 +187,8 @@ ${party ? '- ' + party + '\n' : ''}Return only JSON that matches the schema.`;
   return { system, user };
 }
 
-function editPrompt({ trip, instruction, lang }) {
-  const lines = (trip.days || []).map((d, i) => `Day ${i + 1}: title="${d.title}" area="${d.area || ''}"\n` + (d.stops || []).map(s => `  [${s.id}] ${s.name} · ${s.kind} · ${s.role || 'visit'} · ${s.slot || ''} · ${s.minutes || 60}min`).join('\n')).join('\n');
+function editPrompt({ trip, instruction, lang, calendar = [], stopInfo = () => '' }) {
+  const lines = (trip.days || []).map((d, i) => `Day ${i + 1}: title="${d.title}" area="${d.area || ''}"\n` + (d.stops || []).map(s => { const x = stopInfo(s, i); return `  [${s.id}] ${s.name} · ${s.kind} · ${s.role || 'visit'} · ${s.slot || ''} · ${s.minutes || 60}min${x ? ' · ' + x : ''}`; }).join('\n')).join('\n');
   const system = `You are OTATAM's trip-planning assistant editing an existing itinerary at the traveller's request.\n${RULES}\nEditing rules:
 - Return the COMPLETE updated itinerary in "days", with the same number of days unless the traveller asks otherwise.
 - To keep an existing stop, set "keep" to its id in brackets (e.g. "s_ab12") and copy its name; the other fields of kept stops may be rough.
@@ -196,7 +198,7 @@ function editPrompt({ trip, instruction, lang }) {
 Return only JSON that matches the schema.`;
   const user = `Destination: ${trip.destination?.name}${trip.destination?.country ? ', ' + trip.destination.country : ''} (${Number(trip.destination?.lat).toFixed(4)}, ${Number(trip.destination?.lon).toFixed(4)})
 Travellers: ${trip.travellers || 2}${trip.party ? ' (' + trip.party + ')' : ''}; pace: ${trip.pace || 'balanced'}; interests: ${(trip.interests || []).join(', ')}
-Current itinerary:
+${calendar.length ? `Calendar:\n${calendar.map(l => '- ' + l).join('\n')}\n` : ''}Current itinerary (with each stop's opening hours on its day and its planned time, where known):
 ${lines}
 
 Traveller's request: """${String(instruction).slice(0, 800)}"""

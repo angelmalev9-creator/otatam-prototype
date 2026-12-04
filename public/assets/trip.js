@@ -42,7 +42,7 @@
 
   function seedChecklist(tr) {
     const L = [t('Passport or ID card'), t('Travel insurance'), t('Bank card that works abroad'), t('Phone charger and power bank')];
-    (tr.days || []).flatMap(d => d.stops || []).filter(s => s.book).slice(0, 8).forEach(s => L.push(t('Book tickets: {x}', { x: s.name })));
+    (tr.days || []).flatMap(d => d.stops || []).filter(s => s.book).slice(0, 8).forEach(s => L.push(t(s.kind === 'food' || ['breakfast', 'lunch', 'dinner'].includes(s.role) ? 'Reserve a table: {x}' : 'Book tickets: {x}', { x: s.name })));
     if ((tr.weather?.daily || []).some(d => OT.isWet(d.code))) L.push(t('Umbrella or rain jacket'));
     L.push(t('Book your stay'));
     if (tr.departure) L.push(t('Book transport from {a} to {b}', { a: tr.departure, b: A.destName(tr.destination) }));
@@ -290,25 +290,17 @@
     });
     return out;
   }
-  /** Opening hours on one date from an OpenStreetMap opening_hours value; only the common simple forms. */
-  const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  /** Opening hours on one date (public holidays at the destination included); shared with the planner. */
+  const holidayOf = iso => window.OTCal ? OTCal.holidayOn(iso, T.destination && T.destination.countryCode, T.destination && T.destination.admin) : null;
   function hoursOn(spec, iso) {
-    if (!spec || !iso) return null;
-    if (/^\s*24\/7\s*$/.test(spec)) return { open: '24/7' };
-    const day = new Date(iso + 'T12:00:00Z').getUTCDay();
-    let res = null;
-    for (const raw of spec.split(';')) {
-      const r = raw.trim().replace(/\s*-\s*/g, '-').replace(/^(PH|SH),\s*/, ''); if (!r) continue;
-      const m = /^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?\s*)+)\s+(off|closed|(?:\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\s*)?)+)$/.exec(r);
-      if (!m) { if (/^(PH|SH)\b/.test(r)) continue; if (/^(\d{1,2}:\d{2}-\d{1,2}:\d{2}(,\s*)?)+$/.test(r)) { res = { open: r.replace(/-/g, '–') }; continue; } return null; }
-      const hit = m[1].split(',').map(x => x.trim()).filter(Boolean).some(part => {
-        const [a, b] = part.split('-'), ia = WD.indexOf(a), ib = b ? WD.indexOf(b) : ia;
-        if (ia < 0 || ib < 0) return false;
-        return ia <= ib ? day >= ia && day <= ib : day >= ia || day <= ib;
-      });
-      if (hit) res = /off|closed/.test(m[2]) ? { closed: true } : { open: m[2].replace(/-/g, '–').replace(/,\s*/g, ', ') };
-    }
-    return res || (spec.split(';').every(x => /^\s*((Mo|Tu|We|Th|Fr|Sa|Su)|PH|SH)/.test(x) || !x.trim()) ? { closed: true } : null);
+    return window.OTCal ? OTCal.hoursOn(spec, iso, !!holidayOf(iso)) : null;
+  }
+  /** A stop's hours on its day. On Christmas Day and New Year's Day museums, markets and shops count as closed
+   *  unless their hours name public holidays, the same rule the planner uses. */
+  function stopHours(s, iso) {
+    const h = hoursOn(s.hours, iso);
+    if (window.OTCal && OTCal.bigClosure(iso) && (s.kind === 'museum' || s.kind === 'shopping' || s.role === 'shopping') && !(h && h.open && /\bPH\b/.test(s.hours || ''))) return { closed: true };
+    return h;
   }
 
   function stopHTML(s, di, si, n, last, at) {
@@ -335,7 +327,7 @@
   const CUISINE_BG = { regional: 'местна кухня', local: 'местна кухня', traditional: 'традиционна', portuguese: 'португалска', spanish: 'испанска', italian: 'италианска', french: 'френска', greek: 'гръцка', turkish: 'турска', bulgarian: 'българска', romanian: 'румънска', serbian: 'сръбска', balkan: 'балканска', croatian: 'хърватска', hungarian: 'унгарска', czech: 'чешка', austrian: 'австрийска', german: 'германска', polish: 'полска', british: 'британска', irish: 'ирландска', mediterranean: 'средиземноморска', seafood: 'морски дарове', fish: 'риба', tapas: 'тапас', pizza: 'пица', pasta: 'паста', burger: 'бургери', steak_house: 'стекхаус', 'steak house': 'стекхаус', grill: 'скара', barbecue: 'барбекю', vegetarian: 'вегетарианска', vegan: 'веганска', international: 'интернационална', asian: 'азиатска', chinese: 'китайска', japanese: 'японска', sushi: 'суши', indian: 'индийска', thai: 'тайландска', lebanese: 'ливанска', mexican: 'мексиканска', american: 'американска', coffee_shop: 'кафе', 'coffee shop': 'кафе', cake: 'торти', pastry: 'сладкарница', ice_cream: 'сладолед', 'ice cream': 'сладолед', crepe: 'палачинки', breakfast: 'закуска', brunch: 'брънч', wine: 'вино', fado: 'фадо' };
   const cuisineLabel = c => OT.lang === 'bg' ? String(c).split(',').map(x => CUISINE_BG[x.trim().toLowerCase()] || x.trim()).join(', ') : c;
   function roleTags(s, di) {
-    const r = ROLE[s.role], h = hoursOn(s.hours, dayDate(di));
+    const r = ROLE[s.role], h = stopHours(s, dayDate(di));
     const tags = [];
     if (r) tags.push(`<span class="role-tag r-${esc(s.role)}">${I(r[1])}${esc(t(r[0]))}</span>`);
     if (s.romantic) tags.push(`<span class="role-tag r-love">${I('heart')}${esc(t('Romantic'))}</span>`);
@@ -385,7 +377,8 @@
       }
       return stopHTML(s, di, si, si + 1, si === d.stops.length - 1, when.get(s.id)) + leg;
     }).join('');
-    const sub = [date ? OT.date(date, { weekday: 'short', day: 'numeric', month: 'short' }) : '', d.area].filter(Boolean).map(esc).join(' · ');
+    const hol = date ? holidayOf(date) : null;
+    const sub = [date ? OT.date(date, { weekday: 'short', day: 'numeric', month: 'short' }) : '', hol ? t(hol) : '', d.area].filter(Boolean).map(esc).join(' · ');
     return `<section class="day" style="--c:${c}" id="day-${di}">
       <div class="day-head">
         <div class="day-badge">${di + 1}</div>
@@ -1478,7 +1471,7 @@
     const s = T.days[di] && T.days[di].stops[si];
     if (!s || !map || !GL) return;
     const box = map.getContainer(), c = A.dayColor(di), kind = A.KIND[s.kind] ? s.kind : 'sight', pic = A.stopPic(s, T), img = pic && pic.url;
-    const when = schedule(T.days[di], di).get(s.id), date = dayDate(di), hrs = s.hours ? hoursOn(s.hours, date) : null;
+    const when = schedule(T.days[di], di).get(s.id), date = dayDate(di), hrs = stopHours(s, date);
     const prev = T.days[di].stops[si - 1], leg = prev && okLL(prev) && okLL(s) ? legInfo(prev, s) : null;
     const meta = [t(A.KIND[kind] || 'Sight'), s.cuisine ? cuisineLabel(s.cuisine) : '', hrs && hrs.closed ? t('Closed on this day') : hrs && hrs.open ? hrs.open : '', leg ? (leg.mode === 'walking' ? t('~{m} min walk', { m: leg.min }) : t('~{m} min by transit', { m: leg.min })) : ''].filter(Boolean);
     const n = T.days[di].stops.length;

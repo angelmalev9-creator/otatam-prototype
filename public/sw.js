@@ -1,8 +1,8 @@
 /* OTATAM service worker: keeps the app shell available offline. Trips themselves live in local storage. */
 /* Asset version: must match the ?v= on every page. Bump this one number; the cache name and precache list follow it. */
-const V = 56;
+const V = 57;
 const CACHE = 'otatam-shell-v' + V;
-const SHELL = ['/app', ...['otatam.css', 'app.css', 'i18n.js', 'core.js', 'map.js', 'destinations.js', 'app.js', 'trip.js'].map(f => `/assets/${f}?v=${V}`), '/otatam-logo.webp', '/icon-192.png'];
+const SHELL = ['/app', ...['otatam.css', 'app.css', 'i18n.js', 'core.js', 'calendar.js', 'map.js', 'destinations.js', 'app.js', 'trip.js'].map(f => `/assets/${f}?v=${V}`), '/otatam-logo.webp', '/icon-192.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', e => {

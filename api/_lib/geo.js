@@ -117,6 +117,9 @@ async function citySuggest(q, lang = 'en') {
     const c = (await geoSearch(CAPITALS[r.countryCode], L, 5).catch(() => [])).find(x => x.country_code === r.countryCode);
     if (c) r.startCity = c.name;
   }
+  // The geocoder can list the same town twice (two records for one place): show it once.
+  const seen = new Set();
+  list = list.filter(r => { const k = [r.name, r.admin, r.countryCode].join('|').toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; });
   return list.slice(0, 6);
 }
 

@@ -14,7 +14,7 @@
     const go = place => {
       const days = form.days.value || '3';
       const q = new URLSearchParams({ dest: place ? place.name : inp.value.trim(), days });
-      if (place) { q.set('lat', place.lat); q.set('lon', place.lon); q.set('country', place.country || ''); q.set('cc', place.countryCode || ''); }
+      if (place) { q.set('lat', place.lat); q.set('lon', place.lon); q.set('country', place.country || ''); q.set('cc', place.countryCode || ''); if (place.timezone && place.timezone !== 'auto') q.set('tz', place.timezone); if (place.admin) q.set('admin', place.admin); }
       location.href = '/app#/new?' + q.toString();
     };
     const search = OT.debounce(async q => {

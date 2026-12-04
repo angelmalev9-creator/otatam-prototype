@@ -1,5 +1,7 @@
-// Postgres (Neon) over HTTP. Schema is created/upgraded automatically on first use.
-const SCHEMA_VERSION = '3';
+// Postgres: Neon over HTTP, or any standard Postgres (Supabase) over TCP. Schema is created/upgraded automatically on first use.
+const SCHEMA_VERSION = '4';
+
+const TABLES = ['users', 'sessions', 'trips', 'usage', 'events', 'resets', 'referrals', 'meta'];
 
 const SCHEMA = [
   `create table if not exists users(
@@ -70,7 +72,11 @@ const SCHEMA = [
     rewarded boolean default false,
     created_at timestamptz default now()
   )`,
-  `create table if not exists meta(k text primary key, v text)`
+  `create table if not exists meta(k text primary key, v text)`,
+  // Supabase publishes every table in the public schema through its REST API. With row level
+  // security on and no policies, that API sees nothing; the server connects as the table owner,
+  // which RLS does not restrict.
+  ...TABLES.map(t => `alter table ${t} enable row level security`)
 ];
 
 let client = null;
@@ -81,10 +87,34 @@ function url() {
 }
 function hasDb() { return !!url(); }
 
+function isNeon(u) { return /\.neon\.tech|neon\.build/i.test(u); }
+
 function raw() {
   if (!client) {
-    const { neon } = require('@neondatabase/serverless');
-    client = neon(url());
+    const u = url();
+    if (isNeon(u)) {
+      const { neon } = require('@neondatabase/serverless');
+      client = neon(u);
+    } else {
+      // Standard Postgres, e.g. Supabase through its pooler (port 6543, transaction mode).
+      const postgres = require('postgres');
+      const parsed = new URL(u);
+      const local = ['localhost', '127.0.0.1', '::1'].includes(parsed.hostname);
+      parsed.search = ''; // drop sslmode / pooler hints; TLS is set below
+      const sql = postgres(parsed.toString(), {
+        ssl: local ? false : 'require',
+        prepare: false, // the transaction pooler cannot keep prepared statements
+        max: 1,
+        idle_timeout: 20,
+        connect_timeout: 10,
+        onnotice: () => {},
+        // The app passes JSON as ready-made text (like node-postgres and Neon expect). The driver's
+        // default would JSON.stringify that text again and store a string instead of an object.
+        types: { json: { to: 114, from: [114, 3802], serialize: x => (typeof x === 'string' ? x : JSON.stringify(x)), parse: x => JSON.parse(x) } }
+      });
+      // Same shape as the Neon client: query(text, params) resolves to an array of rows.
+      client = { query: (text, params = []) => sql.unsafe(text, params) };
+    }
   }
   return client;
 }

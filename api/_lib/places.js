@@ -117,25 +117,8 @@ function quality(p, cc) {
 }
 
 // Same rules as the plan page: only the common simple forms; anything else counts as unknown.
-const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
-function hoursOn(spec, iso) {
-  if (!spec || !iso) return null;
-  if (/^\s*24\/7\s*$/.test(spec)) return { open: '24/7' };
-  const day = new Date(iso + 'T12:00:00Z').getUTCDay();
-  let res = null;
-  for (const raw of spec.split(';')) {
-    const r = raw.trim().replace(/\s*-\s*/g, '-').replace(/^(PH|SH),\s*/, ''); if (!r) continue;
-    const m = /^((?:(?:Mo|Tu|We|Th|Fr|Sa|Su)(?:-(?:Mo|Tu|We|Th|Fr|Sa|Su))?,?\s*)+)\s+(off|closed|(?:\d{1,2}:\d{2}-\d{1,2}:\d{2}(?:,\s*)?)+)$/.exec(r);
-    if (!m) { if (/^(PH|SH)\b/.test(r)) continue; if (/^(\d{1,2}:\d{2}-\d{1,2}:\d{2}(,\s*)?)+$/.test(r)) { res = { open: r.replace(/-/g, '–') }; continue; } return null; }
-    const hit = m[1].split(',').map(x => x.trim()).filter(Boolean).some(part => {
-      const [a, b] = part.split('-'), ia = WD.indexOf(a), ib = b ? WD.indexOf(b) : ia;
-      if (ia < 0 || ib < 0) return false;
-      return ia <= ib ? day >= ia && day <= ib : day >= ia || day <= ib;
-    });
-    if (hit) res = /off|closed/.test(m[2]) ? { closed: true } : { open: m[2].replace(/-/g, '–').replace(/,\s*/g, ', ') };
-  }
-  return res || (spec.split(';').every(x => /^\s*((Mo|Tu|We|Th|Fr|Sa|Su)|PH|SH)/.test(x) || !x.trim()) ? { closed: true } : null);
-}
+// Shared with the browser so the plan and the app agree on what is open (public holidays included).
+const { hoursOn, openBetween } = require('../../public/assets/calendar.js');
 
 /**
  * Real places for many needs at once. Needs close to each other share one search per category (or the
@@ -164,7 +147,13 @@ async function forNeeds(needs, { used = new Set(), pre = null, cc = '', avoid = 
     const lim = n.maxKm || 1.6;
     const pool = n.cats.flatMap(cat => (n.area.lists && n.area.lists[cat]) || [])
       .filter(p => !names.has(plain(p.name)) && !(p.osm && ids.has(p.osm)) && !picked.some(o => km(o.lat, o.lon, p.lat, p.lon) < 0.04))
-      .filter(p => !(n.date && p.hours && (hoursOn(p.hours, n.date) || {}).closed)) // not on a day it is closed
+      .filter(p => {
+        if (!n.date || !p.hours) return !n.needHours; // on a public holiday shops must show they open
+        const h = hoursOn(p.hours, n.date, !!n.holiday);
+        if (!h) return !n.needHours;
+        if (h.closed) return false; // not on a day it is closed
+        return !n.window || !h.open || openBetween(h.open, n.window[0], n.window[1], n.window[2]); // open when the meal is
+      })
       .map(p => ({ p, d: km(n.c.lat, n.c.lon, p.lat, p.lon) })).filter(x => x.d <= lim);
     // Close matters most; a better-documented place may be a little further away.
     const best = pool.sort((x, y) => (x.d - quality(x.p, cc) * 0.25) - (y.d - quality(y.p, cc) * 0.25))[0];

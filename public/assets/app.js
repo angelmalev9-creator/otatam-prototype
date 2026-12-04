@@ -334,7 +334,9 @@
       interests: (params.get('interests') || 'culture,food').split(',').filter(Boolean),
       pace: 'balanced', style: 'value', budget: '', notes: '', departure: ''
     };
-    if (params.get('lat') && params.get('lon') && W.query) W.place = { name: W.query, country: params.get('country') || '', countryCode: params.get('cc') || '', lat: Number(params.get('lat')), lon: Number(params.get('lon')), timezone: 'auto' };
+    if (params.get('lat') && params.get('lon') && W.query) W.place = { name: W.query, country: params.get('country') || '', countryCode: params.get('cc') || '', lat: Number(params.get('lat')), lon: Number(params.get('lon')), timezone: params.get('tz') || 'auto', ...(params.get('admin') ? { admin: params.get('admin') } : {}) };
+    // From the home page search the place and length are already chosen: start at the dates (Back still works).
+    if (W.place && params.get('days')) W.step = 1;
     OT.track('planner_start', { dest: W.query || null });
 
     const steps = ['where', 'when', 'who', 'vibe'];
@@ -486,7 +488,7 @@
       v.innerHTML = `<div class="wiz"><div class="gen">
         <div class="gen-hero"><div class="gen-img" aria-hidden="true"></div><h1>${esc(t('Planning {d} in {city}…', { d: OT.pl(W.days, 'day'), city: W.place ? W.place.name : W.query }))}</h1><span class="gen-bar" aria-hidden="true"></span></div>
         <ol class="gen-steps">${stages.map((s, i) => `<li data-i="${i}"><i></i>${esc(s)}</li>`).join('')}</ol>
-        <p class="small muted" style="margin:0">${esc(t('Usually 10–30 seconds. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
+        <p class="small muted" style="margin:0">${esc(t('Usually under a minute. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
       A.placePhoto(W.place || { name: W.query }).then(ph => {
         const box = $('.gen-img', v); if (!ph || !box) return;
         const im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer';

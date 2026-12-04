@@ -9,16 +9,16 @@
 <meta property="og:title" content="OTATAM pricing — free to plan, Pro when you travel more">
 <meta property="og:image" content="https://otatam-prod.vercel.app/og.png">
 <meta name="theme-color" content="#134a3a">
-<link rel="icon" type="image/png" href="/favicon.png?v=56"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="icon" type="image/png" href="/favicon.png?v=57"><link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&family=Unbounded:wght@500;600&display=swap">
-<link rel="stylesheet" href="/assets/otatam.css?v=56">
-<link rel="stylesheet" href="/assets/app.css?v=56">
-<link rel="stylesheet" href="/assets/site.css?v=56">
-<script src="/assets/i18n.js?v=56"></script>
-<script src="/assets/core.js?v=56"></script>
+<link rel="stylesheet" href="/assets/otatam.css?v=57">
+<link rel="stylesheet" href="/assets/app.css?v=57">
+<link rel="stylesheet" href="/assets/site.css?v=57">
+<script src="/assets/i18n.js?v=57"></script>
+<script src="/assets/core.js?v=57"></script>
 </head>
 <body>
 <div class="page-deco" aria-hidden="true"></div>
@@ -28,7 +28,7 @@
     <nav class="nav" aria-label="Main">
       <a href="/#how" class="hide-sm" data-t>How it works</a>
       <div class="lang-switch" role="group" aria-label="Language"><button data-lang="en" aria-pressed="true">EN</button><button data-lang="bg" aria-pressed="false">БГ</button></div>
-      <a href="/app#/" class="btn btn-line btn-sm hide-sm" data-t>My trips</a>
+      <a href="/app#/" class="btn btn-line btn-sm" data-t>My trips</a>
       <a href="/app#/new" class="btn btn-go btn-sm" data-t>Plan a trip</a>
     </nav>
   </div>
@@ -70,14 +70,14 @@
   <section class="section tight pricing-faq">
     <h2 class="h2" data-t>Questions</h2>
     <div class="faq">
-      <details><summary data-t>What happens after the free trial?</summary><p data-t>Your card is charged at the end of the trial unless you cancel before then in Account → Manage subscription. We show the exact date in your account.</p></details>
+      <details data-billing><summary data-t>What happens after the free trial?</summary><p data-t>Your card is charged at the end of the trial unless you cancel before then in Account → Manage subscription. We show the exact date in your account.</p></details>
       <details><summary data-t>Can I cancel any time?</summary><p data-t>Yes. You keep Pro until the end of the period you paid for. Your trips stay in your account on the Free plan.</p></details>
       <details><summary data-t>Is there a way to get Pro for free?</summary><p data-t>Yes — invite friends. When a friend who joined with your link saves their first trip, you get 30 days of Pro, up to 6 months in total.</p></details>
-      <details><summary data-t>How do payments work?</summary><p data-t>Payments are processed securely by Stripe. OTATAM never sees or stores your card details.</p></details>
+      <details data-billing><summary data-t>How do payments work?</summary><p data-t>Payments are processed securely by Stripe. OTATAM never sees or stores your card details.</p></details>
     </div>
   </section>
 </main>
-<footer class="footer"><div class="wrap"><span>© 2026 OTATAM</span><nav aria-label="Footer"><a href="/app#/new" data-t>Plan a trip</a><a href="/privacy" data-t>Privacy</a><a href="/terms" data-t>Terms</a></nav></div></footer>
+<footer class="footer"><div class="wrap"><span>© 2026 OTATAM</span><nav aria-label="Footer"><a href="/app#/new" data-t>Plan a trip</a><a href="/app#/" data-t>My trips</a><a href="/privacy" data-t>Privacy</a><a href="/terms" data-t>Terms</a></nav></div></footer>
 <script>
 (async function(){
   const OT=window.OT,t=OT.t;
@@ -96,7 +96,7 @@
     if(OT.isPro()){buy.textContent=t('Manage your subscription');buy.onclick=()=>location.href='/app#/account';}
     else if(!cfg.billing){buy.textContent=t('Start free — upgrade later');buy.onclick=()=>location.href='/app#/new';}
     else{buy.textContent=p.trialDays?t('Start {n}-day free trial',{n:p.trialDays}):t('Upgrade to Pro');buy.onclick=()=>OT.startCheckout(interval);}
-    document.querySelector('[data-trialnote]').textContent=cfg.billing&&p.trialDays&&!OT.isPro()?t('You won’t be charged during the trial. Cancel before it ends and you pay nothing.'):(!cfg.billing?t('Pro subscriptions open very soon. Everything in Free works today.'):'');
+    document.querySelector('[data-trialnote]').textContent=cfg.billing&&p.trialDays&&!OT.isPro()?t('You won’t be charged during the trial. Cancel before it ends and you pay nothing.'):(!cfg.billing?(cfg.accounts?t('Pro subscriptions open very soon. Everything in Free works today.'):t('Pro subscriptions open very soon. You can already plan trips without an account.')):'');
   };
   document.querySelectorAll('[data-int]').forEach(b=>b.onclick=()=>{interval=b.dataset.int;document.querySelectorAll('[data-int]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));paint();});
   document.addEventListener('ot:lang',paint);

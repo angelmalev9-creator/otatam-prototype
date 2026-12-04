@@ -5,7 +5,10 @@ const { currentUser } = require('./_lib/auth');
 const plans = require('./_lib/plans');
 const geo = require('./_lib/geo');
 const ai = require('./_lib/ai');
+const cal = require('./_lib/days');
+const CAL = require('../public/assets/calendar.js');
 const { track } = require('./_lib/events');
+const sleep = (ms, v) => new Promise(r => setTimeout(() => r(v), ms));
 
 const rid = p => p + '_' + crypto.randomBytes(4).toString('hex');
 const clamp = (n, a, b) => Math.max(a, Math.min(b, n));
@@ -98,6 +101,48 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre, sta
   });
   days.forEach(d => { d.stops = orderDay(d.stops); });
   try { await places.details(days.flatMap(d => d.stops)); } catch (e) { console.error('[complete] details:', e.message); }
+}
+
+/* ---------------- Check the finished days against the calendar ---------------- */
+// Closed that day (weekly closing day or public holiday), lunch where only dinner is served, the same restaurant
+// twice, a sunset stop after dark: fixed here, after planning and after every edit, so the traveller never
+// finds out on the spot. A meal, break or shop that has to go is replaced by the closest real place of the
+// same kind that is open then.
+async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, waitMs = 8000 }) {
+  const cc = String(dest.countryCode || '').toUpperCase();
+  const r = cal.check(days, calDays, { cc, minVisits });
+  let replaced = 0;
+  // On a public holiday shops stay shut, so a closed shop is not swapped for another shop.
+  const want = r.removed.filter(x => FILL[x.role] && !(x.role === 'shopping' && x.holiday));
+  if (want.length) {
+    const places = require('./_lib/places');
+    const all = days.flatMap(d => d.stops);
+    const gone = r.removed.map(x => x.s);
+    const used = new Set(all.concat(gone).flatMap(s => [String(s.name || '').toLowerCase(), s.osm].filter(Boolean)));
+    const needs = want.map(x => ({ role: x.role, c: { lat: x.s.lat, lon: x.s.lon }, date: x.date, holiday: x.holiday, window: cal.windowOf(x.role, cc), cats: FILL[x.role].cats, maxKm: FILL[x.role].maxKm }));
+    let picks = [];
+    try { picks = await Promise.race([places.forNeeds(needs, { used, pre, cc, avoid: all.filter(s => s.role !== 'visit').concat(gone) }), sleep(waitMs, [])]); }
+    catch (e) { console.error('[repair] refill:', e.message); }
+    // Put each replacement where the old stop was; latest removal first so earlier positions stay right.
+    for (let k = want.length - 1; k >= 0; k--) {
+      const x = want[k], p = picks[k], f = FILL[x.role];
+      if (!p) continue;
+      x.d.stops.splice(Math.min(x.at, x.d.stops.length), 0, cleanStop({ ...p, role: x.role, slot: x.s.slot || f.slot, minutes: x.s.minutes || f.minutes, romantic: !!x.s.romantic, why: (lang === 'bg' ? f.bg : f.en)(meters(x.s, p)), tip: '', verified: 'osm', filled: true }, x.at, lang));
+      replaced++;
+    }
+  }
+  const sunsets = cal.fixSunsets(days, calDays, cc);
+  const out = { removed: r.removed.length, replaced, moved: r.moved.length, dropped: r.dropped.length, sunsets: sunsets.length };
+  if (out.removed || out.moved || out.dropped || out.sunsets) console.log('[repair]', JSON.stringify({ ...out, why: r.removed.map(x => `${x.role}:${x.why}`).concat(r.moved.map(m => `visit:${m.why}`), r.dropped.map(m => `drop:${m.why}`)) }));
+  return out;
+}
+function repairNote(fix, lang) {
+  const bg = lang === 'bg', parts = [];
+  if (fix.replaced) parts.push(bg ? `смених ${fix.replaced} ${fix.replaced === 1 ? 'място, затворено' : 'места, затворени'} по това време` : `replaced ${fix.replaced} ${fix.replaced === 1 ? 'place that is' : 'places that are'} closed at that time`);
+  if (fix.moved) parts.push(bg ? `преместих ${fix.moved} ${fix.moved === 1 ? 'забележителност' : 'забележителности'} в ден, когато е отворено` : `moved ${fix.moved} ${fix.moved === 1 ? 'sight' : 'sights'} to a day when ${fix.moved === 1 ? 'it is' : 'they are'} open`);
+  if (fix.sunsets) parts.push(bg ? 'нагласих спирките за залез спрямо истинския залез' : 'timed the sunset stops to the real sunset');
+  if (fix.removed > fix.replaced && !fix.replaced) parts.push(bg ? 'махнах места, които са затворени тогава' : 'removed places that are closed then');
+  return parts.length ? (bg ? ' Проверих и работното време: ' : ' I also checked opening hours: ') + parts.join(bg ? '; ' : '; ') + '.' : '';
 }
 
 // The same place can come back twice under different names (local and English), from the planner and from
@@ -216,6 +261,11 @@ async function generate(req, res, user) {
   if (preP) preP.catch(() => {});
   const coverP = Promise.race([require('./_lib/photos').destPhoto({ name: dest.searchName || dest.name, country: dest.country, lat: dest.lat, lon: dest.lon, wide: !!dest.wide }).catch(() => null), new Promise(r => setTimeout(() => r(null), 12000))]);
 
+  // Weekday, public holiday and sunset of every day, so the planner can respect them. The weather service
+  // knows the local sunset exactly; when it is slow, the sunset is computed from the coordinates.
+  const calOf = wx => cal.calendar({ startDate, days: wantDays, cc: dest.countryCode, admin: dest.admin, lat: dest.lat, lon: dest.lon, tz: dest.timezone, weather: wx });
+  params.calendar = cal.calendarLines(calOf(await Promise.race([weatherP, sleep(1500, null)])));
+
   let plan = null, aiError = null;
   try {
     const { system, user: prompt } = ai.planPrompt(params);
@@ -296,6 +346,8 @@ async function generate(req, res, user) {
   if (days.length) {
     try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP, startDate }), new Promise(r => setTimeout(r, clamp(78000 - (Date.now() - t0), 3000, 15000)))]); }
     catch (e) { console.error('[ai.generate] complete failed:', e.message); }
+    try { await repair(days, calOf(await Promise.race([weatherP, sleep(2000, null)])), { dest, lang, pre: preP, minVisits, waitMs: clamp(80000 - (Date.now() - t0), 2000, 8000) }); }
+    catch (e) { console.error('[ai.generate] repair failed:', e.message); }
     console.log('[ai.generate] roles', JSON.stringify(days.map(d => d.stops.map(s => s.role[0] + (s.filled ? '*' : '')).join(''))));
     // Never hand over a day with one or two stops: say how many full days this place really has instead.
     const good = days.filter(fullDay).length;
@@ -355,9 +407,19 @@ async function edit(req, res, user) {
   const dest = { name: trip.destination.name, searchName: trip.destination.name, lat: Number(trip.destination.lat), lon: Number(trip.destination.lon) };
   if (!Number.isFinite(dest.lat) || !Number.isFinite(dest.lon)) return fail(res, 400, 'BAD_INPUT', 'Trip destination is missing coordinates.');
 
+  const td = trip.destination, cc = String(td.countryCode || '').toUpperCase();
+  const calFor = n => cal.calendar({ startDate: /^\d{4}-\d{2}-\d{2}$/.test(trip.startDate || '') ? trip.startDate : null, days: n, cc, admin: td.admin, lat: dest.lat, lon: dest.lon, tz: td.timezone, weather: trip.weather });
+  const cal0 = calFor(trip.days.length);
+  const when = trip.days.map((d, di) => cal.times(d.stops || [], cal0[di] && cal0[di].sunset, cc));
+  const stopInfo = (s, di) => {
+    const c = cal0[di], i = (trip.days[di].stops || []).indexOf(s);
+    const h = c && c.date ? CAL.hoursOn(s.hours, c.date, !!c.holiday) : null;
+    return [h ? (h.closed ? 'CLOSED that day' : `open ${h.open}`) : '', i >= 0 && when[di][i] ? `≈${CAL.clock(when[di][i].start)}` : ''].filter(Boolean).join(' · ');
+  };
+
   let out;
   try {
-    const { system, user: prompt } = ai.editPrompt({ trip, instruction, lang });
+    const { system, user: prompt } = ai.editPrompt({ trip, instruction, lang, calendar: cal.calendarLines(cal0), stopInfo });
     out = await ai.chatJSON(req, { system, user: prompt, schema: ai.editSchema, name: 'itinerary_edit', maxTokens: Math.min(24000, 6000 + trip.days.length * 6 * 260), temperature: 0.3, model: quota.tier === 'pro' ? ai.PRO_MODEL : ai.MODEL });
   } catch (e) {
     console.error('[ai.edit] AI failed:', e.message);
@@ -390,9 +452,18 @@ async function edit(req, res, user) {
     return { id: orig.id || rid('d'), title: String(d.title || orig.title || '').slice(0, 90), area: String(d.area || orig.area || '').slice(0, 90), notes: orig.notes || '', stops };
   });
 
+  // Whatever the assistant changed, the result must still be open on its days and reach the sunset in time.
+  dedupe(days);
+  let fix = { removed: 0, replaced: 0, moved: 0, dropped: 0, sunsets: 0 };
+  try {
+    fix = await repair(days, calFor(days.length), { dest: { ...dest, countryCode: cc }, lang, pre: null, waitMs: 9000 });
+    const added = days.flatMap(d => d.stops).filter(s => s.filled && !s.image);
+    if (added.length) await Promise.race([geo.enrichImages(added), sleep(6000)]);
+  } catch (e) { console.error('[ai.edit] repair failed:', e.message); }
+
   await plans.commit(quota, 'edit');
   track('ai_edit', { user, props: { dest: dest.name, dropped: dropped.length } });
-  return send(res, 200, { reply: String(out.reply || '').slice(0, 600), changed: true, days, dropped, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
+  return send(res, 200, { reply: (String(out.reply || '').slice(0, 600) + repairNote(fix, lang)).trim(), changed: true, days, dropped, usage: { used: quota.used + 1, limit: quota.limit, tier: quota.tier } });
 }
 
 /* ---------------- Swap one stop ---------------- */
@@ -553,3 +624,6 @@ module.exports = async function handler(req, res) {
     return fail(res, 500, 'SERVER', 'Something went wrong. Please try again.');
   }
 };
+
+// For tests: the calendar check on its own.
+module.exports.repair = repair;
