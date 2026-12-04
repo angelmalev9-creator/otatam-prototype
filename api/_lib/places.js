@@ -202,7 +202,14 @@ async function hoursByWikidata(stops) {
   const lats = want.map(s => s.lat), lons = want.map(s => s.lon);
   const bb = [Math.min(...lats) - 0.02, Math.min(...lons) - 0.02, Math.max(...lats) + 0.02, Math.max(...lons) + 0.02].map(x => x.toFixed(4)).join(',');
   const ids = [...new Set(want.map(s => s.wikidata))].slice(0, 60);
-  const d = await overpass(`[out:json][timeout:12];nwr["wikidata"~"^(${ids.join('|')})$"]["opening_hours"](${bb});out tags;`, { timeout: 9000 });
+  // Exact-value lookups are far lighter for the public servers than one pattern; they are often busy, so
+  // one retry after a short pause, and the caller gives up after a few seconds (this is best effort).
+  const query = `[out:json][timeout:10];(${ids.map(id => `nwr["wikidata"="${id}"]["opening_hours"](${bb});`).join('')});out tags;`;
+  let d = null;
+  for (let attempt = 0; attempt < 2 && !d; attempt++) {
+    try { d = await overpass(query, { timeout: 7000 }); }
+    catch (e) { if (attempt) throw e; await new Promise(r => setTimeout(r, 1500)); }
+  }
   const by = new Map();
   for (const e of (d && d.elements) || []) { const t = e.tags || {}; if (t.wikidata && t.opening_hours && !by.has(t.wikidata)) by.set(t.wikidata, String(t.opening_hours).slice(0, 160)); }
   let n = 0;

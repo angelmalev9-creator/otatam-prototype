@@ -108,10 +108,11 @@ async function completeDays(days, dest, { party, pace, lang, wantShops, pre, sta
 // twice, a sunset stop after dark: fixed here, after planning and after every edit, so the traveller never
 // finds out on the spot. A meal, break or shop that has to go is replaced by the closest real place of the
 // same kind that is open then.
-async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, waitMs = 8000 }) {
+async function repair(days, calDays, { dest, lang, pre = null, minVisits = 2, waitMs = 8000, hours = null }) {
   const cc = String(dest.countryCode || '').toUpperCase();
-  // Sights found through Wikipedia have no hours yet: look them up on OpenStreetMap by their Wikidata id.
-  try { await Promise.race([require('./_lib/places').hoursByWikidata(days.flatMap(d => d.stops)), sleep(Math.min(6000, waitMs))]); }
+  // Sights found through Wikipedia have no hours yet: look them up on OpenStreetMap by their Wikidata id
+  // (generation starts this early and passes the promise in; an edit looks them up here).
+  try { const n = await Promise.race([hours || require('./_lib/places').hoursByWikidata(days.flatMap(d => d.stops)), sleep(Math.min(9000, waitMs), 'timeout')]); console.log('[repair] hours from OSM:', n); }
   catch (e) { console.error('[repair] hours:', e.message); }
   const r = cal.check(days, calDays, { cc, minVisits });
   let replaced = 0;
@@ -295,6 +296,8 @@ async function generate(req, res, user) {
       stops: verified.filter((v, k) => v && flat[k]._d === di).map((s, i) => cleanStop(s, i, lang))
     }));
   }
+  // Opening hours of the verified sights load while the days are completed (checked in repair below).
+  const hoursP = days.length ? require('./_lib/places').hoursByWikidata(days.flatMap(d => d.stops)).catch(e => { console.error('[ai.generate] hours:', e.message); return 0; }) : null;
 
   const verifiedCount = days.reduce((n, d) => n + d.stops.length, 0);
   console.log('[ai.generate]', JSON.stringify({ dest: dest.name, ai: !!plan, proposed: plan ? (plan.days || []).reduce((n, d) => n + (d.stops || []).length, 0) : 0, verified: verifiedCount, ms: Date.now() - t0 }));
@@ -350,7 +353,7 @@ async function generate(req, res, user) {
   if (days.length) {
     try { await Promise.race([completeDays(days, dest, { party: params.party, pace, lang, wantShops: Math.max(1, Math.ceil(wantDays / 2)), pre: preP, startDate }), new Promise(r => setTimeout(r, clamp(78000 - (Date.now() - t0), 3000, 15000)))]); }
     catch (e) { console.error('[ai.generate] complete failed:', e.message); }
-    try { await repair(days, calOf(await Promise.race([weatherP, sleep(2000, null)])), { dest, lang, pre: preP, minVisits, waitMs: clamp(80000 - (Date.now() - t0), 2000, 8000) }); }
+    try { await repair(days, calOf(await Promise.race([weatherP, sleep(2000, null)])), { dest, lang, pre: preP, minVisits, waitMs: clamp(80000 - (Date.now() - t0), 2000, 8000), hours: hoursP }); }
     catch (e) { console.error('[ai.generate] repair failed:', e.message); }
     console.log('[ai.generate] roles', JSON.stringify(days.map(d => d.stops.map(s => s.role[0] + (s.filled ? '*' : '')).join(''))));
     // Never hand over a day with one or two stops: say how many full days this place really has instead.

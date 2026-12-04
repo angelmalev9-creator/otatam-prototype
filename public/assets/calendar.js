@@ -74,15 +74,28 @@
    *  { open: '10:00–18:00' } | { open: '24/7' } | { closed: true } | null when unknown.
    *  On a public holiday a PH rule wins: "PH off", "PH 10:00-14:00", "Mo-Sa,PH 09:00-20:00". */
   const WD = ['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'];
+  const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
   const TIMES = /^(?:\d{1,2}:\d{2}-\d{1,2}:\d{2}\+?,?)+$/;
+  // "Jan 1,May 1,Dec 24-26 off" (after spaces around , and - are removed): closing days or special hours on dates.
+  const DATES = /^((?:(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{1,2}(?:-\d{1,2})?,?)+) (off|closed|(?:\d{1,2}:\d{2}-\d{1,2}:\d{2}\+?,?)+)$/;
   function hoursOn(spec, date, holiday) {
     if (!spec || !date) return null;
     if (/^\s*24\/7\s*$/.test(spec)) return { open: '24/7' };
     const day = new Date(date + 'T12:00:00Z').getUTCDay();
-    let res = null, ph = null, sawDays = false;
+    const mon = +date.slice(5, 7) - 1, dom = +date.slice(8, 10);
+    let res = null, ph = null, onDate = null, sawDays = false;
     for (const raw of String(spec).split(';')) {
       const r = raw.trim().replace(/\s*-\s*/g, '-').replace(/\s*,\s*/g, ',');
       if (!r) continue;
+      const dm = DATES.exec(r);
+      if (dm) {
+        const hit = dm[1].split(',').filter(Boolean).some(tok => {
+          const [m, d] = tok.split(' '), [a, b] = d.split('-').map(Number);
+          return MON.indexOf(m) === mon && dom >= a && dom <= (b || a);
+        });
+        if (hit) onDate = dm[2] === 'off' || dm[2] === 'closed' ? { closed: true } : { open: dm[2].replace(/\+/g, '').replace(/-/g, '–').replace(/,/g, ', ') };
+        continue;
+      }
       let sel = '', val = r;
       const m = /^(\S+)\s+(.+)$/.exec(r);
       if (m && !TIMES.test(r)) { sel = m[1]; val = m[2].trim(); }
@@ -102,6 +115,7 @@
       if (hitPH) ph = v;
       if (hitDay) res = v;
     }
+    if (onDate) return onDate; // a rule for this very date is what the mapper meant, wherever it stands
     if (holiday && ph) return ph;
     return res || (sawDays ? { closed: true } : null);
   }
