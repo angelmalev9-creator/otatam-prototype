@@ -988,3 +988,75 @@ table.stats td,table.stats th{padding:10px 14px;border-bottom:1px solid var(--li
 }
 @media (prefers-reduced-motion:reduce){.jar.wobble,.jar .coin,.jar .coin-at.gone .coin,.budget.rich .jar-glow,.budget.rich .jar-sparks path,.budget.none .jar-inf,.bpick.pop{animation:none!important}.budget.rich .jar-sparks path{opacity:1}}
 .budget.none .cur{display:none}
+
+/* Planning screen: "Did you know?" stories about Pro, with a drawing each, story bars and one action. */
+.dyk{position:relative;overflow:hidden;isolation:isolate;border-radius:26px;padding:20px 22px 18px;color:#e7f3ec;
+  background:radial-gradient(120% 120% at 100% 0%,#2f7a60 0%,#1f4d3f 46%,#153a2f 100%);box-shadow:0 22px 50px rgba(23,63,51,.28);animation:dyk-enter .6s cubic-bezier(.2,.8,.2,1) .4s backwards}
+.dyk:before{content:"";position:absolute;right:-90px;top:-120px;width:300px;height:300px;border-radius:50%;background:radial-gradient(circle,rgba(223,249,143,.35),transparent 62%);z-index:-1;animation:dyk-glow 7s ease-in-out infinite}
+.dyk:after{content:"";position:absolute;inset:0;z-index:-1;background:var(--topo) center/520px;opacity:.07;mix-blend-mode:screen}
+.dyk-head{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase}
+.dyk-kicker{color:#dff98f}
+.pro-chip{background:#dff98f;color:#153a2f;border-radius:999px;padding:3px 9px;font-size:10.5px;letter-spacing:.06em;position:relative;overflow:hidden}
+.pro-chip:after{content:"";position:absolute;top:0;bottom:0;width:14px;left:-20px;background:rgba(255,255,255,.75);transform:skewX(-20deg);animation:chip-shine 3.2s ease-in-out infinite}
+.dyk-count{margin-left:auto;color:#9fc2b1;font-weight:700;letter-spacing:.02em}
+.dyk-stage{display:grid;grid-template-columns:170px minmax(0,1fr);gap:22px;align-items:center;margin:16px 0 18px;min-height:132px;animation:dyk-in .55s cubic-bezier(.2,.8,.2,1) both}
+.dyk-stage.back{animation-name:dyk-in-back}
+.dyk-art svg{width:170px;height:128px;overflow:visible;display:block}
+.dyk-text h3{margin:0 0 8px;font-family:var(--display);font-weight:600;font-size:22px;line-height:1.15;letter-spacing:-.02em;color:#fff}
+.dyk-text p{margin:0;font-size:15px;line-height:1.5;color:#cfe3d8}
+.dyk-foot{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.dyk-act{display:flex;align-items:center;gap:12px;flex-wrap:wrap;min-height:44px}
+.dyk-cta{border:0;border-radius:999px;padding:12px 20px;background:#dff98f;color:#153a2f;font:inherit;font-weight:800;font-size:15px;cursor:pointer;box-shadow:0 8px 24px rgba(223,249,143,.28);animation:cta-pulse 2.6s ease-in-out infinite;transition:transform .15s}
+.dyk-cta:hover{transform:translateY(-1px) scale(1.02)}
+.dyk-note{font-size:13px;color:#9fc2b1}
+.dyk-done{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:10px 16px;background:rgba(223,249,143,.14);color:#dff98f;font-weight:700;font-size:14px}
+.dyk-nav{margin-left:auto;display:flex;gap:6px}
+.dyk-nav button{width:36px;height:36px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(255,255,255,.04);color:#fff;font-size:20px;line-height:1;cursor:pointer;transition:background .15s}
+.dyk-nav button:hover{background:rgba(255,255,255,.14)}
+.dyk-bars{display:flex;gap:5px;margin-top:16px}
+.dyk-bars i{flex:1;height:3px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}
+.dyk-bars i:after{content:"";display:block;height:100%;width:0;background:#dff98f;border-radius:3px}
+.dyk-bars i.done:after{width:100%}
+.dyk-bars i.on:after{animation:dyk-fill var(--dur,7s) linear forwards}
+.dyk.paused .dyk-bars i.on:after{animation-play-state:paused}
+/* drawings */
+.dyk-up{animation:dyk-up 3.2s ease-in-out infinite;transform-box:fill-box}
+.dyk-zig{animation:dyk-zig 4.2s ease-in-out infinite}
+.dyk-draw{stroke-dasharray:100;stroke-dashoffset:100;animation:dyk-draw 4.2s ease-in-out infinite}
+.dyk-pill{transform-box:fill-box;transform-origin:center;animation:dyk-pill 4.2s cubic-bezier(.3,1.5,.5,1) infinite}
+.dyk-bub{transform-box:fill-box;transform-origin:50% 100%;animation:dyk-bub 4.6s cubic-bezier(.3,1.4,.5,1) infinite backwards}
+.dyk-dot{animation:dyk-dot .9s ease-in-out infinite}
+.dyk-cell{fill:#e8f2eb;animation:dyk-cell 3.6s ease-out infinite backwards}
+.dyk-cell.free{fill:#b6d4c0;animation:none}
+.dyk-card{transform-box:fill-box;transform-origin:center;animation:bob 3s ease-in-out infinite}
+.dyk-fly{stroke-dashoffset:0;animation:dyk-fly 3s ease-in-out infinite backwards}
+.dyk-icon{transform-box:fill-box;transform-origin:center;animation:dyk-icon 3s cubic-bezier(.3,1.6,.5,1) infinite backwards}
+.dyk-ticket{transform-box:fill-box;transform-origin:center;animation:dyk-tilt 4s ease-in-out infinite}
+.dyk-shine{animation:dyk-shine 2.8s ease-in-out infinite}
+@keyframes dyk-enter{from{opacity:0;transform:translateY(16px)}}
+@keyframes dyk-in{from{opacity:0;transform:translateX(26px)}}
+@keyframes dyk-in-back{from{opacity:0;transform:translateX(-26px)}}
+@keyframes dyk-glow{0%,100%{transform:translate(0,0) scale(1)}50%{transform:translate(-40px,30px) scale(1.15)}}
+@keyframes chip-shine{0%,60%{left:-20px}100%{left:60px}}
+@keyframes cta-pulse{0%,100%{box-shadow:0 8px 24px rgba(223,249,143,.25),0 0 0 0 rgba(223,249,143,.45)}50%{box-shadow:0 8px 24px rgba(223,249,143,.25),0 0 0 9px rgba(223,249,143,0)}}
+@keyframes dyk-fill{to{width:100%}}
+@keyframes dyk-up{0%,15%{transform:translateY(10px);opacity:0}30%,85%{transform:none;opacity:1}100%{opacity:0}}
+@keyframes dyk-zig{0%,30%{opacity:1}45%,100%{opacity:.12}}
+@keyframes dyk-draw{0%,35%{stroke-dashoffset:100}65%,100%{stroke-dashoffset:0}}
+@keyframes dyk-pill{0%,62%{transform:scale(0)}75%,100%{transform:scale(1)}}
+@keyframes dyk-bub{0%{transform:scale(.4) translateY(8px);opacity:0}12%,88%{transform:none;opacity:1}100%{opacity:0}}
+@keyframes dyk-dot{0%,100%{opacity:.35;transform:translateY(0)}50%{opacity:1;transform:translateY(-2px)}}
+@keyframes dyk-cell{0%{fill:#e8f2eb}12%,85%{fill:#dff98f}100%{fill:#e8f2eb}}
+@keyframes dyk-fly{0%{stroke-dasharray:0 200;opacity:0}20%{opacity:1}60%,100%{stroke-dasharray:2 4;opacity:.8}}
+@keyframes dyk-icon{0%,10%{transform:scale(0)}30%,90%{transform:scale(1)}100%{transform:scale(.9)}}
+@keyframes dyk-tilt{0%,100%{transform:rotate(-4deg) translateY(0)}50%{transform:rotate(3deg) translateY(-5px)}}
+@keyframes dyk-shine{0%{transform:translateX(0) skewX(-20deg)}60%,100%{transform:translateX(230px) skewX(-20deg)}}
+@media (max-width:640px){
+  .dyk{padding:18px 16px 16px;border-radius:22px}
+  .dyk-stage{grid-template-columns:1fr;gap:10px;justify-items:start;min-height:0}
+  .dyk-art svg{width:150px;height:113px}
+  .dyk-text h3{font-size:19px}
+  .dyk-text{min-height:150px}
+  .dyk-nav{display:none}
+}
+@media (prefers-reduced-motion:reduce){.dyk,.dyk *,.dyk:before,.dyk:after,.dyk *:after{animation:none!important}.dyk-draw{stroke-dashoffset:0}.dyk-bub,.dyk-icon,.dyk-pill,.dyk-up{opacity:1;transform:none}}

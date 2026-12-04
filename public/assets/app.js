@@ -436,6 +436,98 @@
       <rect class="flash-all" width="600" height="210" fill="#fff"/>
     </svg>`;
   }
+  // While a plan is being made: "Did you know?" stories about what Pro adds, each with a small animated drawing
+  // and one clear action that fits who is watching (guest, first-trip Pro, free, Pro, no accounts).
+  const svgText = (x, y, s, o = {}) => `<text x="${x}" y="${y}" font-size="${o.size || 7.5}" font-weight="${o.weight || 600}" fill="${o.fill || '#173f33'}"${o.anchor ? ` text-anchor="${o.anchor}"` : ''}>${esc(s)}</text>`;
+  const bubble = (x, y, s, me, delay) => { const w = Math.min(118, 16 + s.length * 4.1); const bx = me ? 152 - w : x; return `<g class="dyk-bub" style="animation-delay:${delay}s"><rect x="${bx}" y="${y}" width="${w}" height="20" rx="10" fill="${me ? '#dff98f' : '#fff'}"/>${svgText(bx + 9, y + 13, s)}</g>`; };
+  const TIPS = [
+    { k: 'today', title: 'Your trip, one tap at a time', text: 'On the day, Today mode shows your next stop, how to walk there, the weather and what’s left — no scrolling through the plan.',
+      art: () => `<rect x="46" y="4" width="68" height="112" rx="13" fill="#1f4d3f" stroke="#dff98f" stroke-width="2"/><rect x="52" y="14" width="56" height="60" rx="7" fill="#2c6b56"/><path d="M58 66C68 50 78 62 86 44S100 30 101 24" stroke="#fff" stroke-width="2" stroke-dasharray="3 4" fill="none" opacity=".75"/><path d="M101 27c-4-4-5-6-5-8a5 5 0 0 1 10 0c0 2-1 4-5 8z" fill="#ffd56b"/><circle r="4.2" fill="#dff98f" class="dyk-move"><animateMotion dur="3.2s" repeatCount="indefinite" path="M58 66C68 50 78 62 86 44S100 30 101 24"/></circle><g class="dyk-up"><rect x="52" y="80" width="56" height="28" rx="6" fill="#fff"/>${svgText(57, 90, t('Next stop'), { size: 6.5, fill: '#74867f' })}<rect x="57" y="95" width="28" height="4" rx="2" fill="#235f4b"/><rect x="88" y="91" width="15" height="11" rx="5.5" fill="#dff98f"/>${svgText(95.5, 98.8, '8′', { size: 6.5, anchor: 'middle', weight: 700 })}</g>` },
+    { k: 'optimise', title: 'Walk less, see more', text: 'Route optimisation puts a day’s stops in walking order, so you stop zig-zagging across town.',
+      art: () => `<path class="dyk-zig" d="M28 96L132 28L36 30L128 98" stroke="#e88a8a" stroke-width="2.4" stroke-dasharray="4 4" fill="none" stroke-linejoin="round"/><path class="dyk-draw" d="M28 96L36 30L132 28L128 98" stroke="#dff98f" stroke-width="3" fill="none" stroke-linejoin="round" stroke-linecap="round" pathLength="100"/>${[[28, 96], [36, 30], [132, 28], [128, 98]].map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="8" fill="#fff"/>${svgText(x, y + 3, String(i + 1), { size: 8.5, anchor: 'middle', weight: 800 })}`).join('')}<g class="dyk-pill"><rect x="52" y="54" width="56" height="18" rx="9" fill="#dff98f"/>${svgText(80, 66, '✓ ' + t('less walking'), { size: 7.5, anchor: 'middle', weight: 700 })}</g>` },
+    { k: 'ai', title: 'Change anything, as often as you like', text: 'Free plans include 3 AI changes per trip. With Pro there’s no per-trip limit — just ask in your own words.',
+      art: () => `${bubble(8, 8, t('Make day 2 rain-proof'), true, 0)}<g class="dyk-bub" style="animation-delay:.9s"><rect x="8" y="34" width="40" height="20" rx="10" fill="#fff"/><circle class="dyk-dot" cx="20" cy="44" r="2.2" fill="#9fb3aa"/><circle class="dyk-dot" cx="28" cy="44" r="2.2" fill="#9fb3aa" style="animation-delay:.15s"/><circle class="dyk-dot" cx="36" cy="44" r="2.2" fill="#9fb3aa" style="animation-delay:.3s"/></g>${bubble(8, 60, t('Done: museums and cafés ✓'), false, 1.8)}${bubble(8, 88, t('Swap a museum for a market'), true, 2.7)}` },
+    { k: 'days', title: 'Two weeks, planned day by day', text: 'Free trips go up to 4 days. Pro plans up to 14 — a whole holiday, with a route for every day.',
+      art: () => `<rect x="14" y="10" width="132" height="100" rx="12" fill="#fff"/><rect x="14" y="10" width="132" height="22" rx="12" fill="#dff98f"/><rect x="14" y="22" width="132" height="10" fill="#dff98f"/>${svgText(80, 25, t('14 days'), { size: 9, anchor: 'middle', weight: 800 })}${Array.from({ length: 14 }, (_, i) => { const x = 22 + (i % 7) * 17.4, y = 42 + Math.floor(i / 7) * 32; return `<rect class="dyk-cell${i < 4 ? ' free' : ''}" style="animation-delay:${(i * .14).toFixed(2)}s" x="${x.toFixed(1)}" y="${y}" width="13" height="26" rx="4"/>`; }).join('')}` },
+    { k: 'export', title: 'Take your plan everywhere', text: 'Send it to your calendar, to your maps or GPS app as a .gpx file, or print it as a clean PDF.',
+      art: () => `<g class="dyk-card"><rect x="56" y="34" width="48" height="58" rx="7" fill="#fff"/><rect x="63" y="44" width="28" height="4" rx="2" fill="#235f4b"/><rect x="63" y="54" width="34" height="3" rx="1.5" fill="#cfe3d8"/><rect x="63" y="62" width="30" height="3" rx="1.5" fill="#cfe3d8"/><rect x="63" y="70" width="34" height="3" rx="1.5" fill="#cfe3d8"/><rect x="63" y="78" width="22" height="3" rx="1.5" fill="#cfe3d8"/></g>${[[22, 22, 'cal'], [138, 22, 'pin'], [138, 98, 'pdf']].map(([x, y, kind], i) => `<path class="dyk-fly" style="animation-delay:${i * .5}s" d="M80 63L${x} ${y}" stroke="#dff98f" stroke-width="1.6" stroke-dasharray="2 4" fill="none"/><g class="dyk-icon" style="animation-delay:${i * .5 + .4}s"><circle cx="${x}" cy="${y}" r="15" fill="#dff98f"/>${kind === 'cal' ? `<rect x="${x - 7}" y="${y - 6}" width="14" height="13" rx="2" fill="none" stroke="#173f33" stroke-width="1.8"/><path d="M${x - 7} ${y - 2}h14M${x - 3} ${y - 9}v4M${x + 3} ${y - 9}v4" stroke="#173f33" stroke-width="1.8"/>` : kind === 'pin' ? `<path d="M${x} ${y + 8}c-5-5-7-8-7-11a7 7 0 0 1 14 0c0 3-2 6-7 11z" fill="none" stroke="#173f33" stroke-width="1.8"/><circle cx="${x}" cy="${y - 3}" r="2.2" fill="#173f33"/>` : svgText(x, y + 3, 'PDF', { size: 8, anchor: 'middle', weight: 800 })}</g>`).join('')}` },
+    { k: 'pass', title: 'Travel once a year? There’s a pass for that', text: 'Coming with Pro: a Trip Pass gives one trip everything in Pro for {pass}, with no subscription.',
+      art: () => `<g class="dyk-ticket"><path d="M18 30h124a6 6 0 0 1 6 6v12a8 8 0 0 0 0 16v12a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6V64a8 8 0 0 0 0-16V36a6 6 0 0 1 6-6z" fill="#dff98f"/><path d="M104 34v52" stroke="#173f33" stroke-width="1.4" stroke-dasharray="3 3" opacity=".5"/>${svgText(24, 52, 'TRIP PASS', { size: 11, weight: 800 })}${svgText(24, 68, t('Everything in Pro'), { size: 7.5, fill: '#2c6b56' })}${svgText(124, 64, '€4.99', { size: 10, anchor: 'middle', weight: 800 })}<clipPath id="tkClip"><path d="M18 30h124a6 6 0 0 1 6 6v12a8 8 0 0 0 0 16v12a6 6 0 0 1-6 6H18a6 6 0 0 1-6-6V64a8 8 0 0 0 0-16V36a6 6 0 0 1 6-6z"/></clipPath><g clip-path="url(#tkClip)"><rect class="dyk-shine" x="-40" y="20" width="22" height="80" fill="#fff" opacity=".55" transform="skewX(-20)"/></g></g>` }
+  ];
+  function mountTips(box, opts) {
+    if (!box) return;
+    const cfg = A.cfg || {};
+    const pass = OT.money((cfg.pricing || {}).tripPass || 4.99, 'EUR', 2);
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const DUR = 7000;
+    let i = 0, timer = 0, paused = false, startedAt = 0, left = DUR, signedUp = false;
+    const state = () => {
+      if (cfg.accounts === false) return 'plain';
+      if (OT.isPro()) return 'pro';
+      if (opts.trial || signedUp) return 'trial';
+      if (!OT.user) return 'guest';
+      return OT.LS.get('otatam_pro_list', false) ? 'listed' : 'free';
+    };
+    box.innerHTML = `<div class="dyk-head"><span class="dyk-kicker">✦ ${esc(t('Did you know?'))}</span><span class="pro-chip">PRO</span><span class="dyk-count"></span></div>
+      <div class="dyk-slide"></div>
+      <div class="dyk-foot"><div class="dyk-act"></div><div class="dyk-nav"><button type="button" data-dir="-1" aria-label="${esc(t('Previous'))}">‹</button><button type="button" data-dir="1" aria-label="${esc(t('Next'))}">›</button></div></div>
+      <div class="dyk-bars">${TIPS.map(() => '<i></i>').join('')}</div>`;
+    const slide = $('.dyk-slide', box), act = $('.dyk-act', box), bars = $$('.dyk-bars i', box), count = $('.dyk-count', box);
+    const action = tip => {
+      const st = state();
+      if (st === 'plain') return '';
+      if (st === 'pro') return `<span class="dyk-done">✓ ${esc(t('Included in your Pro'))}</span>`;
+      if (st === 'trial') return `<span class="dyk-done">✓ ${esc(t('Free on this trip — your first trip includes Pro'))}</span>`;
+      if (st === 'guest') return `<button type="button" class="dyk-cta" data-go="signup">${esc(t('Get Pro free on this trip'))}</button><span class="dyk-note">${esc(t('Free account, no card'))}</span>`;
+      if (st === 'listed') return `<span class="dyk-done">✓ ${esc(t('You’re on the list'))}</span>`;
+      return cfg.billing ? `<button type="button" class="dyk-cta" data-go="pro">${esc(t('See OTATAM Pro'))}</button>` : `<button type="button" class="dyk-cta" data-go="list">${esc(t('Tell me when Pro opens'))}</button><span class="dyk-note">${esc(t('Early users get a discount'))}</span>`;
+    };
+    const show = (n, dir = 1) => {
+      i = (n + TIPS.length) % TIPS.length;
+      const tip = TIPS[i];
+      slide.innerHTML = `<div class="dyk-stage${dir < 0 ? ' back' : ''}"><div class="dyk-art art-${tip.k}" aria-hidden="true"><svg viewBox="0 0 160 120">${tip.art()}</svg></div><div class="dyk-text"><h3>${esc(t(tip.title))}</h3><p>${esc(t(tip.text, { pass }))}</p></div></div>`;
+      if (reduce) slide.querySelectorAll('animateMotion').forEach(a => a.remove());
+      act.innerHTML = action(tip);
+      count.textContent = `${i + 1} / ${TIPS.length}`;
+      bars.forEach((b, j) => { b.className = j < i ? 'done' : ''; });
+      void bars[i].offsetWidth; bars[i].className = 'on';
+      box.style.setProperty('--dur', DUR + 'ms');
+      left = DUR; startedAt = Date.now();
+      clearTimeout(timer); if (!paused) timer = setTimeout(next, left);
+    };
+    const next = () => { if (!box.isConnected) return; show(i + 1); };
+    box.addEventListener('click', async e => {
+      const nav = e.target.closest('[data-dir]');
+      if (nav) { show(i + Number(nav.dataset.dir), Number(nav.dataset.dir)); return; }
+      const go = e.target.closest('[data-go]');
+      if (!go) return;
+      const tip = TIPS[i];
+      if (go.dataset.go === 'signup') {
+        pause(true);
+        const u = await OT.authModal({ mode: 'signup', reason: t('Create a free account and this trip gets Pro — free.') });
+        if (u && !box.isConnected) { A.afterAuth(); return; } // the plan finished while signing up: move it into the account
+        if (u) { signedUp = true; await afterAuth({ stay: true }); opts.onSignedUp && opts.onSignedUp(); }
+        pause(false); act.innerHTML = action(tip);
+      } else if (go.dataset.go === 'list') {
+        OT.track('pro_interest', { feature: tip.k, from: 'loader' });
+        OT.LS.set('otatam_pro_list', true);
+        act.innerHTML = action(tip);
+        OT.toast(t('You’re on the list. We’ll let you know when Pro opens, with an early-user discount.'));
+      } else if (go.dataset.go === 'pro') A.upgrade('', tip.k);
+    });
+    const pause = on => {
+      if (on === paused) return;
+      paused = on; box.classList.toggle('paused', on);
+      if (on) { clearTimeout(timer); left = Math.max(400, left - (Date.now() - startedAt)); }
+      else { startedAt = Date.now(); timer = setTimeout(next, left); }
+    };
+    let x0 = null;
+    box.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; }, { passive: true });
+    box.addEventListener('touchend', e => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 40) show(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); }, { passive: true });
+    show(0);
+    return { stop: () => clearTimeout(timer) };
+  }
+
   const BUDGET_STEPS = [0, 100, 150, 200, 250, 300, 400, 500, 600, 700, 800, 1000, 1200, 1500, 1800, 2000, 2500, 3000, 4000, 5000, 6500, 8000, 10000];
   // Where coins land in the jar, bottom up: three loose columns.
   const COIN_AT = Array.from({ length: 16 }, (_, i) => [[42, 66, 88][i % 3] + ((i * 7) % 5) - 2, 116 - Math.floor(i / 3) * 8 - (i % 3 === 1 ? 3 : 0)]);
@@ -764,7 +856,11 @@
       v.innerHTML = `<div class="wiz"><div class="gen">
         <div class="gen-hero"><div class="gen-img" aria-hidden="true"></div><h1>${esc(t('Planning {d} in {city}…', { d: OT.pl(W.days, 'day'), city: W.place ? W.place.name : W.query }))}</h1><span class="gen-bar" aria-hidden="true"></span></div>
         <ol class="gen-steps">${stages.map((s, i) => `<li data-i="${i}"><i></i>${esc(s)}</li>`).join('')}</ol>
-        <p class="small muted" style="margin:0">${esc(t('Usually under a minute. Every stop must pass a real-world check before you see it.'))}</p></div></div>`;
+        <p class="small muted" style="margin:0">${esc(t('Usually under a minute. Every stop must pass a real-world check before you see it.'))}</p>
+        <section class="dyk" aria-label="${esc(t('Did you know?'))}"></section></div></div>`;
+      // Signing up from a tip while the plan is being made: once the trip is saved to the new account, it gets Pro.
+      let claimAfter = false;
+      const tips = mountTips($('.dyk', v), { trial: !!(OT.user && OT.user.trialAvailable && !OT.isPro()), onSignedUp: () => { claimAfter = true; } });
       A.placePhoto(W.place || { name: W.query }).then(ph => {
         const box = $('.gen-img', v); if (!ph || !box) return;
         const im = new Image(); im.alt = ''; im.referrerPolicy = 'no-referrer';
@@ -784,9 +880,14 @@
         if (OT.usage && d.usage) OT.usage.plan = d.usage.used;
         if (d.trialTrip && OT.user) { OT.user.trialTrip = d.trialTrip; OT.user.trialAvailable = false; }
         const id = await Store.create(trip);
+        if (claimAfter && OT.user && OT.user.trialAvailable && isUuid(id)) {
+          try { const r = await OT.api('/api/trips?id=' + id + '&action=trial', { method: 'POST', body: {} }); OT.user.trialTrip = r.trialTrip; OT.user.trialAvailable = false; } catch {}
+        }
+        tips && tips.stop();
         location.hash = '#/trip/' + id + '?new=1';
       } catch (e) {
         clearInterval(timer);
+        tips && tips.stop();
         if (e.code === 'QUOTA') {
           if (!OT.user && A.cfg && !A.cfg.accounts) { e = Object.assign(new Error(t('You’ve made today’s free plans on this device. You can plan again tomorrow.')), { code: 'LIMIT_TODAY' }); }
           else if (!OT.user) { view().innerHTML = ''; const u = await OT.authModal({ mode: 'signup', reason: t('You’ve used today’s free plans. Create a free account for 5 trip plans every month.') }); if (u) { await afterAuth({ stay: true }); setLimits(); generate(); } else render(); return; }
