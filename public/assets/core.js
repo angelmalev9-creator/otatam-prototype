@@ -171,6 +171,21 @@
     return `<div class="ph-wrap k-${k} ${cls}${mapHtml ? ' has-map' : ''}" ${g ? `data-geo="${g}" data-kind="${OT.esc(icon || k)}"${big ? ' data-big="1"' : ''}` : ''} ${attrs}>${OT.icon(icon || k)}${img}${mapHtml}${url && note ? `<span class="ph-note" title="${OT.esc(note)}">${OT.icon('pin')}${OT.esc(note)}</span>` : ''}</div>`;
   };
 
+  // A 360° street photo (Mapillary) carries "#pan=0.37": where the place sits across the panorama. Wherever such
+  // a picture fills a frame, it is turned so that spot is in the middle instead of whatever was straight ahead.
+  document.addEventListener('load', e => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement)) return;
+    const m = /#pan=([\d.]+)/.exec(img.currentSrc || img.src || '');
+    if (!m) return;
+    const W = img.clientWidth, H = img.clientHeight, r = img.naturalWidth / img.naturalHeight;
+    if (!W || !H || !r) return;
+    const iw = Math.max(W, H * r); // its width as drawn, filling the frame
+    if (iw <= W + 1) return;
+    const x = Number(m[1]) * iw - W / 2;
+    img.style.objectPosition = `${Math.max(0, Math.min(100, (x / (iw - W)) * 100)).toFixed(1)}% 50%`;
+  }, true);
+
   /* ---------- weather codes (WMO) ---------- */
   OT.wx = code => {
     const c = Number(code);

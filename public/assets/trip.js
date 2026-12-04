@@ -236,6 +236,7 @@
     if (!(img instanceof HTMLImageElement) || img.classList.contains('ph-shot') || !root || !root.contains(img)) return;
     const wrap = img.parentElement;
     if (!wrap || !wrap.classList.contains('ph-wrap') || !wrap.closest('.stop-pic')) return;
+    if (/#pan=/.test(img.currentSrc || img.src || '')) return; // a 360° street photo, already turned towards the place
     const w = wrap.clientWidth, h = wrap.clientHeight;
     if (!img.naturalWidth || !img.naturalHeight || !w || !h) return;
     const r = img.naturalWidth / img.naturalHeight, b = w / h;
