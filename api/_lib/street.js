@@ -23,7 +23,7 @@ function bearing(la1, lo1, la2, lo2) {
 /** Picks the best street picture of a spot from Mapillary's list (exported for tests).
  *  A normal photo has to look at the place; a 360° one can always be turned towards it, so it is used when no
  *  normal photo does: `pan` is where the place sits across the panorama (0–1, 0.5 = the middle). */
-function pick(list, lat, lon, { now = Date.now(), maxDist = 55, maxDiff = 40, panos = true } = {}) {
+function pick(list, lat, lon, { now = Date.now(), maxDist = 55, maxDiff = 40, panos = true, panoDist = maxDist } = {}) {
   let best = null;
   for (const im of list || []) {
     if (!im) continue;
@@ -31,12 +31,12 @@ function pick(list, lat, lon, { now = Date.now(), maxDist = 55, maxDiff = 40, pa
     if (!Array.isArray(g)) continue;
     const [ilon, ilat] = g.map(Number);
     const dist = meters(ilat, ilon, lat, lon);
-    if (!(dist >= 6 && dist <= maxDist)) continue; // standing in the doorway or streets away shows nothing
+    if (!(dist >= 6 && dist <= Math.max(maxDist, panoDist))) continue; // standing in the doorway or streets away shows nothing
     const ang = Number(im.computed_compass_angle ?? im.compass_angle);
     if (!Number.isFinite(ang)) continue;
     const rel = ((bearing(ilat, ilon, lat, lon) - ang + 540) % 360) - 180; // -180…180, 0 = straight ahead
     const pano = !!im.is_pano;
-    if (pano && !panos) continue;
+    if (pano ? !panos || dist > panoDist : dist > maxDist) continue;
     if (!pano && Math.abs(rel) > maxDiff) continue; // the camera has to look at the place
     const years = im.captured_at ? (now - Number(im.captured_at)) / (365.25 * 864e5) : 6;
     const sc = (pano ? -1.2 : -Math.abs(rel) / maxDiff) - Math.abs(dist - 18) / 35 - Math.max(0, years - 3) * 0.15;
@@ -59,7 +59,7 @@ async function streetPhoto(lat, lon, { V = require('./photos').PHOTO_V } = {}) {
   if (!enabled() || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
   // Close by first; then from further down the street, but only looking straight at it.
   let b = pick(await near(lat, lon, 56), lat, lon);
-  if (!b) b = pick(await near(lat, lon, 95), lat, lon, { maxDist: 90, maxDiff: 25, panos: false });
+  if (!b) b = pick(await near(lat, lon, 95), lat, lon, { maxDist: 90, maxDiff: 25, panoDist: 75 });
   if (!b) return null;
   const id = String(b.im.id);
   if (!/^\d{5,25}$/.test(id)) return null;
